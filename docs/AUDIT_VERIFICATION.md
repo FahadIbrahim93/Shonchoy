@@ -6,7 +6,7 @@ Commit `d2253a4` on `cursor/launch-ready-7748` was probed again. The command log
 
 The original high-severity findings are closed on this commit. A 1 taka payment on invoice `inv-1003` (total 22680) returns 201 and leaves `paid` false. `bitcoin` and `1e309` return 400. Quantity `"nope"` returns 400 and leaves rice at 42. A repeated transaction id returns 409. A client price of 1 is stored as the catalog price 3450. `GET /api/v1/customers` with no cookie returns 401. `limit=201` returns 400. A corrupt JSON file is renamed and the process exits 1. `NODE_ENV=production` listens, health returns 200, and the SPA shell is served. With no Gemini key, a signed-in advisor request returns 200 and `source: "briefing"`, and the body has no phone number or transaction id. `npm test`, `npm run lint`, and `npm audit --audit-level=high` exit 0. GitHub Actions run `46524690474` for this commit succeeded.
 
-Scores in `docs/SCORECARD.md` stay where that evidence put them. The mean is 7.8. The minimum is 6, because `GET /repos/FahadIbrahim93/Shonchoy/branches/main` still returns `"protected": false`.
+That probe left the minimum at 6. A later read, recorded in `docs/evidence/2026-11-30-main-protected.md`, finds `main` at `e7a612c` with `"protected": true` and required check `ci`. The scorecard minimum is 8.
 
 On `d2253a4`, `DELETE /api/v1/invoices/inv-1001` returned 200 and did not put the invoice’s 5 rice units back. A later commit returns those units inside the same transaction. `tests/sqlite-ledger.test.ts` sells 5, sells 1 more, deletes the first invoice, and expects quantity 41.
 
