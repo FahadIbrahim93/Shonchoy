@@ -198,7 +198,7 @@ The Scorer updates a dimension only when the rubric bar for 8 is fully met, or w
 
 ### Completion
 
-The program is complete when `docs/SCORECARD.md` shows 8 or above on every dimension and each of those cells links an evidence file. Team Readiness stays below 8 until the branch API reports `"protected": true`. An agent without admin rights records that as an owner gate instead of editing GitHub settings.
+The program is complete when `docs/SCORECARD.md` shows 8 or above on every dimension and each of those cells links an evidence file. Team Readiness stays below 8 until the branch API reports `"protected": true`. On 2026-11-30 that API reported `"protected": true` for `main`, and the scorecard minimum is 8.
 
 ## 3. Order
 
