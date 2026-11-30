@@ -4,7 +4,7 @@ Scores follow `docs/READINESS_RUBRIC.md`. A score changes only when a Verifier a
 
 Baseline commit: `95c39121b641d478dbaddacd9489b7d45d45dfad`.
 
-Evidence for this baseline: `docs/evidence/2026-11-27-runtime-probes.md` and the source review in `docs/AUDIT_VERIFICATION.md`.
+Evidence for this baseline: `docs/evidence/2026-11-27-runtime-probes.md`, the 2026-11-30 recheck in `docs/evidence/2026-11-30-runtime-recheck.md`, and the source review in `docs/AUDIT_VERIFICATION.md`. The recheck reproduced every probe. Scores are unchanged.
 
 | Dimension | Copilot source-review score | Verified score | Evidence required before this can be 8 |
 |---|---:|---:|---|

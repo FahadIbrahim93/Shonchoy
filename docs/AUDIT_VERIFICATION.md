@@ -2,13 +2,15 @@
 
 The report under review is a source audit of `FahadIbrahim93/Shonchoy` at commit [`95c3912`](https://github.com/FahadIbrahim93/Shonchoy/commit/95c39121b641d478dbaddacd9489b7d45d45dfad). This document checks that report against the full tree at that commit, GitHub branch and workflow metadata, `tsc`, `npm audit`, and the HTTP probes in `docs/evidence/2026-11-27-runtime-probes.md`.
 
+A second run on 2026-11-30 reproduced those probes and is recorded in `docs/evidence/2026-11-30-runtime-recheck.md`. Product behavior is unchanged. `npm run build` exited 0 on that run. Deleting `inv-1001` returned HTTP 200, removed its payments, and left rice quantity at 42 after a line of 5 units. Scores in `docs/SCORECARD.md` stay the same.
+
 The section 2 scores in the report are usable. The section 5 summary table in the supplied text is truncated (missing scores, broken rows). Those truncated cells were ignored.
 
 ## How far the check went
 
 Every file in the commit was listed. `server.ts`, `types.ts`, `services/api.ts`, `package.json`, `.env.example`, `.gitignore`, `i18n.ts`, `metadata.json`, `index.html`, `vite.config.ts`, `tsconfig.json`, and the payment and invoice submit paths in `components/Modals.tsx` were read in full. `App.tsx` was read through the initial load and summary calculation. Collection handlers were read in full inside `server.ts`.
 
-The check executed code. The original audit did not, and it said so. Where a claim needed a running server, the result below is from the probe log, then the store file was restored.
+The check executed code. The original audit did not, and it said so. Where a claim needed a running server, the result below is from the probe log, then the store file was restored. The 2026-11-30 recheck used the same product file and got the same HTTP results.
 
 ## Verdict
 
@@ -53,7 +55,7 @@ Status values: **Confirmed**, **Confirmed, narrower**, **Confirmed, stronger at 
 | 27 | The app covers the advertised workflows | Confirmed | Navigation in `App.tsx` includes overview, invoices, customers, inventory, payments, and analytics. |
 | 28 | Parse errors replace the store with seed data | Confirmed at runtime | Lines 380–384. Writing `{ this is not json` and requesting `/api/v1/items` replaced the file with seed JSON. |
 | 29 | Startup logging is one line | Confirmed | Lines 893–895. No request log. |
-| 30 | Dependencies and the production build were not verified | Partially closed | `npm audit` reported 0 advisories for the npm tree on 2026-11-27. `bun.lock` was not audited separately. `npm run build` was not run. |
+| 30 | Dependencies and the production build were not verified | Partially closed | `npm audit` reported 0 advisories for the npm tree on 2026-11-27 and again on 2026-11-30. `bun.lock` was not audited separately. `npm run build` exited 0 on 2026-11-30 and emitted a 785 kB client chunk. `NODE_ENV=production` still crashes before listen, so the production server path is still unverified as a running process. |
 | 31 | Some controls have accessible names | Confirmed | `App.tsx` line 311 `aria-label={t.close}`. `CustomersView.tsx` line 97 `aria-label={t.searchCustomers}`. This is not an accessibility audit. |
 
 ## Findings the report did not include
@@ -63,11 +65,11 @@ These are in the same commit. They belong in the remediation plan.
 1. **Production boot crashes.** `NODE_ENV=production` hits `app.get('*')` at `server.ts` line 887 and throws `Missing parameter name at index 1: *`. `npm start` without `NODE_ENV` does listen, on Node v22.23.4, because the production branch is skipped.
 2. **`.env` is not ignored.** `.gitignore` ignores `*.local`, so `.env.local` is ignored. `.env` is not. This commit adds `.env`, `.env.*`, and a negation for `.env.example`.
 3. **Invoice line price is taken from the client** (`server.ts` lines 626 and 642). A caller can bill a catalog item at an arbitrary positive price. `NaN` prices take the same path as `NaN` quantities.
-4. **Deleting an invoice deletes its payments and does not restore stock** (`server.ts` lines 746–755). Source only; not sent at runtime.
+4. **Deleting an invoice deletes its payments and does not restore stock** (`server.ts` lines 746–755). Confirmed on 2026-11-30: `DELETE /api/v1/invoices/inv-1001` returned 200, removed that invoice’s payments, and left `itm-1` quantity at 42 after a line quantity of 5.
 5. **Deleting a customer does not update invoices that point at that id** (`server.ts` lines 586–595).
 6. **Paid invoice creation invents a transaction id** when `paid` is true and `transactionId` is blank (`server.ts` lines 723–739), and the method is cast the same way as the payment route.
 7. **Duplicate transaction ids are rejected** with HTTP 409 (lines 775–777). The probe confirmed this. It is a real control.
-8. **There is no README and no license.** Commit `95c3912` deleted the 11-line AI Studio `README.md`. GitHub `license` is `null`. `metadata.json` still calls the project open-source.
+8. **Commit `95c3912` deleted the README and there is no license.** That commit removed the 11-line AI Studio `README.md`. GitHub `license` is `null`. `metadata.json` still calls the project open-source. This branch later added `README.md`, `AGENTS.md`, and the readiness docs. Those files do not change the product scores.
 9. **The assistant error refers to a screen this app does not have.** The 503 body says `Settings > Secrets`. The request `User-Agent` is `aistudio-build` (lines 851–853). Both come from the AI Studio template (`google-gemini/aistudio-repository-template`).
 10. **No deploy manifest and no workflow.** Workflow count is 0. There is no `Dockerfile`, Render blueprint, or `.github` directory. That does not prove a host outside the repo is absent.
 
@@ -86,4 +88,4 @@ Two limits stay in force even at that gate:
 
 ## Corrections to the report’s own limits
 
-The report’s forensic section is accurate about its own limits: it did not run the app, it did not scan advisories, and it did not read every line. This verification closes the runtime gap for the payment, validation, auth-absence, assistant-without-a-key, production-boot, and corrupt-store claims. It does not close a load test, a live model call, a browser pass, or a bun-specific advisory scan.
+The report’s forensic section is accurate about its own limits: it did not run the app, it did not scan advisories, and it did not read every line. This verification closes the runtime gap for the payment, validation, auth-absence, assistant-without-a-key, production-boot, corrupt-store, invoice-delete, and client-build claims. The 2026-11-30 recheck reproduced the first five and added the delete and build results. It does not close a load test, a live model call, a browser pass, or a bun-specific advisory scan.
