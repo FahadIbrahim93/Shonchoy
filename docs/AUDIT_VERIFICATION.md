@@ -8,7 +8,7 @@ The original high-severity findings are closed on this commit. A 1 taka payment 
 
 Scores in `docs/SCORECARD.md` stay where that evidence put them. The mean is 7.8. The minimum is 6, because `GET /repos/FahadIbrahim93/Shonchoy/branches/main` still returns `"protected": false`.
 
-One ledger behavior from the baseline is still true and is not an 8-point bar: `DELETE /api/v1/invoices/inv-1001` returned 200 and did not put the invoice’s 5 rice units back. After a separate 1-unit sale, rice stayed at 41.
+On `d2253a4`, `DELETE /api/v1/invoices/inv-1001` returned 200 and did not put the invoice’s 5 rice units back. A later commit returns those units inside the same transaction. `tests/sqlite-ledger.test.ts` sells 5, sells 1 more, deletes the first invoice, and expects quantity 41.
 
 The sections below are the baseline check of commit `95c3912`. They are history. They are not a description of `d2253a4`.
 

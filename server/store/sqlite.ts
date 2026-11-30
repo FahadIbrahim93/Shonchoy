@@ -502,6 +502,14 @@ function createStore(db: DatabaseSync): Store {
       const existing = db.prepare('SELECT id FROM invoices WHERE id = ?').get(id) as Row | undefined;
       if (!existing) throw new NotFoundError('Invoice not found.');
       transaction(db, () => {
+        const lines = db
+          .prepare('SELECT item_id, quantity FROM invoice_lines WHERE invoice_id = ?')
+          .all(id) as Row[];
+        const restore = db.prepare('UPDATE items SET quantity = quantity + ?, updated_at = ? WHERE id = ?');
+        const updatedAt = new Date().toISOString();
+        for (const line of lines) {
+          restore.run(asNumber(line.quantity), updatedAt, asString(line.item_id));
+        }
         db.prepare('DELETE FROM payments WHERE invoice_id = ?').run(id);
         db.prepare('DELETE FROM invoice_lines WHERE invoice_id = ?').run(id);
         db.prepare('DELETE FROM invoices WHERE id = ?').run(id);

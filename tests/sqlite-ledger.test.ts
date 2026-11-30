@@ -3,6 +3,7 @@ import { tmpdir } from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '../domain/money';
+import { NotFoundError } from '../server/http';
 import { openDatabase, rawDatabase } from '../server/store/sqlite';
 
 describe('sqlite ledger', () => {
@@ -78,6 +79,16 @@ describe('sqlite ledger', () => {
     expect(page.data).toHaveLength(1);
     expect(page.nextCursor).not.toBeNull();
     expect(() => store.listInvoices({ limit: 201 })).toThrow(ValidationError);
+
+    store.deleteInvoice(invoice.id);
+    const restored = db.prepare('SELECT quantity FROM items WHERE id = ?').get(rice.id) as { quantity: number };
+    const paymentCount = db.prepare('SELECT COUNT(*) AS n FROM payments WHERE invoice_id = ?').get(invoice.id) as {
+      n: number;
+    };
+    expect(restored.quantity).toBe(41);
+    expect(paymentCount.n).toBe(0);
+    expect(store.listInvoices({ limit: 50 }).data.some((row) => row.id === invoice.id)).toBe(false);
+    expect(() => store.deleteInvoice(invoice.id)).toThrow(NotFoundError);
     store.close();
   });
 });
