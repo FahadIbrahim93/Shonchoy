@@ -5,13 +5,24 @@ import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
 import type {
   Customer,
-  ForecastPoint,
   InventoryItem,
   Invoice,
   InvoiceLineItem,
   Payment,
   PaymentMethod,
 } from './types';
+import { buildForecast, FORECAST_METHOD } from './domain/forecast';
+import { allocateInvoiceNumber, inferInvoiceSeq } from './domain/invoiceNumber';
+import {
+  paisaToTaka,
+  parsePaymentMethod,
+  parseQuantity,
+  parseVatRate,
+  requirePositivePaisa,
+  takaToPaisa,
+  ValidationError,
+} from './domain/money';
+import { settle } from './domain/payment';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
 dotenv.config();
@@ -21,10 +32,26 @@ interface ShonchoyStore {
   customers: Customer[];
   invoices: Invoice[];
   payments: Payment[];
+  nextInvoiceSeq: number;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-const DB_FILE = path.join(DATA_DIR, 'shonchoy-db.json');
+export class StoreCorruptError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'StoreCorruptError';
+  }
+}
+
+export function storePath(): string {
+  const dir = process.env.SHONCHOY_DATA_DIR
+    ? path.resolve(process.env.SHONCHOY_DATA_DIR)
+    : path.resolve(process.cwd(), 'data');
+  return path.join(dir, 'shonchoy-db.json');
+}
+
+function dataDir(): string {
+  return path.dirname(storePath());
+}
 
 function createSeedData(): ShonchoyStore {
   const now = Date.now();
@@ -313,20 +340,29 @@ function createSeedData(): ShonchoyStore {
     },
   ];
 
-  return { items, customers, invoices, payments };
+  return { items, customers, invoices, payments, nextInvoiceSeq: 1005 };
 }
 
-function readStore(): ShonchoyStore {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+function preserveAndThrow(error: unknown): never {
+  const file = storePath();
+  const broken = `${file}.broken-${Date.now()}`;
+  fs.renameSync(file, broken);
+  throw new StoreCorruptError(`Unable to read store data from ${file}. Preserved as ${broken}.`, {
+    cause: error,
+  });
+}
+
+export function readStore(): ShonchoyStore {
+  if (!fs.existsSync(dataDir())) {
+    fs.mkdirSync(dataDir(), { recursive: true });
   }
-  if (!fs.existsSync(DB_FILE)) {
+  if (!fs.existsSync(storePath())) {
     const seed = createSeedData();
-    fs.writeFileSync(DB_FILE, JSON.stringify(seed, null, 2), 'utf-8');
+    fs.writeFileSync(storePath(), JSON.stringify(seed, null, 2), 'utf-8');
     return seed;
   }
   try {
-    const raw = fs.readFileSync(DB_FILE, 'utf-8');
+    const raw = fs.readFileSync(storePath(), 'utf-8');
     const parsed = JSON.parse(raw) as Partial<ShonchoyStore>;
     const seed = createSeedData();
     let dirty = false;
@@ -372,75 +408,39 @@ function readStore(): ShonchoyStore {
       }
     }
 
-    const store: ShonchoyStore = { items, customers, invoices, payments };
+    const nextInvoiceSeq =
+      typeof parsed.nextInvoiceSeq === 'number' && Number.isInteger(parsed.nextInvoiceSeq)
+        ? parsed.nextInvoiceSeq
+        : inferInvoiceSeq(invoices.map((inv) => inv.invoiceNumber));
+    if (nextInvoiceSeq !== parsed.nextInvoiceSeq) dirty = true;
+
+    const store: ShonchoyStore = { items, customers, invoices, payments, nextInvoiceSeq };
     if (dirty) {
       writeStore(store);
     }
     return store;
-  } catch {
-    const seed = createSeedData();
-    fs.writeFileSync(DB_FILE, JSON.stringify(seed, null, 2), 'utf-8');
-    return seed;
+  } catch (error) {
+    if (error instanceof StoreCorruptError) throw error;
+    preserveAndThrow(error);
   }
 }
 
 function writeStore(store: ShonchoyStore): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (!fs.existsSync(dataDir())) {
+    fs.mkdirSync(dataDir(), { recursive: true });
   }
-  fs.writeFileSync(DB_FILE, JSON.stringify(store, null, 2), 'utf-8');
+  fs.writeFileSync(storePath(), JSON.stringify(store, null, 2), 'utf-8');
 }
 
-function buildForecast(invoices: Invoice[]): ForecastPoint[] {
-  const dayMs = 86_400_000;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const byDay = new Map<string, number>();
-  for (const inv of invoices) {
-    const d = new Date(inv.createdAt);
-    d.setHours(0, 0, 0, 0);
-    const key = d.toISOString().slice(0, 10);
-    byDay.set(key, (byDay.get(key) || 0) + inv.total);
+export async function createApp() {
+  try {
+    readStore();
+  } catch (error) {
+    console.error(error);
+    if (process.env.SHONCHOY_DISABLE_LISTEN === '1') throw error;
+    process.exit(1);
   }
 
-  const points: ForecastPoint[] = [];
-  const historicalValues: number[] = [];
-
-  for (let offset = -6; offset <= 0; offset++) {
-    const d = new Date(today.getTime() + offset * dayMs);
-    const key = d.toISOString().slice(0, 10);
-    const actual = Math.round(byDay.get(key) || 0);
-    historicalValues.push(actual);
-    points.push({
-      date: key,
-      label: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-      actualRevenue: actual,
-      forecastRevenue: offset === 0 ? actual : null,
-    });
-  }
-
-  const nonZero = historicalValues.filter((v) => v > 0);
-  const avg = nonZero.length > 0 ? nonZero.reduce((a, b) => a + b, 0) / nonZero.length : 12000;
-
-  for (let offset = 1; offset <= 7; offset++) {
-    const d = new Date(today.getTime() + offset * dayMs);
-    const key = d.toISOString().slice(0, 10);
-    const trendFactor = 1 + offset * 0.035;
-    const weekdayWave = 1 + Math.sin(offset * 1.1) * 0.08;
-    const projected = Math.round(avg * trendFactor * weekdayWave);
-    points.push({
-      date: key,
-      label: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-      actualRevenue: null,
-      forecastRevenue: projected,
-    });
-  }
-
-  return points;
-}
-
-async function startServer() {
   const app = express();
   app.use(express.json());
 
@@ -618,29 +618,41 @@ async function startServer() {
     }
 
     const store = readStore();
-    const resolvedLines: InvoiceLineItem[] = [];
-
-    for (const line of items as InvoiceLineItem[]) {
-      const invItem = store.items.find((it) => it.id === line.itemId);
-      const qty = Number(line.quantity);
-      const unitPrice = Number(line.price);
-      if (!invItem || qty <= 0 || unitPrice <= 0) {
-        return res.status(400).json({ error: 'Invalid line item or quantity.' });
-      }
-      if (invItem.quantity < qty) {
-        return res.status(400).json({
-          error: `Insufficient stock for ${invItem.name} (available: ${invItem.quantity}).`,
-        });
-      }
-      invItem.quantity -= qty;
-      invItem.updatedAt = new Date().toISOString();
-      resolvedLines.push({
-        itemId: invItem.id,
-        name: invItem.name,
-        sku: invItem.sku,
-        quantity: qty,
-        price: unitPrice,
+    let resolvedLines: InvoiceLineItem[];
+    try {
+      const reserved = new Map<string, number>();
+      resolvedLines = (items as InvoiceLineItem[]).map((line) => {
+        const qty = parseQuantity(line.quantity);
+        const invItem = store.items.find((it) => it.id === line.itemId);
+        if (!invItem) {
+          throw new ValidationError('Invalid line item or quantity.');
+        }
+        const already = reserved.get(invItem.id) ?? 0;
+        if (invItem.quantity < already + qty) {
+          throw new ValidationError(
+            `Insufficient stock for ${invItem.name} (available: ${invItem.quantity - already}).`
+          );
+        }
+        reserved.set(invItem.id, already + qty);
+        return {
+          itemId: invItem.id,
+          name: invItem.name,
+          sku: invItem.sku,
+          quantity: qty,
+          price: invItem.price,
+        };
       });
+      for (const line of resolvedLines) {
+        const invItem = store.items.find((it) => it.id === line.itemId);
+        if (!invItem) continue;
+        invItem.quantity -= line.quantity;
+        invItem.updatedAt = new Date().toISOString();
+      }
+    } catch (error) {
+      if (error instanceof ValidationError) {
+        return res.status(400).json({ error: error.message });
+      }
+      throw error;
     }
 
     const nowIso = new Date().toISOString();
@@ -694,12 +706,35 @@ async function startServer() {
       store.customers.unshift(linkedCustomer);
     }
 
-    const subtotal = resolvedLines.reduce((sum, l) => sum + l.quantity * l.price, 0);
-    const safeVatRate = Math.max(0, Number(vatRate) || 0);
-    const vat = Math.round(subtotal * (safeVatRate / 100) * 100) / 100;
-    const total = Math.round((subtotal + vat) * 100) / 100;
-    const seq = 1001 + store.invoices.length;
-    const invoiceNumber = `INV-2026-${seq}`;
+    let subtotalPaisa = 0;
+    let safeVatRate = 5;
+    let vatPaisa = 0;
+    let totalPaisa = 0;
+    let allocated: { seq: number; invoiceNumber: string };
+    let paidMethod: PaymentMethod | undefined;
+    try {
+      subtotalPaisa = resolvedLines.reduce(
+        (sum, line) => sum + line.quantity * takaToPaisa(line.price, 'price'),
+        0
+      );
+      safeVatRate = parseVatRate(vatRate);
+      vatPaisa = Math.round(subtotalPaisa * (safeVatRate / 100));
+      totalPaisa = subtotalPaisa + vatPaisa;
+      allocated = allocateInvoiceNumber(store.nextInvoiceSeq, new Date());
+      if (Boolean(paid)) {
+        paidMethod = paymentMethod ? parsePaymentMethod(paymentMethod) : 'cash';
+      }
+    } catch (error) {
+      if (error instanceof ValidationError) {
+        return res.status(400).json({ error: error.message });
+      }
+      throw error;
+    }
+    const subtotal = paisaToTaka(subtotalPaisa);
+    const vat = paisaToTaka(vatPaisa);
+    const total = paisaToTaka(totalPaisa);
+    const invoiceNumber = allocated.invoiceNumber;
+    store.nextInvoiceSeq = allocated.seq;
 
     const newInvoice: Invoice = {
       id: `inv-${Date.now()}`,
@@ -714,14 +749,14 @@ async function startServer() {
       vat,
       total,
       paid: Boolean(paid),
-      paymentMethod: paid ? (paymentMethod as PaymentMethod) || 'cash' : undefined,
+      paymentMethod: paidMethod,
       createdAt: nowIso,
     };
 
     store.invoices.unshift(newInvoice);
 
-    if (newInvoice.paid) {
-      const method: PaymentMethod = (paymentMethod as PaymentMethod) || 'cash';
+    if (newInvoice.paid && paidMethod) {
+      const method: PaymentMethod = paidMethod;
       const txnId =
         transactionId && String(transactionId).trim()
           ? String(transactionId).trim().toUpperCase()
@@ -762,41 +797,61 @@ async function startServer() {
   });
 
   app.post('/api/v1/payments', (req, res) => {
-    const { invoiceId, method, transactionId, amount } = req.body ?? {};
-    if (!invoiceId || !method || !transactionId || typeof amount !== 'number' || amount <= 0) {
-      return res.status(400).json({ error: 'Invoice, payment method, transaction ID, and amount are required.' });
+    try {
+      const { invoiceId, method, transactionId, amount } = req.body ?? {};
+      if (!invoiceId || !transactionId) {
+        return res.status(400).json({
+          error: 'Invoice, payment method, transaction ID, and amount are required.',
+        });
+      }
+      const amountPaisa = requirePositivePaisa(amount, 'amount');
+      const parsedMethod = parsePaymentMethod(method);
+      const store = readStore();
+      const invoice = store.invoices.find((inv) => inv.id === invoiceId);
+      if (!invoice) {
+        return res.status(404).json({ error: 'Invoice not found.' });
+      }
+      const cleanTxn = String(transactionId).trim().toUpperCase();
+      if (store.payments.some((p) => p.transactionId === cleanTxn)) {
+        return res.status(409).json({ error: 'A payment with this Transaction ID already exists.' });
+      }
+      let completed = 0;
+      for (const existing of store.payments) {
+        if (existing.invoiceId !== invoice.id || existing.status !== 'completed') continue;
+        if (typeof existing.amount !== 'number' || !Number.isFinite(existing.amount)) {
+          return res.status(500).json({ error: 'Stored payment amount is not a finite number.' });
+        }
+        completed += takaToPaisa(existing.amount, 'stored amount');
+      }
+      const result = settle(takaToPaisa(invoice.total, 'invoice total'), completed, amountPaisa);
+      const payment: Payment = {
+        id: `pay-${Date.now()}`,
+        invoiceId: invoice.id,
+        invoiceNumber: invoice.invoiceNumber,
+        customerName: invoice.customerName,
+        method: parsedMethod,
+        transactionId: cleanTxn,
+        amount: paisaToTaka(amountPaisa),
+        status: 'completed',
+        createdAt: new Date().toISOString(),
+      };
+      store.payments.unshift(payment);
+      invoice.paid = result.paid;
+      if (result.paid) invoice.paymentMethod = parsedMethod;
+      writeStore(store);
+      return res.status(201).json({ data: payment });
+    } catch (error) {
+      if (error instanceof ValidationError) {
+        return res.status(400).json({ error: error.message });
+      }
+      throw error;
     }
-    const store = readStore();
-    const invoice = store.invoices.find((inv) => inv.id === invoiceId);
-    if (!invoice) {
-      return res.status(404).json({ error: 'Invoice not found.' });
-    }
-    const cleanTxn = String(transactionId).trim().toUpperCase();
-    if (store.payments.some((p) => p.transactionId === cleanTxn)) {
-      return res.status(409).json({ error: 'A payment with this Transaction ID already exists.' });
-    }
-    const payment: Payment = {
-      id: `pay-${Date.now()}`,
-      invoiceId: invoice.id,
-      invoiceNumber: invoice.invoiceNumber,
-      customerName: invoice.customerName,
-      method: method as PaymentMethod,
-      transactionId: cleanTxn,
-      amount: Number(amount),
-      status: 'completed',
-      createdAt: new Date().toISOString(),
-    };
-    store.payments.unshift(payment);
-    invoice.paid = true;
-    invoice.paymentMethod = method as PaymentMethod;
-    writeStore(store);
-    return res.status(201).json({ data: payment });
   });
 
   // Forecast Endpoint
   app.get('/api/v1/forecast', (_req, res) => {
     const store = readStore();
-    res.json({ data: buildForecast(store.invoices) });
+    res.json({ data: buildForecast(store.invoices), method: FORECAST_METHOD });
   });
 
   // Server-Side Gemini AI Assistant Endpoint
@@ -874,6 +929,14 @@ async function startServer() {
     }
   });
 
+  app.get('/api/v1/health', (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Not found.' });
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -882,17 +945,27 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(process.cwd(), 'dist');
+    const distPath = process.env.SHONCHOY_DIST_DIR
+      ? path.resolve(process.env.SHONCHOY_DIST_DIR)
+      : path.resolve(process.cwd(), 'dist');
     app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return next();
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
 
+  return app;
+}
+
+export async function startServer() {
+  const app = await createApp();
   const port = Number(process.env.PORT) || 3000;
   app.listen(port, '0.0.0.0', () => {
     console.log(`Shonchoy server running on http://0.0.0.0:${port}`);
   });
 }
 
-startServer();
+if (process.env.SHONCHOY_DISABLE_LISTEN !== '1') {
+  startServer();
+}

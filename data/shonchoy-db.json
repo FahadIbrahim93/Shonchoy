@@ -337,5 +337,6 @@
       "status": "completed",
       "createdAt": "2026-11-15T19:44:20.495Z"
     }
-  ]
+  ],
+  "nextInvoiceSeq": 1005
 }
