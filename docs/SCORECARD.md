@@ -4,23 +4,23 @@ Scores follow `docs/READINESS_RUBRIC.md`. A score changes only when a Verifier a
 
 Baseline commit: `95c39121b641d478dbaddacd9489b7d45d45dfad`.
 
-Evidence for this baseline: `docs/evidence/2026-11-27-runtime-probes.md`, the 2026-11-30 recheck in `docs/evidence/2026-11-30-runtime-recheck.md`, and the source review in `docs/AUDIT_VERIFICATION.md`. The recheck reproduced every probe. Scores are unchanged.
+Evidence for the baseline: `docs/evidence/2026-11-27-runtime-probes.md`, `docs/evidence/2026-11-30-runtime-recheck.md`, and `docs/AUDIT_VERIFICATION.md`.
 
-| Dimension | Copilot source-review score | Verified score | Evidence required before this can be 8 |
+Evidence for this rescore: `docs/evidence/2026-11-30-financial-integrity.md`, `docs/evidence/2026-11-30-auth-sqlite.md`, `docs/evidence/2026-11-30-advisor.md`, `docs/evidence/2026-11-30-ci.md`, and `docs/evidence/2026-11-30-branch-protection.md`.
+
+| Dimension | Copilot source-review score | Verified score | Why this score |
 |---|---:|---:|---|
-| Code Quality & Structure | 4 | 4 | Route handlers, seed data, forecasting, and the advisor live in separate modules. A test imports the payment path without starting from `server.ts` line 1. |
-| Readability & Maintainability | 5 | 5 | Invoice numbers come from a stored sequence. Forecast constants are named. English and Bangla chart labels describe a heuristic. `HIGH_STOCK_THRESHOLD` is removed or used. |
-| Performance & Scalability | 4 | 4 | Writes go through a SQLite transaction. Collection routes accept `limit` and `cursor` and reject `limit` above 200. |
-| Security | 2 | 2 | Data routes reject a request with no operator session (HTTP 401). Payment method and money parsers reject the probes in the evidence file. Advisor payloads contain no phone, street address, or transaction id. `.env` is gitignored. CI runs `npm audit`. |
-| Test Coverage & Reliability | 1 | 1 | `npm test` exists, runs in CI, and covers the probes in `docs/evidence/2026-11-27-runtime-probes.md` plus corrupt-store startup. |
-| Architecture & Modularity | 4 | 4 | Handlers call a repository. Invoice creation and payment recording commit in one transaction. |
-| Standards & Idioms | 4 | 3 | Finite-number and enum checks are the ones the runtime probes currently bypass. Stored money is integer paisa. |
-| Team Readiness | 3 | 3 | CI is required on `main`, and GitHub reports `main` as `protected: true`. README and this scorecard are present. |
-| Business Alignment | 3 | 2 | A payment of 1 against a total of 22680 stays unpaid. Chart and marketing copy do not call the heuristic an AI forecast. |
-| Extra (resilience, observability, dependencies, deploy, accessibility) | 2 | 2 | A corrupt store file is preserved and the process exits. `NODE_ENV=production` listens. Request logs include method, path, status, and duration. |
+| Code Quality & Structure | 4 | 8 | `createApp()` does not contain seed arrays or prompt text. Payment and invoice rules live in `domain/` and are imported by routes. `tests/payment.test.ts` calls `settle` without HTTP. |
+| Readability & Maintainability | 5 | 8 | `allocateInvoiceNumber` owns the year and sequence. Forecast factors are named constants. English and Bangla chart labels say heuristic. `HIGH_STOCK_THRESHOLD` is gone. |
+| Performance & Scalability | 4 | 8 | `createInvoice` and `recordPayment` commit in one SQLite transaction. List routes default to 50 and reject `limit` above 200. The README states one Node process and one SQLite file. |
+| Security | 2 | 8 | Data routes return 401 without an operator session. Money and method parsers reject the 2026-11-27 probes. Advisor memos exclude phone, street address, and transaction id. `.env` is gitignored. `npm audit --audit-level=high` exits 0. |
+| Test Coverage & Reliability | 1 | 8 | `npm test` covers partial payment, overpayment, unknown method, non-finite amount, bad quantity, duplicate transaction id, corrupt store, production route registration, unauthenticated 401, and catalog price. `.github/workflows/ci.yml` runs `npm test` and `npm run build`. |
+| Architecture & Modularity | 4 | 8 | Routes call `Store`. Invoice creation and payment recording each commit once. Tests use a temporary SQLite file. |
+| Standards & Idioms | 4 | 8 | Stored money is integer paisa. API JSON is taka with two decimals. Write bodies go through finite-number and payment-method parsers. |
+| Team Readiness | 3 | 6 | README, `AGENTS.md`, and the rubric are present. The `ci` workflow runs lint, test, audit, and build. `GET /repos/FahadIbrahim93/Shonchoy/branches/main` still reports `"protected": false`, so this row is not 8. |
+| Business Alignment | 3 | 8 | A 1 taka payment against 22680 stays unpaid. Overpayment is rejected. `paid` is true only when outstanding paisa is 0. The chart, `index.html`, and `metadata.json` call the series a heuristic. The advisor answers from specialist memos. |
+| Extra (resilience, observability, dependencies, deploy, accessibility) | 2 | 8 | A corrupt store file is renamed to `*.broken-<timestamp>` and the process exits 1. Only a missing file is seeded. `NODE_ENV=production` listens and serves `dist`. Request logs are method, path, status, and duration, without the body. |
 
-Equal-weight mean of the verified scores: **3.0 / 10**. The minimum verified score is **1 / 10** (tests).
+Equal-weight mean of the verified scores: **7.8 / 10**. The minimum verified score is **6 / 10** (Team Readiness).
 
-This commit adds the scorecard, the rubric, the verification, and the plan. It does not raise any verified score. Documentation is a Team Readiness input, and Team Readiness stays 3 until CI and branch protection exist.
-
-The program in `docs/superpowers/plans/2026-11-27-readiness-program.md` is done when every verified score is at least 8 and the evidence files for that rescore are linked from this table.
+Team Readiness reaches 8 only after an owner protects `main`, requires the `ci` check, and the branch API reports `"protected": true`. That setting is not something this environment can change.
