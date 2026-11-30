@@ -1,4 +1,4 @@
-import { ValidationError } from './money';
+import { ValidationError } from './money.ts';
 
 export function outstandingPaisa(totalPaisa: number, completedPaisa: number): number {
   return totalPaisa - completedPaisa;

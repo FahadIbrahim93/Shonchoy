@@ -12,6 +12,7 @@ describe('production boot', () => {
     const dist = mkdtempSync(path.join(tmpdir(), 'shonchoy-dist-'));
     writeFileSync(path.join(dist, 'index.html'), '<!doctype html><title>prod</title>', 'utf-8');
     process.env.SHONCHOY_DIST_DIR = dist;
+    delete process.env.SHONCHOY_DB;
     process.env.SHONCHOY_DATA_DIR = mkdtempSync(path.join(tmpdir(), 'shonchoy-prod-'));
     process.env.NODE_ENV = 'production';
     const { createApp } = await import('../server');

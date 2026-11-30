@@ -53,6 +53,8 @@ const App: React.FC = () => {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [forecast, setForecast] = useState<ForecastPoint[]>([]);
   const [loading, setLoading] = useState(true);
+  const [needsAuth, setNeedsAuth] = useState(false);
+  const [password, setPassword] = useState('');
   const [bannerError, setBannerError] = useState('');
 
   // Modal states
@@ -82,10 +84,16 @@ const App: React.FC = () => {
       setInvoices(invoicesRes.data);
       setPayments(paymentsRes.data);
       setForecast(forecastRes.data);
+      setNeedsAuth(false);
     } catch (err) {
-      setBannerError(
-        err instanceof Error ? err.message : 'Unable to load Shonchoy store data.'
-      );
+      const message = err instanceof Error ? err.message : 'Unable to load Shonchoy store data.';
+      if (message === 'Sign in required.') {
+        setNeedsAuth(true);
+        setBannerError('');
+      } else {
+        setNeedsAuth(false);
+        setBannerError(message);
+      }
     } finally {
       setLoading(false);
     }
@@ -276,6 +284,50 @@ const App: React.FC = () => {
       </button>
     );
   };
+
+  const handleSignIn = async (event: React.FormEvent) => {
+    event.preventDefault();
+    try {
+      setBannerError('');
+      await api.signIn(password);
+      setPassword('');
+      await loadAll();
+    } catch (err) {
+      setBannerError(err instanceof Error ? err.message : 'Sign in required.');
+    }
+  };
+
+  if (needsAuth) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
+        <form
+          onSubmit={handleSignIn}
+          className="w-full max-w-sm bg-white border border-slate-200 rounded-2xl p-6 shadow-sm"
+        >
+          <h1 className="text-xl font-semibold text-slate-900">{t.brand}</h1>
+          <p className="mt-1 text-sm text-slate-500">{t.signInHint}</p>
+          <label className="block mt-5 text-sm font-medium text-slate-700" htmlFor="operator-password">
+            {t.operatorPassword}
+            <input
+              id="operator-password"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </label>
+          {bannerError ? <p className="mt-3 text-sm text-red-600">{bannerError}</p> : null}
+          <button
+            type="submit"
+            className="mt-5 w-full rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+          >
+            {t.signIn}
+          </button>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">

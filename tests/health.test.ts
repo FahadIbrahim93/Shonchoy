@@ -8,6 +8,7 @@ describe('GET /api/v1/health', () => {
   let app: import('express').Express;
 
   beforeAll(async () => {
+    delete process.env.SHONCHOY_DB;
     process.env.SHONCHOY_DATA_DIR = mkdtempSync(path.join(tmpdir(), 'shonchoy-'));
     const { createApp } = await import('../server');
     app = await createApp();

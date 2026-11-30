@@ -4,12 +4,12 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "tsx server.ts",
+    "dev": "NODE_OPTIONS=--experimental-sqlite tsx server.ts",
     "build": "vite build",
-    "start": "node server.ts",
+    "start": "NODE_OPTIONS=--experimental-sqlite node server.ts",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "NODE_OPTIONS=--experimental-sqlite vitest run"
   },
   "dependencies": {
     "@google/genai": "^3.3.0",
@@ -20,17 +20,18 @@
     "lucide-react": "^0.563.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
+    "react-is": "^19.3.1",
     "recharts": "^3.7.0",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
-    "@vitejs/plugin-react": "^5.0.0",
     "@types/supertest": "^6.0.3",
+    "@vitejs/plugin-react": "^5.0.0",
     "supertest": "^7.1.4",
     "typescript": "~5.8.2",
     "vite": "^6.2.0",
-    "vitest": "^3.2.4"
+    "vitest": "^4.1.12"
   }
 }

@@ -1,4 +1,4 @@
-import type { ForecastPoint, Invoice } from '../types';
+import type { ForecastPoint, Invoice } from '../types.ts';
 
 export const FORECAST_BASELINE_TAKA = 12000;
 export const FORECAST_DAILY_TREND = 0.035;

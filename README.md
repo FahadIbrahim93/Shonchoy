@@ -2,11 +2,11 @@
 
 Shonchoy is a single-shop ledger for invoices, inventory, customers, and bKash, Nagad, and cash payments, with English and Bangla UI. The sales chart is a fixed heuristic. The advisor is a separate server route that calls Gemini only when `GEMINI_API_KEY` is set.
 
-This repository is a working demo on a JSON file. It is not at the production gate.
+The ledger is one SQLite file in one Node process. An operator session is required for shop data. The sales chart stays a heuristic. The advisor reads specialist memos and does not write invoices or payments.
 
 ## Readiness
 
-Verified scores for commit `95c3912` are in [`docs/SCORECARD.md`](docs/SCORECARD.md). The equal-weight mean is **3.0 / 10**. The minimum is **1 / 10** (tests). The gate is a minimum of **8 / 10** on every dimension in [`docs/READINESS_RUBRIC.md`](docs/READINESS_RUBRIC.md).
+Verified scores are in [`docs/SCORECARD.md`](docs/SCORECARD.md). The gate is a minimum of **8 / 10** on every dimension in [`docs/READINESS_RUBRIC.md`](docs/READINESS_RUBRIC.md).
 
 | Document | What it is |
 |---|---|
@@ -27,20 +27,22 @@ npm install
 npm run dev
 ```
 
-`npm start` runs `node server.ts`. On Node v22.23.4, with `NODE_ENV` unset, that process listens on `0.0.0.0:$PORT` (default 3000). `NODE_ENV=production` currently crashes while registering the `*` route. Details are in the verification doc.
+`npm start` and `npm run dev` pass `--experimental-sqlite` and listen on `0.0.0.0:$PORT` (default 3000). `NODE_ENV=production` serves `dist/` and the API. Set `OPERATOR_PASSWORD` and `SESSION_SECRET` before start. The process exits if either is missing.
 
 ```bash
 npm run lint   # tsc --noEmit
+npm test
+npm run build
 ```
 
-There is no test script yet.
+CI uses `package-lock.json` (`npm ci`). `.npmrc` sets `legacy-peer-deps` so that install matches the lockfile on npm 10. A local Bun install may keep using `bun.lock`. If the two lockfiles drift, CI is the source of truth. Vitest is 4.1.12 so `npm audit --audit-level=high` stays clean.
 
-Copy `.env.example` to `.env.local` if you want a Gemini key. The server reads `GEMINI_API_KEY`, `LOW_STOCK_THRESHOLD`, and `PORT`. `HIGH_STOCK_THRESHOLD` is unused.
+Copy `.env.example` to `.env.local`. The server reads `GEMINI_API_KEY`, `GEMINI_MODEL`, `OPERATOR_PASSWORD`, `SESSION_SECRET`, `LOW_STOCK_THRESHOLD`, and `PORT`. Without `GEMINI_API_KEY`, the advisor answers from the shop briefing.
 
 ## Data
 
-`data/shonchoy-db.json` is demo data created by `createSeedData()` in `server.ts`. If that file is unreadable, the current server replaces it with seed data. Do not point this process at a file you cannot restore.
+One Node process and one SQLite file. `SHONCHOY_DB` sets the file. Otherwise it is `shonchoy.sqlite` next to the JSON path (`SHONCHOY_DATA_DIR`, or `data/`). On first open, a readable `shonchoy-db.json` is copied in once. A missing database is seeded. An unreadable JSON file is renamed to `shonchoy-db.json.broken-<timestamp>` and the process exits. `data/shonchoy-db.json` in git is the demo fixture.
 
-## Scope of the 8/10 program
+## Scope
 
-One operator, one shop, one Node process, SQLite, session auth, tested ledger rules, and the advisor orchestration in `docs/AGENT_ORCHESTRATION.md`. The program does not add merchant settlement with bKash or Nagad, and an engineering score is not a tax or privacy ruling.
+One operator, one shop, one Node process, one SQLite file, session auth, tested ledger rules, and the advisor orchestration in `docs/AGENT_ORCHESTRATION.md`. The program does not add merchant settlement with bKash or Nagad, and an engineering score is not a tax or privacy ruling. Branch protection on `main` is an owner setting.
