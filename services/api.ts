@@ -11,6 +11,7 @@ import type {
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, {
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       ...(options?.headers || {}),
@@ -26,7 +27,13 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  getItems: () => request<{ data: InventoryItem[] }>('/api/v1/items'),
+  signIn: (password: string) =>
+    request<{ ok: boolean }>('/api/v1/session', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }),
+
+  getItems: () => request<{ data: InventoryItem[] }>('/api/v1/items?limit=200'),
   createItem: (body: {
     name: string;
     sku: string;
@@ -49,7 +56,7 @@ export const api = {
       method: 'DELETE',
     }),
 
-  getCustomers: () => request<{ data: Customer[] }>('/api/v1/customers'),
+  getCustomers: () => request<{ data: Customer[] }>('/api/v1/customers?limit=200'),
   createCustomer: (body: {
     name: string;
     phone: string;
@@ -78,7 +85,7 @@ export const api = {
       method: 'DELETE',
     }),
 
-  getInvoices: () => request<{ data: Invoice[] }>('/api/v1/invoices'),
+  getInvoices: () => request<{ data: Invoice[] }>('/api/v1/invoices?limit=200'),
   createInvoice: (body: {
     customerId?: string;
     customerName: string;
@@ -99,7 +106,7 @@ export const api = {
       method: 'DELETE',
     }),
 
-  getPayments: () => request<{ data: Payment[] }>('/api/v1/payments'),
+  getPayments: () => request<{ data: Payment[] }>('/api/v1/payments?limit=200'),
   recordPayment: (body: {
     invoiceId: string;
     method: PaymentMethod;
@@ -114,7 +121,7 @@ export const api = {
   getForecast: () => request<{ data: ForecastPoint[] }>('/api/v1/forecast'),
 
   askAssistant: (question: string, locale: Locale) =>
-    request<{ answer: string }>('/api/v1/assistant', {
+    request<{ answer: string; source?: 'model' | 'briefing' }>('/api/v1/assistant', {
       method: 'POST',
       body: JSON.stringify({ question, locale }),
     }),

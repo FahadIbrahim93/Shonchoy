@@ -11,6 +11,8 @@ node_modules
 dist
 dist-ssr
 *.local
+*.sqlite
+*.sqlite-*
 
 # Secrets. .env.example is the committed template.
 .env

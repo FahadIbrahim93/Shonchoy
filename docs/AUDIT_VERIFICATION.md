@@ -1,5 +1,19 @@
 # Audit verification
 
+## Re-audit of the launch branch, 2026-11-30
+
+Commit `d2253a4` on `cursor/launch-ready-7748` was probed again. The command log is `docs/evidence/2026-11-30-launch-reaudit.md`.
+
+The original high-severity findings are closed on this commit. A 1 taka payment on invoice `inv-1003` (total 22680) returns 201 and leaves `paid` false. `bitcoin` and `1e309` return 400. Quantity `"nope"` returns 400 and leaves rice at 42. A repeated transaction id returns 409. A client price of 1 is stored as the catalog price 3450. `GET /api/v1/customers` with no cookie returns 401. `limit=201` returns 400. A corrupt JSON file is renamed and the process exits 1. `NODE_ENV=production` listens, health returns 200, and the SPA shell is served. With no Gemini key, a signed-in advisor request returns 200 and `source: "briefing"`, and the body has no phone number or transaction id. `npm test`, `npm run lint`, and `npm audit --audit-level=high` exit 0. GitHub Actions run `46524690474` for this commit succeeded.
+
+Scores in `docs/SCORECARD.md` stay where that evidence put them. The mean is 7.8. The minimum is 6, because `GET /repos/FahadIbrahim93/Shonchoy/branches/main` still returns `"protected": false`.
+
+On `d2253a4`, `DELETE /api/v1/invoices/inv-1001` returned 200 and did not put the invoice’s 5 rice units back. A later commit returns those units inside the same transaction. `tests/sqlite-ledger.test.ts` sells 5, sells 1 more, deletes the first invoice, and expects quantity 41.
+
+The sections below are the baseline check of commit `95c3912`. They are history. They are not a description of `d2253a4`.
+
+## Baseline check of 95c3912
+
 The report under review is a source audit of `FahadIbrahim93/Shonchoy` at commit [`95c3912`](https://github.com/FahadIbrahim93/Shonchoy/commit/95c39121b641d478dbaddacd9489b7d45d45dfad). This document checks that report against the full tree at that commit, GitHub branch and workflow metadata, `tsc`, `npm audit`, and the HTTP probes in `docs/evidence/2026-11-27-runtime-probes.md`.
 
 A second run on 2026-11-30 reproduced those probes and is recorded in `docs/evidence/2026-11-30-runtime-recheck.md`. Product behavior is unchanged. `npm run build` exited 0 on that run. Deleting `inv-1001` returned HTTP 200, removed its payments, and left rice quantity at 42 after a line of 5 units. Scores in `docs/SCORECARD.md` stay the same.
