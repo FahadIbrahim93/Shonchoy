@@ -1,5 +1,7 @@
 # Shonchoy Invoice Manager
 
+> **Use synthetic data for demos.** The [pilot readiness checklist](docs/PILOT_READINESS.md) separates implemented features from checks required before use with a shop’s real records.
+
 An invoice, inventory, customer ledger, bKash/Nagad/Cash payment tracking, Google Workspace ecosystem, and AI sales forecasting application built for growing businesses, with full English (`en`) and Bangla (`bn`) support.
 
 ## Features
@@ -8,7 +10,7 @@ An invoice, inventory, customer ledger, bKash/Nagad/Cash payment tracking, Googl
 - **Invoices, PDF Export & Date-Range Filtering**: Create multi-item invoices with automatic customer linking/creation, optional customer email auto-fill, immediate post-save preview + Workspace actions, custom invoice numbering prefixes, configurable tax/VAT labels & rates, downloadable PDF (`%PDF-1.4`) generation (`invoicePdf.ts`) plus Unicode/Bangla Rich PDF export via Google Docs, printable invoice sheets, date-range + quick-preset (`Today`, `Last 7d`, `Last 30d`) filtering, and formula-safe CSV export.
 - **Customer Ledger & Address History**: Manage customer contacts (phone, optional validated email, chronological address history) and linked invoice/unpaid-balance summaries, plus bulk import from Google Sheets or Drive backups.
 - **Inventory Management**: Track SKUs, unit pricing, low-stock alert thresholds, category dropdown filtering, stock status tabs, bulk import from Google Sheets or Drive backups, quick `+10 Stock` restocks, and 1-click `+ Task` Google Tasks creation for low-stock alerts.
-- **Payments Ledger**: Record and filter bKash, Nagad, and Cash transactions tied atomically to invoices (`paid: true` once settled), with optional immediate paid-receipt modal launch for emailing confirmations.
+- **Payments Ledger**: Record and filter bKash, Nagad, and cash entries linked to invoices. These are recorded payments, not payment-provider settlement. Partial-payment balances and settlement are not pilot-verified.
 - **Google Workspace Ecosystem Integration**:
   - **OAuth2 Scopes & Action-Triggered Sessions (`services/googleWorkspaceAuth.ts`, `services/firebase.ts`)**: Least-privilege Workspace OAuth2 scope catalog (`drive.file`, `spreadsheets`, `documents`, `gmail.send`, `calendar.events`, `tasks`) with strict in-memory session token management (never persisted to `localStorage`/`sessionStorage`), action-triggered reconnect via `ensureWorkspaceSessionToken()`, and explicit user confirmation modals (`WorkspaceConfirmModal.tsx`) before every write, send, restore, or delete operation.
   - **Gmail PDF Invoice Dispatch & Overdue Queue (`services/gmailInvoiceService.ts` + `services/invoicePdf.ts`)**: Sends invoices and bulk unpaid reminders directly as `application/pdf` RFC 2822 `multipart/mixed` attachments via Gmail with validated `Reply-To` headers, bilingual (`en`/`bn`) templates, automatic customer email population, and automatic Unicode-safe Rich PDF rendering via Google Docs when Bangla/non-ASCII characters are present.
