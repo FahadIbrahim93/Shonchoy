@@ -1,0 +1,538 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Building2,
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  LogOut,
+  UserCheck,
+} from 'lucide-react';
+import type {
+  BusinessType,
+  Customer,
+  InventoryItem,
+  Invoice,
+  Locale,
+  Payment,
+  UserBusinessProfile,
+} from '../types';
+import { TRANSLATIONS } from '../i18n';
+
+const BUSINESS_TYPES: BusinessType[] = [
+  'Retail',
+  'Wholesale',
+  'Grocery',
+  'Distributor',
+  'Services',
+  'Other',
+];
+
+interface AccountViewProps {
+  locale: Locale;
+  profile: UserBusinessProfile | null;
+  items: InventoryItem[];
+  customers: Customer[];
+  invoices: Invoice[];
+  payments: Payment[];
+  onUpdateProfile: (
+    updates: Partial<
+      Omit<UserBusinessProfile, 'uid' | 'email' | 'role' | 'createdAt' | 'updatedAt'>
+    >
+  ) => Promise<void>;
+  onSignOut: () => Promise<void>;
+}
+
+export const AccountView: React.FC<AccountViewProps> = ({
+  locale,
+  profile,
+  items,
+  customers,
+  invoices,
+  payments,
+  onUpdateProfile,
+  onSignOut,
+}) => {
+  const t = TRANSLATIONS[locale];
+
+  // Company / Business Information state
+  const [businessName, setBusinessName] = useState(profile?.businessName || '');
+  const [businessType, setBusinessType] = useState<BusinessType>(
+    profile?.businessType || 'Retail'
+  );
+  const [businessPhone, setBusinessPhone] = useState(profile?.businessPhone || '');
+  const [businessEmail, setBusinessEmail] = useState(profile?.businessEmail || '');
+  const [businessAddress, setBusinessAddress] = useState(
+    profile?.businessAddress || ''
+  );
+  const [binOrTin, setBinOrTin] = useState(profile?.binOrTin || '');
+
+  // Invoicing & Payment Preferences state
+  const [invoicePrefix, setInvoicePrefix] = useState(
+    profile?.invoicePrefix || 'INV-2026'
+  );
+  const [defaultVatRate, setDefaultVatRate] = useState(
+    profile?.defaultVatRate ?? 5
+  );
+  const [bkashNumber, setBkashNumber] = useState(profile?.bkashNumber || '');
+  const [nagadNumber, setNagadNumber] = useState(profile?.nagadNumber || '');
+  const [invoiceFooterNote, setInvoiceFooterNote] = useState(
+    profile?.invoiceFooterNote || 'Thank you for your business!'
+  );
+
+  // Account settings state
+  const [displayName, setDisplayName] = useState(profile?.displayName || '');
+
+  const [savingSection, setSavingSection] = useState<
+    'business' | 'invoicing' | 'account' | null
+  >(null);
+  const [feedback, setFeedback] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!profile) return;
+    setBusinessName(profile.businessName);
+    setBusinessType(profile.businessType);
+    setBusinessPhone(profile.businessPhone);
+    setBusinessEmail(profile.businessEmail);
+    setBusinessAddress(profile.businessAddress);
+    setBinOrTin(profile.binOrTin);
+    setInvoicePrefix(profile.invoicePrefix);
+    setDefaultVatRate(profile.defaultVatRate);
+    setBkashNumber(profile.bkashNumber);
+    setNagadNumber(profile.nagadNumber);
+    setInvoiceFooterNote(profile.invoiceFooterNote);
+    setDisplayName(profile.displayName);
+  }, [profile]);
+
+  const showSaved = () => {
+    setFeedback(t.savedSuccessfully);
+    window.setTimeout(() => {
+      setFeedback((prev) => (prev === t.savedSuccessfully ? '' : prev));
+    }, 3500);
+  };
+
+  const handleSaveBusiness = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setFeedback('');
+    setSavingSection('business');
+    try {
+      await onUpdateProfile({
+        businessName: businessName.trim(),
+        businessType,
+        businessPhone: businessPhone.trim(),
+        businessEmail: businessEmail.trim(),
+        businessAddress: businessAddress.trim(),
+        binOrTin: binOrTin.trim(),
+        onboardingCompleted: true,
+      });
+      showSaved();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to save business info.'
+      );
+    } finally {
+      setSavingSection(null);
+    }
+  };
+
+  const handleSaveInvoicing = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setFeedback('');
+    const safePrefix = invoicePrefix.trim();
+    if (!safePrefix) {
+      setError('Invoice prefix cannot be empty.');
+      return;
+    }
+    setSavingSection('invoicing');
+    try {
+      await onUpdateProfile({
+        invoicePrefix: safePrefix,
+        defaultVatRate: Math.min(100, Math.max(0, Number(defaultVatRate) || 0)),
+        bkashNumber: bkashNumber.trim(),
+        nagadNumber: nagadNumber.trim(),
+        invoiceFooterNote: invoiceFooterNote.trim(),
+        onboardingCompleted: true,
+      });
+      showSaved();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to save invoicing settings.'
+      );
+    } finally {
+      setSavingSection(null);
+    }
+  };
+
+  const handleSaveAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setFeedback('');
+    if (!displayName.trim()) {
+      setError('Display name cannot be empty.');
+      return;
+    }
+    setSavingSection('account');
+    try {
+      await onUpdateProfile({
+        displayName: displayName.trim(),
+      });
+      showSaved();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to update account profile.'
+      );
+    } finally {
+      setSavingSection(null);
+    }
+  };
+
+  const handleExportBackup = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      businessProfile: profile,
+      summary: {
+        itemsCount: items.length,
+        customersCount: customers.length,
+        invoicesCount: invoices.length,
+        paymentsCount: payments.length,
+      },
+      items,
+      customers,
+      invoices,
+      payments,
+    };
+
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    link.download = `shonchoy-backup-${dateStamp}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="space-y-6 max-w-4xl">
+      {feedback && (
+        <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-lg flex items-center gap-2">
+          <CheckCircle2 size={16} className="shrink-0" />
+          <span>{feedback}</span>
+        </div>
+      )}
+
+      {error && (
+        <div className="p-3.5 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
+          {error}
+        </div>
+      )}
+
+      {/* Company & Business Information */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6">
+        <div className="flex items-start gap-3 pb-4 border-b border-slate-100">
+          <div className="p-2 bg-slate-100 text-slate-700 rounded-lg shrink-0">
+            <Building2 size={18} />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              {t.businessInfo}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">{t.businessInfoDesc}</p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveBusiness} className="mt-5 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.businessName}
+              </label>
+              <input
+                type="text"
+                maxLength={160}
+                value={businessName}
+                onChange={(e) => setBusinessName(e.target.value)}
+                placeholder="e.g. Shonchoy Traders"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.businessType}
+              </label>
+              <select
+                value={businessType}
+                onChange={(e) => setBusinessType(e.target.value as BusinessType)}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-emerald-600"
+              >
+                {BUSINESS_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.businessPhone}
+              </label>
+              <input
+                type="text"
+                maxLength={40}
+                value={businessPhone}
+                onChange={(e) => setBusinessPhone(e.target.value)}
+                placeholder="+880 17XX-XXXXXX"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.businessEmail}
+              </label>
+              <input
+                type="email"
+                maxLength={254}
+                value={businessEmail}
+                onChange={(e) => setBusinessEmail(e.target.value)}
+                placeholder="billing@yourstore.com"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.businessAddress}
+              </label>
+              <input
+                type="text"
+                maxLength={300}
+                value={businessAddress}
+                onChange={(e) => setBusinessAddress(e.target.value)}
+                placeholder="e.g. House 14, Road 7, Banani, Dhaka"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.binOrTin}
+              </label>
+              <input
+                type="text"
+                maxLength={64}
+                value={binOrTin}
+                onChange={(e) => setBinOrTin(e.target.value)}
+                placeholder="e.g. 001234567-0101"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-2">
+            <button
+              type="submit"
+              disabled={savingSection === 'business'}
+              className="px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {savingSection === 'business' ? t.saving : t.saveChanges}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* Invoicing & Payment Preferences */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6">
+        <div className="flex items-start gap-3 pb-4 border-b border-slate-100">
+          <div className="p-2 bg-slate-100 text-slate-700 rounded-lg shrink-0">
+            <FileSpreadsheet size={18} />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              {t.invoicingDefaults}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {t.invoicingDefaultsDesc}
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveInvoicing} className="mt-5 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.invoicePrefix}
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={24}
+                value={invoicePrefix}
+                onChange={(e) => setInvoicePrefix(e.target.value)}
+                placeholder="INV-2026"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono uppercase focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.defaultVatRate}
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                step={0.5}
+                value={defaultVatRate}
+                onChange={(e) => setDefaultVatRate(Number(e.target.value))}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono tabular-nums focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.bkashMerchant}
+              </label>
+              <input
+                type="text"
+                maxLength={40}
+                value={bkashNumber}
+                onChange={(e) => setBkashNumber(e.target.value)}
+                placeholder="+880 17XX-XXXXXX"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.nagadMerchant}
+              </label>
+              <input
+                type="text"
+                maxLength={40}
+                value={nagadNumber}
+                onChange={(e) => setNagadNumber(e.target.value)}
+                placeholder="+880 18XX-XXXXXX"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              {t.invoiceFooterNote}
+            </label>
+            <textarea
+              rows={2}
+              maxLength={300}
+              value={invoiceFooterNote}
+              onChange={(e) => setInvoiceFooterNote(e.target.value)}
+              placeholder="Thank you for your business!"
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600 resize-none"
+            />
+          </div>
+
+          <div className="flex justify-end pt-2">
+            <button
+              type="submit"
+              disabled={savingSection === 'invoicing'}
+              className="px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {savingSection === 'invoicing' ? t.saving : t.saveChanges}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* Account & Backup Management */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6">
+        <div className="flex items-start gap-3 pb-4 border-b border-slate-100">
+          <div className="p-2 bg-slate-100 text-slate-700 rounded-lg shrink-0">
+            <UserCheck size={18} />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              {t.accountSettings}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {t.accountSettingsDesc}
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveAccount} className="mt-5 space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.ownerDisplayName}
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={160}
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+
+            <div className="flex sm:justify-end">
+              <button
+                type="submit"
+                disabled={savingSection === 'account'}
+                className="w-full sm:w-auto px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {savingSection === 'account' ? t.saving : t.saveChanges}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs">
+            <div>
+              <span className="text-slate-500 block">{t.signedInEmail}</span>
+              <span className="font-mono text-slate-900 font-medium mt-0.5 block truncate">
+                {profile?.email || '—'}
+              </span>
+            </div>
+            <div>
+              <span className="text-slate-500 block">{t.accountRole}</span>
+              <span className="text-slate-900 font-medium mt-0.5 block capitalize">
+                {profile?.role || 'owner'}
+              </span>
+            </div>
+          </div>
+        </form>
+
+        <div className="mt-6 pt-5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={handleExportBackup}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50"
+          >
+            <Download size={14} /> {t.exportBackup}
+          </button>
+
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-red-700 border border-red-200 rounded-lg hover:bg-red-50"
+          >
+            <LogOut size={14} /> {t.signOut}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+};

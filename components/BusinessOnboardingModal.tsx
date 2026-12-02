@@ -1,0 +1,252 @@
+import React, { useState } from 'react';
+import { Building2 } from 'lucide-react';
+import type {
+  BusinessType,
+  Locale,
+  UserBusinessProfile,
+} from '../types';
+import { TRANSLATIONS } from '../i18n';
+
+const BUSINESS_TYPES: BusinessType[] = [
+  'Retail',
+  'Wholesale',
+  'Grocery',
+  'Distributor',
+  'Services',
+  'Other',
+];
+
+interface BusinessOnboardingModalProps {
+  locale: Locale;
+  profile: UserBusinessProfile;
+  onSave: (
+    updates: Partial<
+      Omit<UserBusinessProfile, 'uid' | 'email' | 'role' | 'createdAt' | 'updatedAt'>
+    >
+  ) => Promise<void>;
+}
+
+export const BusinessOnboardingModal: React.FC<BusinessOnboardingModalProps> = ({
+  locale,
+  profile,
+  onSave,
+}) => {
+  const t = TRANSLATIONS[locale];
+  const [displayName, setDisplayName] = useState(profile.displayName || '');
+  const [businessName, setBusinessName] = useState(profile.businessName || '');
+  const [businessType, setBusinessType] = useState<BusinessType>(
+    profile.businessType || 'Retail'
+  );
+  const [businessPhone, setBusinessPhone] = useState(profile.businessPhone || '');
+  const [businessAddress, setBusinessAddress] = useState(
+    profile.businessAddress || ''
+  );
+  const [invoicePrefix, setInvoicePrefix] = useState(
+    profile.invoicePrefix || 'INV-2026'
+  );
+  const [defaultVatRate, setDefaultVatRate] = useState(
+    profile.defaultVatRate ?? 5
+  );
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (!businessName.trim()) {
+      setError('Please enter your business or store name.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await onSave({
+        displayName: displayName.trim() || profile.displayName,
+        businessName: businessName.trim(),
+        businessType,
+        businessPhone: businessPhone.trim(),
+        businessAddress: businessAddress.trim(),
+        invoicePrefix: invoicePrefix.trim() || 'INV-2026',
+        defaultVatRate: Math.min(100, Math.max(0, Number(defaultVatRate) || 0)),
+        onboardingCompleted: true,
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to save business profile.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSkip = async () => {
+    setError('');
+    setSubmitting(true);
+    try {
+      await onSave({
+        onboardingCompleted: true,
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to continue.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-xl max-h-[92vh] overflow-y-auto shadow-xl">
+        <div className="px-6 py-5 border-b border-slate-200 flex items-start gap-3">
+          <div className="p-2.5 bg-emerald-50 text-emerald-700 rounded-lg shrink-0">
+            <Building2 size={20} />
+          </div>
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">
+              {t.businessOnboardingTitle}
+            </h2>
+            <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+              {t.businessOnboardingDesc}
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          {error && (
+            <div className="p-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg">
+              {error}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.ownerDisplayName}
+              </label>
+              <input
+                type="text"
+                maxLength={160}
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="e.g. Tariqul Islam"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.businessName} *
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={160}
+                value={businessName}
+                onChange={(e) => setBusinessName(e.target.value)}
+                placeholder="e.g. Dhaka Fresh Mart"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.businessType}
+              </label>
+              <select
+                value={businessType}
+                onChange={(e) => setBusinessType(e.target.value as BusinessType)}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-emerald-600"
+              >
+                {BUSINESS_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.businessPhone}
+              </label>
+              <input
+                type="text"
+                maxLength={40}
+                value={businessPhone}
+                onChange={(e) => setBusinessPhone(e.target.value)}
+                placeholder="+880 17XX-XXXXXX"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              {t.businessAddress}
+            </label>
+            <input
+              type="text"
+              maxLength={300}
+              value={businessAddress}
+              onChange={(e) => setBusinessAddress(e.target.value)}
+              placeholder="e.g. Plot 14, Road 7, Banani, Dhaka 1213"
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.invoicePrefix}
+              </label>
+              <input
+                type="text"
+                maxLength={24}
+                value={invoicePrefix}
+                onChange={(e) => setInvoicePrefix(e.target.value)}
+                placeholder="INV-2026"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono uppercase focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.defaultVatRate}
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                step={0.5}
+                value={defaultVatRate}
+                onChange={(e) => setDefaultVatRate(Number(e.target.value))}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono tabular-nums focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 pt-4 border-t border-slate-200">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleSkip}
+              className="px-4 py-2 text-sm font-medium text-slate-600 hover:text-slate-900 disabled:opacity-50"
+            >
+              {t.skipForNow}
+            </button>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-5 py-2 text-sm font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {submitting ? t.saving : t.completeSetup}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

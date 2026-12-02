@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -7,6 +7,7 @@ import {
   Plus,
   Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import type { InventoryItem, Locale } from '../types';
 import { formatBDT, TRANSLATIONS } from '../i18n';
@@ -31,38 +32,94 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const t = TRANSLATIONS[locale];
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'low' | 'healthy'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+
+  const categories = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const it of items) {
+      const cat = it.category.trim() || 'General';
+      counts.set(cat, (counts.get(cat) || 0) + 1);
+    }
+    return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [items]);
+
+  const effectiveCategory =
+    categoryFilter === 'all' || categories.some(([cat]) => cat === categoryFilter)
+      ? categoryFilter
+      : 'all';
+
+  const hasAnyFilter = Boolean(
+    search.trim() || filter !== 'all' || effectiveCategory !== 'all'
+  );
+
+  const clearAllFilters = () => {
+    setSearch('');
+    setFilter('all');
+    setCategoryFilter('all');
+  };
 
   const filtered = items.filter((it) => {
     const isLow = it.quantity <= it.lowStockThreshold;
     if (filter === 'low' && !isLow) return false;
     if (filter === 'healthy' && isLow) return false;
+    const itemCategory = it.category.trim() || 'General';
+    if (effectiveCategory !== 'all' && itemCategory !== effectiveCategory) {
+      return false;
+    }
     if (!search.trim()) return true;
-    const q = search.toLowerCase();
+    const q = search.trim().toLowerCase();
     return (
       it.name.toLowerCase().includes(q) ||
       it.sku.toLowerCase().includes(q) ||
-      it.category.toLowerCase().includes(q)
+      itemCategory.toLowerCase().includes(q)
     );
   });
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="relative flex-1 min-w-[240px] max-w-md">
+        <div className="relative flex-1 min-w-[220px] max-w-md">
           <Search
             size={15}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
           />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t.searchInventory}
-            className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
+            aria-label={t.searchInventory}
+            className="w-full pl-9 pr-9 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label={t.clearSearch}
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 rounded"
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <select
+            value={effectiveCategory}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            aria-label={t.category}
+            className="px-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:border-emerald-600"
+          >
+            <option value="all">
+              {t.allCategories} ({items.length})
+            </option>
+            {categories.map(([cat, count]) => (
+              <option key={cat} value={cat}>
+                {cat} ({count})
+              </option>
+            ))}
+          </select>
+
           <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
             <button
               type="button"
@@ -113,13 +170,24 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         {filtered.length === 0 ? (
           <div className="p-12 text-center space-y-3">
             <p className="text-sm text-slate-500">{t.noInventory}</p>
-            <button
-              type="button"
-              onClick={onOpenAdd}
-              className="px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700"
-            >
-              {t.addFirstItem}
-            </button>
+            <div className="flex items-center justify-center gap-3">
+              {hasAnyFilter && (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
+                >
+                  {t.clearFilters}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onOpenAdd}
+                className="px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700"
+              >
+                {t.addFirstItem}
+              </button>
+            </div>
           </div>
         ) : (
           <div className="overflow-x-auto">

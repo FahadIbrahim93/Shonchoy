@@ -1,37 +1,39 @@
 {
-  "name": "shonchoy-code-audit-dashboard",
+  "name": "shonchoy-invoice-manager",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "NODE_OPTIONS=--experimental-sqlite tsx server.ts",
+    "dev": "tsx server.ts",
     "build": "vite build",
-    "start": "NODE_OPTIONS=--experimental-sqlite node server.ts",
+    "start": "node server.ts",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
-    "test": "NODE_OPTIONS=--experimental-sqlite vitest run"
+    "lint:rules": "eslint firestore.rules"
   },
   "dependencies": {
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@google/genai": "^3.3.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/express": "^5.0.6",
     "dotenv": "^18.0.10",
+    "eslint": "^10.16.0",
     "express": "^5.3.0",
+    "firebase": "^13.4.0",
+    "firebase-admin": "^14.5.1",
     "lucide-react": "^0.563.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
-    "react-is": "^19.3.1",
     "recharts": "^3.7.0",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
-    "@types/supertest": "^6.0.3",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.0.0",
-    "supertest": "^7.1.4",
     "typescript": "~5.8.2",
-    "vite": "^6.2.0",
-    "vitest": "^4.1.12"
+    "vite": "^6.2.0"
   }
 }

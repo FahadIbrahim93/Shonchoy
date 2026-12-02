@@ -1,128 +1,54 @@
-import type {
-  Customer,
-  ForecastPoint,
-  InventoryItem,
-  Invoice,
-  InvoiceLineItem,
-  Locale,
-  Payment,
-  PaymentMethod,
-} from '../types';
+import type { Locale } from '../types';
+import { auth } from './firebase';
 
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(url, {
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options?.headers || {}),
-    },
-    ...options,
-  });
-
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(payload.error || `Request failed (${response.status})`);
-  }
-  return payload as T;
+export interface AssistantStoreSnapshot {
+  totalRevenue: number;
+  unpaidCount: number;
+  unpaidTotal: number;
+  unpaidCustomers: {
+    invoiceNumber: string;
+    customerName: string;
+    total: number;
+  }[];
+  lowStockItems: {
+    name: string;
+    sku: string;
+    quantity: number;
+    threshold: number;
+    price: number;
+  }[];
+  inventoryCount: number;
+  recentPaymentMethods: {
+    method: string;
+    amount: number;
+  }[];
 }
 
 export const api = {
-  signIn: (password: string) =>
-    request<{ ok: boolean }>('/api/v1/session', {
-      method: 'POST',
-      body: JSON.stringify({ password }),
-    }),
-
-  getItems: () => request<{ data: InventoryItem[] }>('/api/v1/items?limit=200'),
-  createItem: (body: {
-    name: string;
-    sku: string;
-    category: string;
-    quantity: number;
-    price: number;
-    lowStockThreshold?: number;
-  }) =>
-    request<{ data: InventoryItem }>('/api/v1/items', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  updateItem: (id: string, body: Partial<InventoryItem>) =>
-    request<{ data: InventoryItem }>(`/api/v1/items/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-    }),
-  deleteItem: (id: string) =>
-    request<{ message: string }>(`/api/v1/items/${id}`, {
-      method: 'DELETE',
-    }),
-
-  getCustomers: () => request<{ data: Customer[] }>('/api/v1/customers?limit=200'),
-  createCustomer: (body: {
-    name: string;
-    phone: string;
-    currentAddress: string;
-    addressNote?: string;
-  }) =>
-    request<{ data: Customer }>('/api/v1/customers', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  updateCustomer: (
-    id: string,
-    body: {
-      name?: string;
-      phone?: string;
-      currentAddress?: string;
-      addressNote?: string;
+  askAssistant: async (
+    question: string,
+    locale: Locale,
+    snapshot: AssistantStoreSnapshot
+  ): Promise<{ answer: string }> => {
+    const user = auth.currentUser;
+    if (!user) {
+      throw new Error('Please sign in to ask the AI business advisor.');
     }
-  ) =>
-    request<{ data: Customer }>(`/api/v1/customers/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-    }),
-  deleteCustomer: (id: string) =>
-    request<{ message: string }>(`/api/v1/customers/${id}`, {
-      method: 'DELETE',
-    }),
+    const idToken = await user.getIdToken();
 
-  getInvoices: () => request<{ data: Invoice[] }>('/api/v1/invoices?limit=200'),
-  createInvoice: (body: {
-    customerId?: string;
-    customerName: string;
-    customerPhone?: string;
-    customerAddress?: string;
-    items: InvoiceLineItem[];
-    vatRate: number;
-    paid: boolean;
-    paymentMethod?: PaymentMethod;
-    transactionId?: string;
-  }) =>
-    request<{ data: Invoice }>('/api/v1/invoices', {
+    const response = await fetch('/api/v1/assistant', {
       method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  deleteInvoice: (id: string) =>
-    request<{ message: string }>(`/api/v1/invoices/${id}`, {
-      method: 'DELETE',
-    }),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ question, locale, snapshot }),
+    });
 
-  getPayments: () => request<{ data: Payment[] }>('/api/v1/payments?limit=200'),
-  recordPayment: (body: {
-    invoiceId: string;
-    method: PaymentMethod;
-    transactionId: string;
-    amount: number;
-  }) =>
-    request<{ data: Payment }>('/api/v1/payments', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-
-  getForecast: () => request<{ data: ForecastPoint[] }>('/api/v1/forecast'),
-
-  askAssistant: (question: string, locale: Locale) =>
-    request<{ answer: string; source?: 'model' | 'briefing' }>('/api/v1/assistant', {
-      method: 'POST',
-      body: JSON.stringify({ question, locale }),
-    }),
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(payload.error || `Request failed (${response.status})`);
+    }
+    return payload as { answer: string };
+  },
 };

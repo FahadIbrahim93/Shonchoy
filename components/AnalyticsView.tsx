@@ -11,7 +11,13 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import type { ForecastPoint, InventoryItem, Locale } from '../types';
+import type {
+  ForecastPoint,
+  InventoryItem,
+  Invoice,
+  Locale,
+  Payment,
+} from '../types';
 import { formatBDT, TRANSLATIONS } from '../i18n';
 import { api } from '../services/api';
 
@@ -19,6 +25,8 @@ interface AnalyticsViewProps {
   locale: Locale;
   forecast: ForecastPoint[];
   items: InventoryItem[];
+  invoices: Invoice[];
+  payments: Payment[];
 }
 
 interface SpeechRecognitionAlternativeLike {
@@ -46,6 +54,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   locale,
   forecast,
   items,
+  invoices,
+  payments,
 }) => {
   const t = TRANSLATIONS[locale];
   const [question, setQuestion] = useState('');
@@ -84,7 +94,34 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     setError('');
     setAnswer('');
     try {
-      const res = await api.askAssistant(q, locale);
+      const lowStockItems = items.filter((it) => it.quantity <= it.lowStockThreshold);
+      const unpaidInvoices = invoices.filter((inv) => !inv.paid);
+      const totalRevenue = invoices
+        .filter((inv) => inv.paid)
+        .reduce((sum, inv) => sum + inv.total, 0);
+
+      const res = await api.askAssistant(q, locale, {
+        totalRevenue,
+        unpaidCount: unpaidInvoices.length,
+        unpaidTotal: unpaidInvoices.reduce((s, i) => s + i.total, 0),
+        unpaidCustomers: unpaidInvoices.slice(0, 20).map((i) => ({
+          invoiceNumber: i.invoiceNumber,
+          customerName: i.customerName,
+          total: i.total,
+        })),
+        lowStockItems: lowStockItems.slice(0, 25).map((i) => ({
+          name: i.name,
+          sku: i.sku,
+          quantity: i.quantity,
+          threshold: i.lowStockThreshold,
+          price: i.price,
+        })),
+        inventoryCount: items.length,
+        recentPaymentMethods: payments.slice(0, 10).map((p) => ({
+          method: p.method,
+          amount: p.amount,
+        })),
+      });
       setAnswer(res.answer);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to reach AI advisor.');

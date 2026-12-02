@@ -7,9 +7,15 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencies & Build Artifacts
 node_modules
 dist
 dist-ssr
+
+# Local Environment & Secrets
+.env
+.env.local
+.env.*.local
 *.local
 *.sqlite
 *.sqlite-*
@@ -19,7 +25,7 @@ dist-ssr
 .env.*
 !.env.example
 
-# Editor directories and files
+# Editor & Workspace Internals
 .vscode/*
 !.vscode/extensions.json
 .idea
@@ -29,3 +35,5 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+.aistudio/
+data/*.json

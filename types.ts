@@ -6,7 +6,8 @@ export type ActiveView =
   | 'customers'
   | 'inventory'
   | 'payments'
-  | 'analytics';
+  | 'analytics'
+  | 'account';
 
 export type PaymentMethod = 'bkash' | 'nagad' | 'cash';
 
@@ -93,3 +94,33 @@ export interface ShonchoySummary {
   paidInvoicesCount: number;
   totalInvoicesCount: number;
 }
+
+export type BusinessType =
+  | 'Retail'
+  | 'Wholesale'
+  | 'Grocery'
+  | 'Distributor'
+  | 'Services'
+  | 'Other';
+
+export interface UserBusinessProfile {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: 'owner';
+  onboardingCompleted: boolean;
+  businessName: string;
+  businessType: BusinessType;
+  businessPhone: string;
+  businessEmail: string;
+  businessAddress: string;
+  binOrTin: string;
+  invoicePrefix: string;
+  defaultVatRate: number;
+  bkashNumber: string;
+  nagadNumber: string;
+  invoiceFooterNote: string;
+  createdAt: string;
+  updatedAt: string;
+}
+

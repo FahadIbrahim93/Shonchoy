@@ -1,30 +1,185 @@
 import path from 'path';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import dotenv from 'dotenv';
-import { createApp } from './server/app.ts';
+import { GoogleGenAI } from '@google/genai';
+import { getApp, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
+import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
 dotenv.config();
 
-export { createApp };
-export { readStore, storePath, StoreCorruptError } from './server/store/jsonStore.ts';
+const adminApp = getApps().length
+  ? getApp()
+  : initializeApp({ projectId: firebaseConfig.projectId });
+const adminAuth = getAuth(adminApp);
 
-export function missingRuntimeEnv(): string[] {
-  return ['OPERATOR_PASSWORD', 'SESSION_SECRET'].filter((name) => !process.env[name]);
+interface AuthRequest extends Request {
+  user?: DecodedIdToken;
 }
 
-export async function startServer() {
-  const missing = missingRuntimeEnv();
-  if (missing.length > 0) {
-    console.error(`Missing ${missing.join(', ')}`);
-    process.exit(1);
+const requireAuth = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Unauthorized: Missing authentication token.' });
   }
-  const app = await createApp();
+
+  const token = authHeader.slice('Bearer '.length).trim();
+  if (!token) {
+    return res.status(401).json({ error: 'Unauthorized: Empty authentication token.' });
+  }
+
+  try {
+    const decoded = await adminAuth.verifyIdToken(token);
+    req.user = decoded;
+    return next();
+  } catch (err) {
+    console.error('Firebase ID token verification failed:', err);
+    return res.status(401).json({ error: 'Unauthorized: Invalid or expired session.' });
+  }
+};
+
+function sanitizeText(value: unknown, maxLen = 200): string {
+  return String(value ?? '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function safeFinite(value: unknown, fallback = 0): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function sanitizeSnapshot(raw: unknown) {
+  const s = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const unpaidCustomers = Array.isArray(s.unpaidCustomers)
+    ? s.unpaidCustomers.slice(0, 20).map((c) => {
+        const row = (c && typeof c === 'object' ? c : {}) as Record<string, unknown>;
+        return {
+          invoiceNumber: sanitizeText(row.invoiceNumber, 64),
+          customerName: sanitizeText(row.customerName, 160),
+          total: safeFinite(row.total),
+        };
+      })
+    : [];
+
+  const lowStockItems = Array.isArray(s.lowStockItems)
+    ? s.lowStockItems.slice(0, 25).map((it) => {
+        const row = (it && typeof it === 'object' ? it : {}) as Record<string, unknown>;
+        return {
+          name: sanitizeText(row.name, 160),
+          sku: sanitizeText(row.sku, 64),
+          quantity: safeFinite(row.quantity),
+          threshold: safeFinite(row.threshold),
+          price: safeFinite(row.price),
+        };
+      })
+    : [];
+
+  const recentPaymentMethods = Array.isArray(s.recentPaymentMethods)
+    ? s.recentPaymentMethods.slice(0, 10).map((p) => {
+        const row = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>;
+        return {
+          method: sanitizeText(row.method, 32),
+          amount: safeFinite(row.amount),
+        };
+      })
+    : [];
+
+  return {
+    currency: 'BDT (৳)',
+    totalRevenue: safeFinite(s.totalRevenue),
+    unpaidCount: safeFinite(s.unpaidCount),
+    unpaidTotal: safeFinite(s.unpaidTotal),
+    unpaidCustomers,
+    lowStockItems,
+    inventoryCount: safeFinite(s.inventoryCount),
+    recentPaymentMethods,
+  };
+}
+
+async function startServer() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+  app.use(express.json({ limit: '100kb' }));
+
+  // Authenticated Server-Side Gemini AI Assistant Endpoint
+  app.post('/api/v1/assistant', requireAuth, async (req: AuthRequest, res: Response) => {
+    const { question, locale = 'en', snapshot: rawSnapshot } = req.body ?? {};
+    const cleanQuestion = sanitizeText(question, 1000);
+    if (!cleanQuestion) {
+      return res.status(400).json({ error: 'Please enter a question for the business advisor.' });
+    }
+    const safeLocale = locale === 'bn' ? 'bn' : 'en';
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || apiKey === 'PLACEHOLDER_API_KEY') {
+      return res.status(503).json({
+        error: 'Gemini API key is not configured. Please set GEMINI_API_KEY in Settings > Secrets.',
+      });
+    }
+
+    try {
+      const snapshot = sanitizeSnapshot(rawSnapshot);
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const languageRule =
+        safeLocale === 'bn'
+          ? 'Respond in clear, natural Bengali (বাংলা) using ৳ for Taka amounts.'
+          : 'Respond in clear, concise English using ৳ for Taka amounts.';
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `STORE DATA SNAPSHOT:\n${JSON.stringify(snapshot, null, 2)}\n\nSHOP OWNER QUESTION:\n${cleanQuestion}`,
+        config: {
+          systemInstruction: `You are Shonchoy AI Business Advisor for a retail/wholesale business in Bangladesh. ${languageRule} Give direct, actionable recommendations grounded strictly in the store snapshot numbers (inventory levels, unpaid invoices, bKash/Nagad/Cash payments, and sales figures). Keep responses concise and practical.`,
+        },
+      });
+
+      return res.json({ answer: response.text ?? '' });
+    } catch (err) {
+      console.error('Gemini assistant error:', err);
+      return res.status(502).json({
+        error: 'Unable to generate AI insights right now. Please try again shortly.',
+      });
+    }
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
   const port = Number(process.env.PORT) || 3000;
   app.listen(port, '0.0.0.0', () => {
     console.log(`Shonchoy server running on http://0.0.0.0:${port}`);
   });
 }
 
-if (process.env.SHONCHOY_DISABLE_LISTEN !== '1') {
-  startServer();
-}
+startServer();

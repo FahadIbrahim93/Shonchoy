@@ -7,6 +7,7 @@ import type {
   InvoiceLineItem,
   Locale,
   PaymentMethod,
+  UserBusinessProfile,
 } from '../types';
 import { formatBDT, TRANSLATIONS } from '../i18n';
 
@@ -14,6 +15,7 @@ interface CreateInvoiceModalProps {
   locale: Locale;
   items: InventoryItem[];
   customers: Customer[];
+  defaultVatRate?: number;
   onClose: () => void;
   onSubmit: (payload: {
     customerId?: string;
@@ -32,6 +34,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
   locale,
   items,
   customers,
+  defaultVatRate,
   onClose,
   onSubmit,
 }) => {
@@ -43,7 +46,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
-  const [vatRate, setVatRate] = useState(5);
+  const [vatRate, setVatRate] = useState(defaultVatRate ?? 5);
   const [paid, setPaid] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('bkash');
   const [transactionId, setTransactionId] = useState('');
@@ -317,10 +320,12 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                 <input
                   type="number"
                   min={0}
-                  max={30}
+                  max={100}
                   step={0.5}
                   value={vatRate}
-                  onChange={(e) => setVatRate(Math.max(0, Number(e.target.value)))}
+                  onChange={(e) =>
+                    setVatRate(Math.min(100, Math.max(0, Number(e.target.value))))
+                  }
                   className="w-20 px-2.5 py-1 text-sm border border-slate-200 rounded-md font-mono tabular-nums text-right"
                 />
               </div>
@@ -400,6 +405,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
 interface InvoiceDetailModalProps {
   locale: Locale;
   invoice: Invoice;
+  businessProfile?: UserBusinessProfile | null;
   onClose: () => void;
   onRecordPayment: (invoice: Invoice) => void;
 }
@@ -407,10 +413,18 @@ interface InvoiceDetailModalProps {
 export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
   locale,
   invoice,
+  businessProfile,
   onClose,
   onRecordPayment,
 }) => {
   const t = TRANSLATIONS[locale];
+  const companyName = businessProfile?.businessName?.trim() || 'Shonchoy';
+  const hasCompanyContact = Boolean(
+    businessProfile?.businessAddress?.trim() ||
+      businessProfile?.businessPhone?.trim() ||
+      businessProfile?.businessEmail?.trim() ||
+      businessProfile?.binOrTin?.trim()
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
@@ -450,10 +464,34 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
         <div className="p-8 space-y-6">
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-6">
             <div>
-              <p className="text-xl font-bold text-slate-900">Shonchoy</p>
-              <p className="text-xs text-slate-500 mt-1">
-                Invoice Management & Store Ledger
-              </p>
+              <p className="text-xl font-bold text-slate-900">{companyName}</p>
+              {hasCompanyContact ? (
+                <div className="text-xs text-slate-500 mt-1 space-y-0.5">
+                  {businessProfile?.businessAddress?.trim() && (
+                    <p>{businessProfile.businessAddress.trim()}</p>
+                  )}
+                  {(businessProfile?.businessPhone?.trim() ||
+                    businessProfile?.businessEmail?.trim()) && (
+                    <p className="font-mono">
+                      {[
+                        businessProfile?.businessPhone?.trim(),
+                        businessProfile?.businessEmail?.trim(),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  )}
+                  {businessProfile?.binOrTin?.trim() && (
+                    <p className="font-mono">
+                      BIN/TIN: {businessProfile.binOrTin.trim()}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500 mt-1">
+                  Invoice Management & Store Ledger
+                </p>
+              )}
             </div>
             <div className="text-right">
               <p className="font-mono text-sm font-semibold text-slate-900">
@@ -546,6 +584,31 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
               </div>
             </div>
           </div>
+
+          {(businessProfile?.bkashNumber?.trim() ||
+            businessProfile?.nagadNumber?.trim() ||
+            businessProfile?.invoiceFooterNote?.trim()) && (
+            <div className="pt-4 border-t border-slate-100 text-xs text-slate-500 space-y-1">
+              {(businessProfile?.bkashNumber?.trim() ||
+                businessProfile?.nagadNumber?.trim()) && (
+                <p className="font-mono">
+                  {[
+                    businessProfile?.bkashNumber?.trim()
+                      ? `bKash: ${businessProfile.bkashNumber.trim()}`
+                      : '',
+                    businessProfile?.nagadNumber?.trim()
+                      ? `Nagad: ${businessProfile.nagadNumber.trim()}`
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join('  |  ')}
+                </p>
+              )}
+              {businessProfile?.invoiceFooterNote?.trim() && (
+                <p>{businessProfile.invoiceFooterNote.trim()}</p>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

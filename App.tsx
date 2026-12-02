@@ -1,20 +1,22 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
+  Building2,
   CreditCard,
   FileText,
   Globe,
   LayoutDashboard,
+  LogOut,
   Menu,
   Package,
   Plus,
   Users,
   X,
 } from 'lucide-react';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import type {
   ActiveView,
   Customer,
-  ForecastPoint,
   InventoryItem,
   Invoice,
   InvoiceLineItem,
@@ -22,15 +24,34 @@ import type {
   Payment,
   PaymentMethod,
   ShonchoySummary,
+  UserBusinessProfile,
 } from './types';
 import { TRANSLATIONS } from './i18n';
-import { api } from './services/api';
+import { auth } from './services/firebase';
+import { buildForecast } from './services/forecast';
+import {
+  createCustomerRecord,
+  createInventoryItem,
+  createInvoiceAtomic,
+  deleteCustomerRecord,
+  deleteInventoryItem,
+  deleteInvoiceAndPayments,
+  ensureUserProfileAndSeed,
+  recordPaymentAtomic,
+  subscribeOwnerStore,
+  updateCustomerRecord,
+  updateInventoryItem,
+  updateUserBusinessProfile,
+} from './services/firestoreStore';
+import { AuthGate } from './components/AuthGate';
 import { OverviewView } from './components/OverviewView';
 import { InvoicesView } from './components/InvoicesView';
 import { CustomersView } from './components/CustomersView';
 import { InventoryView } from './components/InventoryView';
 import { PaymentsView } from './components/PaymentsView';
 import { AnalyticsView } from './components/AnalyticsView';
+import { AccountView } from './components/AccountView';
+import { BusinessOnboardingModal } from './components/BusinessOnboardingModal';
 import {
   CreateInvoiceModal,
   CustomerFormModal,
@@ -38,6 +59,17 @@ import {
   ItemFormModal,
   RecordPaymentModal,
 } from './components/Modals';
+
+function formatReadableError(err: unknown, fallback: string): string {
+  if (!(err instanceof Error)) return fallback;
+  try {
+    const parsed = JSON.parse(err.message) as { error?: string };
+    if (parsed?.error) return parsed.error;
+  } catch {
+    // Plain error message
+  }
+  return err.message || fallback;
+}
 
 const App: React.FC = () => {
   const [locale, setLocale] = useState<Locale>(() => {
@@ -47,14 +79,15 @@ const App: React.FC = () => {
   const [activeView, setActiveView] = useState<ActiveView>('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+
+  const [profile, setProfile] = useState<UserBusinessProfile | null>(null);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
-  const [forecast, setForecast] = useState<ForecastPoint[]>([]);
   const [loading, setLoading] = useState(true);
-  const [needsAuth, setNeedsAuth] = useState(false);
-  const [password, setPassword] = useState('');
   const [bannerError, setBannerError] = useState('');
 
   // Modal states
@@ -69,44 +102,90 @@ const App: React.FC = () => {
 
   const t = TRANSLATIONS[locale];
 
-  const loadAll = useCallback(async () => {
-    try {
-      setBannerError('');
-      const [itemsRes, customersRes, invoicesRes, paymentsRes, forecastRes] = await Promise.all([
-        api.getItems(),
-        api.getCustomers(),
-        api.getInvoices(),
-        api.getPayments(),
-        api.getForecast(),
-      ]);
-      setItems(itemsRes.data);
-      setCustomers(customersRes.data);
-      setInvoices(invoicesRes.data);
-      setPayments(paymentsRes.data);
-      setForecast(forecastRes.data);
-      setNeedsAuth(false);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to load Shonchoy store data.';
-      if (message === 'Sign in required.') {
-        setNeedsAuth(true);
-        setBannerError('');
-      } else {
-        setNeedsAuth(false);
-        setBannerError(message);
+  useEffect(() => {
+    const unsubscribeAuth = onAuthStateChanged(auth, (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+      if (!nextUser) {
+        setProfile(null);
+        setItems([]);
+        setCustomers([]);
+        setInvoices([]);
+        setPayments([]);
+        setLoading(false);
       }
-    } finally {
-      setLoading(false);
-    }
+    });
+    return () => unsubscribeAuth();
   }, []);
 
   useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+    if (!authReady || !user) return;
+
+    let active = true;
+    let unsubscribeStore: (() => void) | undefined;
+    setLoading(true);
+    setBannerError('');
+
+    ensureUserProfileAndSeed(user)
+      .then(() => {
+        if (!active) return;
+        let resolvedFirst = false;
+        unsubscribeStore = subscribeOwnerStore(user.uid, {
+          onProfile: (nextProfile) => {
+            setProfile(nextProfile);
+          },
+          onItems: (next) => {
+            setItems(next);
+            if (!resolvedFirst) {
+              resolvedFirst = true;
+              setLoading(false);
+            }
+          },
+          onCustomers: (next) => {
+            setCustomers(next);
+          },
+          onInvoices: (next) => {
+            setInvoices(next);
+          },
+          onPayments: (next) => {
+            setPayments(next);
+          },
+          onError: (err) => {
+            setBannerError(
+              formatReadableError(err, 'Unable to load Shonchoy store data.')
+            );
+            setLoading(false);
+          },
+        });
+      })
+      .catch((err) => {
+        if (!active) return;
+        setBannerError(
+          formatReadableError(err, 'Unable to initialize your store profile.')
+        );
+        setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      if (unsubscribeStore) unsubscribeStore();
+    };
+  }, [authReady, user]);
 
   const handleToggleLocale = (next: Locale) => {
     setLocale(next);
     localStorage.setItem('shonchoy_locale', next);
   };
+
+  const handleSignOut = async () => {
+    try {
+      await signOut(auth);
+    } catch (err) {
+      setBannerError(formatReadableError(err, 'Failed to sign out.'));
+    }
+  };
+
+  const forecast = useMemo(() => buildForecast(invoices), [invoices]);
 
   const summary: ShonchoySummary = useMemo(() => {
     const paidInvoices = invoices.filter((i) => i.paid);
@@ -125,6 +204,18 @@ const App: React.FC = () => {
     };
   }, [invoices, items]);
 
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="h-8 w-40 bg-slate-200 rounded animate-pulse" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthGate locale={locale} onChangeLocale={handleToggleLocale} />;
+  }
+
   const handleCreateInvoice = async (payload: {
     customerId?: string;
     customerName: string;
@@ -136,8 +227,25 @@ const App: React.FC = () => {
     paymentMethod?: PaymentMethod;
     transactionId?: string;
   }) => {
-    await api.createInvoice(payload);
-    await loadAll();
+    await createInvoiceAtomic(
+      user.uid,
+      {
+        items,
+        customers,
+        invoices,
+        payments,
+        invoicePrefix: profile?.invoicePrefix,
+      },
+      payload
+    );
+  };
+
+  const handleUpdateProfile = async (
+    updates: Partial<
+      Omit<UserBusinessProfile, 'uid' | 'email' | 'role' | 'createdAt' | 'updatedAt'>
+    >
+  ) => {
+    await updateUserBusinessProfile(user.uid, updates);
   };
 
   const handleSaveCustomer = async (payload: {
@@ -147,29 +255,26 @@ const App: React.FC = () => {
     addressNote?: string;
   }) => {
     if (editingCustomer) {
-      await api.updateCustomer(editingCustomer.id, payload);
+      await updateCustomerRecord(editingCustomer, payload);
     } else {
-      await api.createCustomer(payload);
+      await createCustomerRecord(user.uid, payload);
     }
     setEditingCustomer(null);
-    await loadAll();
   };
 
   const handleDeleteCustomer = async (id: string) => {
     try {
-      await api.deleteCustomer(id);
-      await loadAll();
+      await deleteCustomerRecord(id);
     } catch (err) {
-      setBannerError(err instanceof Error ? err.message : 'Failed to delete customer.');
+      setBannerError(formatReadableError(err, 'Failed to delete customer.'));
     }
   };
 
   const handleDeleteInvoice = async (id: string) => {
     try {
-      await api.deleteInvoice(id);
-      await loadAll();
+      await deleteInvoiceAndPayments(id, payments);
     } catch (err) {
-      setBannerError(err instanceof Error ? err.message : 'Failed to delete invoice.');
+      setBannerError(formatReadableError(err, 'Failed to delete invoice.'));
     }
   };
 
@@ -182,30 +287,33 @@ const App: React.FC = () => {
     lowStockThreshold: number;
   }) => {
     if (editingItem) {
-      await api.updateItem(editingItem.id, payload);
+      await updateInventoryItem(editingItem.id, {
+        name: payload.name,
+        category: payload.category,
+        quantity: payload.quantity,
+        price: payload.price,
+        lowStockThreshold: payload.lowStockThreshold,
+      });
     } else {
-      await api.createItem(payload);
+      await createInventoryItem(user.uid, items, payload);
     }
     setEditingItem(null);
-    await loadAll();
   };
 
   const handleAdjustQuantity = async (item: InventoryItem, delta: number) => {
     const nextQty = Math.max(0, item.quantity + delta);
     try {
-      await api.updateItem(item.id, { quantity: nextQty });
-      await loadAll();
+      await updateInventoryItem(item.id, { quantity: nextQty });
     } catch (err) {
-      setBannerError(err instanceof Error ? err.message : 'Failed to update stock.');
+      setBannerError(formatReadableError(err, 'Failed to update stock.'));
     }
   };
 
   const handleDeleteItem = async (id: string) => {
     try {
-      await api.deleteItem(id);
-      await loadAll();
+      await deleteInventoryItem(id);
     } catch (err) {
-      setBannerError(err instanceof Error ? err.message : 'Failed to delete item.');
+      setBannerError(formatReadableError(err, 'Failed to delete item.'));
     }
   };
 
@@ -215,9 +323,8 @@ const App: React.FC = () => {
     transactionId: string;
     amount: number;
   }) => {
-    await api.recordPayment(payload);
+    await recordPaymentAtomic(user.uid, { invoices, payments }, payload);
     setSelectedInvoice(null);
-    await loadAll();
   };
 
   const navItems: { id: ActiveView; label: string; icon: React.ReactNode }[] = [
@@ -227,6 +334,7 @@ const App: React.FC = () => {
     { id: 'inventory', label: t.inventory, icon: <Package size={16} /> },
     { id: 'payments', label: t.payments, icon: <CreditCard size={16} /> },
     { id: 'analytics', label: t.analytics, icon: <BarChart3 size={16} /> },
+    { id: 'account', label: t.accountAndBusiness, icon: <Building2 size={16} /> },
   ];
 
   const activeTitle = navItems.find((n) => n.id === activeView)?.label || t.overview;
@@ -284,50 +392,6 @@ const App: React.FC = () => {
       </button>
     );
   };
-
-  const handleSignIn = async (event: React.FormEvent) => {
-    event.preventDefault();
-    try {
-      setBannerError('');
-      await api.signIn(password);
-      setPassword('');
-      await loadAll();
-    } catch (err) {
-      setBannerError(err instanceof Error ? err.message : 'Sign in required.');
-    }
-  };
-
-  if (needsAuth) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
-        <form
-          onSubmit={handleSignIn}
-          className="w-full max-w-sm bg-white border border-slate-200 rounded-2xl p-6 shadow-sm"
-        >
-          <h1 className="text-xl font-semibold text-slate-900">{t.brand}</h1>
-          <p className="mt-1 text-sm text-slate-500">{t.signInHint}</p>
-          <label className="block mt-5 text-sm font-medium text-slate-700" htmlFor="operator-password">
-            {t.operatorPassword}
-            <input
-              id="operator-password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-          </label>
-          {bannerError ? <p className="mt-3 text-sm text-red-600">{bannerError}</p> : null}
-          <button
-            type="submit"
-            className="mt-5 w-full rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-          >
-            {t.signIn}
-          </button>
-        </form>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
@@ -423,9 +487,31 @@ const App: React.FC = () => {
             </div>
           </div>
 
-          <div className="px-1 text-xs text-slate-400">
-            <p className="font-medium text-slate-200">{t.storeOwner}</p>
-            <p className="text-slate-500 truncate">Dhaka Retail Operations</p>
+          <div className="px-1 flex items-center justify-between gap-2 text-xs text-slate-400">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveView('account');
+                setMobileNavOpen(false);
+              }}
+              className="min-w-0 text-left hover:text-white transition-colors"
+            >
+              <p className="font-medium text-slate-200 truncate">
+                {profile?.displayName || user.displayName || t.storeOwner}
+              </p>
+              <p className="text-slate-500 truncate">
+                {profile?.businessName || user.email}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              title={t.signOut}
+              aria-label={t.signOut}
+              className="p-1.5 text-slate-400 hover:text-white rounded-md hover:bg-slate-800 shrink-0"
+            >
+              <LogOut size={15} />
+            </button>
           </div>
         </div>
       </aside>
@@ -567,7 +653,26 @@ const App: React.FC = () => {
               )}
 
               {activeView === 'analytics' && (
-                <AnalyticsView locale={locale} forecast={forecast} items={items} />
+                <AnalyticsView
+                  locale={locale}
+                  forecast={forecast}
+                  items={items}
+                  invoices={invoices}
+                  payments={payments}
+                />
+              )}
+
+              {activeView === 'account' && (
+                <AccountView
+                  locale={locale}
+                  profile={profile}
+                  items={items}
+                  customers={customers}
+                  invoices={invoices}
+                  payments={payments}
+                  onUpdateProfile={handleUpdateProfile}
+                  onSignOut={handleSignOut}
+                />
               )}
             </>
           )}
@@ -575,11 +680,20 @@ const App: React.FC = () => {
       </div>
 
       {/* Modals */}
+      {!loading && profile && !profile.onboardingCompleted && (
+        <BusinessOnboardingModal
+          locale={locale}
+          profile={profile}
+          onSave={handleUpdateProfile}
+        />
+      )}
+
       {showCreateInvoice && (
         <CreateInvoiceModal
           locale={locale}
           items={items}
           customers={customers}
+          defaultVatRate={profile?.defaultVatRate}
           onClose={() => setShowCreateInvoice(false)}
           onSubmit={handleCreateInvoice}
         />
@@ -601,6 +715,7 @@ const App: React.FC = () => {
         <InvoiceDetailModal
           locale={locale}
           invoice={selectedInvoice}
+          businessProfile={profile}
           onClose={() => setSelectedInvoice(null)}
           onRecordPayment={(inv) => {
             setSelectedInvoice(null);

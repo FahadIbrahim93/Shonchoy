@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Calendar,
   CheckCircle2,
   Clock,
   Download,
@@ -32,6 +33,45 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
   const t = TRANSLATIONS[locale];
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'paid' | 'unpaid'>('all');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+
+  const toLocalDateString = (d: Date): string => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
+  const todayStr = toLocalDateString(new Date());
+  const sevenDaysAgoStr = toLocalDateString(new Date(Date.now() - 6 * 86_400_000));
+  const thirtyDaysAgoStr = toLocalDateString(new Date(Date.now() - 29 * 86_400_000));
+
+  const applyPreset = (days: number) => {
+    const end = new Date();
+    const start = new Date(Date.now() - (days - 1) * 86_400_000);
+    setStartDate(toLocalDateString(start));
+    setEndDate(toLocalDateString(end));
+  };
+
+  const activePreset =
+    endDate === todayStr && startDate === todayStr
+      ? 'today'
+      : endDate === todayStr && startDate === sevenDaysAgoStr
+      ? '7d'
+      : endDate === todayStr && startDate === thirtyDaysAgoStr
+      ? '30d'
+      : null;
+
+  const hasDateFilter = Boolean(startDate || endDate);
+  const hasAnyFilter = Boolean(search.trim() || filter !== 'all' || hasDateFilter);
+
+  const clearAllFilters = () => {
+    setSearch('');
+    setFilter('all');
+    setStartDate('');
+    setEndDate('');
+  };
 
   const txnIdsByInvoice = useMemo(() => {
     const map = new Map<string, string[]>();
@@ -49,6 +89,19 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
   const filtered = invoices.filter((inv) => {
     if (filter === 'paid' && !inv.paid) return false;
     if (filter === 'unpaid' && inv.paid) return false;
+
+    if (startDate || endDate) {
+      const invTime = new Date(inv.createdAt).getTime();
+      if (startDate) {
+        const startMs = new Date(`${startDate}T00:00:00`).getTime();
+        if (invTime < startMs) return false;
+      }
+      if (endDate) {
+        const endMs = new Date(`${endDate}T23:59:59.999`).getTime();
+        if (invTime > endMs) return false;
+      }
+    }
+
     if (!search.trim()) return true;
     const q = search.trim().toLowerCase();
     const txnIds = txnIdsByInvoice.get(inv.id) || [];
@@ -60,8 +113,11 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
     );
   });
 
+  const filteredTotal = filtered.reduce((sum, inv) => sum + inv.total, 0);
+
   const escapeCsvCell = (value: string | number | undefined | null): string => {
-    const str = value == null ? '' : String(value);
+    const raw = value == null ? '' : String(value);
+    const str = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
     if (/[",\r\n]/.test(str)) {
       return `"${str.replace(/"/g, '""')}"`;
     }
@@ -125,10 +181,12 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
     const url = URL.createObjectURL(blob);
     const today = new Date().toISOString().slice(0, 10);
     const suffix = filter === 'all' ? '' : `-${filter}`;
+    const rangeSuffix =
+      startDate || endDate ? `-${startDate || 'start'}-to-${endDate || 'today'}` : `-${today}`;
 
     const link = document.createElement('a');
     link.href = url;
-    link.download = `shonchoy-invoices${suffix}-${today}.csv`;
+    link.download = `shonchoy-invoices${suffix}${rangeSuffix}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -137,67 +195,159 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="relative flex-1 min-w-[260px] max-w-lg">
-          <Search
-            size={15}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
-          />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t.searchInvoices}
-            aria-label={t.searchInvoices}
-            className="w-full pl-9 pr-9 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
-          />
-          {search && (
+      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="relative flex-1 min-w-[260px] max-w-lg">
+            <Search
+              size={15}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+            />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t.searchInvoices}
+              aria-label={t.searchInvoices}
+              className="w-full pl-9 pr-9 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label={t.clearSearch}
+                title={t.clearSearch}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 rounded"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              {(['all', 'paid', 'unpaid'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setFilter(tab)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                    filter === tab
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {t[tab]}
+                </button>
+              ))}
+            </div>
+
             <button
               type="button"
-              onClick={() => setSearch('')}
-              aria-label={t.clearSearch}
-              title={t.clearSearch}
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 rounded"
+              onClick={handleDownloadCsv}
+              disabled={filtered.length === 0}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 transition-colors"
             >
-              <X size={14} />
+              <Download size={14} /> {t.downloadCsv}
             </button>
-          )}
+
+            <button
+              type="button"
+              onClick={onOpenCreate}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 whitespace-nowrap shrink-0"
+            >
+              <Plus size={14} /> {t.newInvoice}
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-            {(['all', 'paid', 'unpaid'] as const).map((tab) => (
+        {/* Date Range Filter Row */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 whitespace-nowrap">
+              <Calendar size={14} className="text-slate-400" />
+              {t.dateRange}
+            </span>
+
+            <div className="flex items-center gap-2">
+              <label className="sr-only" htmlFor="invoice-date-from">
+                {t.fromDate}
+              </label>
+              <input
+                id="invoice-date-from"
+                type="date"
+                value={startDate}
+                max={endDate || undefined}
+                onChange={(e) => setStartDate(e.target.value)}
+                aria-label={t.fromDate}
+                className="px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:border-emerald-600"
+              />
+              <span className="text-xs text-slate-400" aria-hidden="true">
+                –
+              </span>
+              <label className="sr-only" htmlFor="invoice-date-to">
+                {t.toDate}
+              </label>
+              <input
+                id="invoice-date-to"
+                type="date"
+                value={endDate}
+                min={startDate || undefined}
+                onChange={(e) => setEndDate(e.target.value)}
+                aria-label={t.toDate}
+                className="px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
               <button
-                key={tab}
                 type="button"
-                onClick={() => setFilter(tab)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                  filter === tab
+                onClick={() => applyPreset(1)}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  activePreset === 'today'
                     ? 'bg-white text-slate-900 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {t[tab]}
+                {t.today}
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => applyPreset(7)}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  activePreset === '7d'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {t.last7Days}
+              </button>
+              <button
+                type="button"
+                onClick={() => applyPreset(30)}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  activePreset === '30d'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {t.last30Days}
+              </button>
+            </div>
+
+            {hasAnyFilter && (
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors whitespace-nowrap"
+              >
+                <X size={13} /> {t.clearFilters}
+              </button>
+            )}
           </div>
 
-          <button
-            type="button"
-            onClick={handleDownloadCsv}
-            disabled={filtered.length === 0}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 transition-colors"
-          >
-            <Download size={14} /> {t.downloadCsv}
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenCreate}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 whitespace-nowrap shrink-0"
-          >
-            <Plus size={14} /> {t.newInvoice}
-          </button>
+          <div className="text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap">
+            {filtered.length} {t.matchingInvoices} · {formatBDT(filteredTotal)}
+          </div>
         </div>
       </div>
 
@@ -206,13 +356,13 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
           <div className="p-12 text-center space-y-3">
             <p className="text-sm text-slate-500">{t.noInvoices}</p>
             <div className="flex items-center justify-center gap-3">
-              {search.trim() && (
+              {hasAnyFilter && (
                 <button
                   type="button"
-                  onClick={() => setSearch('')}
+                  onClick={clearAllFilters}
                   className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
                 >
-                  {t.clearSearch}
+                  {t.clearFilters}
                 </button>
               )}
               <button
