@@ -11,9 +11,9 @@
 5. **Terminal State Locking**:
    - Once an invoice reaches `paid == true`, it cannot be modified or reverted to unpaid.
    - Once a payment is created, updates are forbidden (`allow update: if false`).
-6. **Anti-Shadow-Field & Size Bounds**: Every collection enforces `keys().hasAll(...) && keys().hasOnly(...)` on creation, `affectedKeys().hasOnly(...)` on every update action, strict string length limits (including all 18 `UserProfile` fields), bounded arrays (`items.size() <= 50`, `addressHistory.size() <= 50`), and path ID regex validation (`^[a-zA-Z0-9_-]+$`, max 128 chars).
+6. **Anti-Shadow-Field & Size Bounds**: Every collection enforces `keys().hasAll(...) && keys().hasOnly(...)` on creation, `affectedKeys().hasOnly(...)` on every update action, strict string length limits (including all 25 `UserProfile` customization & Workspace-link fields), bounded arrays (`items.size() <= 50`, `addressHistory.size() <= 50`), and path ID regex validation (`^[a-zA-Z0-9_-]+$`, max 128 chars).
 7. **Server-Side AI Proxy Auth & Secrets**: `GEMINI_API_KEY` stays strictly server-side in `server.ts`. `POST /api/v1/assistant` enforces `Bearer <Firebase ID Token>` verification via `firebase-admin/auth`, sets `X-Content-Type-Options: nosniff` and `Referrer-Policy`, and caps request payloads at `100kb`.
-8. **Formula-Safe CSV Export**: `InvoicesView` neutralizes leading `=`, `+`, `-`, `@`, `\t`, and `\r` characters to mitigate spreadsheet formula injection on CSV download.
+8. **Formula-Safe Exports & Workspace Boundaries**: `InvoicesView` and Google Sheets ledger sync neutralize leading `=`, `+`, `-`, `@`, `\t`, and `\r` characters to mitigate spreadsheet formula injection; `gmailInvoiceService.ts` strips `\r`/`\n` from email headers and sanitizes PDF attachment filenames; `googleWorkspaceAuth.ts` defines the canonical 6-scope Workspace allowlist while `firebase.ts` holds OAuth access tokens strictly in JS memory and clears them on sign-out, with explicit `WorkspaceConfirmModal` confirmation before every Workspace write, send, or delete.
 
 ## 2. Adversarial Rules Verification Matrix
 

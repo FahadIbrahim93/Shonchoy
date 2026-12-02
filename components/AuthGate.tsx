@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Globe, LogIn } from 'lucide-react';
-import { signInWithPopup } from 'firebase/auth';
+import { Globe } from 'lucide-react';
 import type { Locale } from '../types';
 import { TRANSLATIONS } from '../i18n';
-import { auth, googleAuthProvider } from '../services/firebase';
+import { signInWithGoogleWorkspace } from '../services/firebase';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface AuthGateProps {
   locale: Locale;
@@ -22,7 +22,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     setError('');
     setSubmitting(true);
     try {
-      await signInWithPopup(auth, googleAuthProvider);
+      await signInWithGoogleWorkspace();
     } catch (err) {
       setError(err instanceof Error ? err.message : t.authErrorDefault);
     } finally {
@@ -78,15 +78,12 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={handleSignIn}
+        <GoogleSignInButton
+          fullWidth
           disabled={submitting}
-          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50 transition-colors"
-        >
-          <LogIn size={16} />
-          <span>{submitting ? t.authSigningIn : t.signInWithGoogle}</span>
-        </button>
+          label={submitting ? t.authSigningIn : t.signInWithGoogle}
+          onClick={handleSignIn}
+        />
       </div>
 
       <div className="text-center text-xs text-slate-400">

@@ -1,5 +1,17 @@
-import React, { useState } from 'react';
-import { X, Plus, Trash2, Printer, CheckCircle2, Clock } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Download,
+  ExternalLink,
+  FileText,
+  Mail,
+  Plus,
+  Printer,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type {
   Customer,
   InventoryItem,
@@ -10,12 +22,37 @@ import type {
   UserBusinessProfile,
 } from '../types';
 import { formatBDT, TRANSLATIONS } from '../i18n';
+import {
+  connectWorkspaceSession,
+  subscribeWorkspaceToken,
+} from '../services/firebase';
+import {
+  buildInvoiceEmailDraft,
+  sendInvoicePdfViaGmail,
+} from '../services/gmailInvoiceService';
+import {
+  downloadInvoicePdf,
+  sanitizePdfFilename,
+} from '../services/invoicePdf';
+import { getAccentTheme } from '../services/theme';
+import {
+  createCalendarEvent,
+  createInvoiceGoogleDoc,
+  ensureShonchoyDriveFolder,
+  WorkspaceApiError,
+} from '../services/workspaceApi';
+import { GoogleSignInButton } from './GoogleSignInButton';
+import {
+  WorkspaceConfirmModal,
+  type WorkspaceConfirmRequest,
+} from './WorkspaceConfirmModal';
 
 interface CreateInvoiceModalProps {
   locale: Locale;
   items: InventoryItem[];
   customers: Customer[];
   defaultVatRate?: number;
+  taxLabel?: string;
   onClose: () => void;
   onSubmit: (payload: {
     customerId?: string;
@@ -35,10 +72,12 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
   items,
   customers,
   defaultVatRate,
+  taxLabel,
   onClose,
   onSubmit,
 }) => {
   const t = TRANSLATIONS[locale];
+  const resolvedTaxLabel = taxLabel?.trim() || t.vat;
   const availableItems = items.filter((it) => it.quantity > 0);
   const firstItem = availableItems[0];
 
@@ -316,7 +355,9 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-slate-600">VAT (%)</label>
+                <label className="text-xs font-medium text-slate-600">
+                  {resolvedTaxLabel} (%)
+                </label>
                 <input
                   type="number"
                   min={0}
@@ -369,7 +410,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
               </div>
               <div className="flex justify-between text-slate-600">
                 <span>
-                  {t.vat} ({vatRate}%)
+                  {resolvedTaxLabel} ({vatRate}%)
                 </span>
                 <span className="font-mono tabular-nums">{formatBDT(vat)}</span>
               </div>
@@ -406,6 +447,11 @@ interface InvoiceDetailModalProps {
   locale: Locale;
   invoice: Invoice;
   businessProfile?: UserBusinessProfile | null;
+  onUpdateProfile?: (
+    updates: Partial<
+      Omit<UserBusinessProfile, 'uid' | 'email' | 'role' | 'createdAt' | 'updatedAt'>
+    >
+  ) => Promise<void>;
   onClose: () => void;
   onRecordPayment: (invoice: Invoice) => void;
 }
@@ -414,11 +460,17 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
   locale,
   invoice,
   businessProfile,
+  onUpdateProfile,
   onClose,
   onRecordPayment,
 }) => {
   const t = TRANSLATIONS[locale];
+  const theme = getAccentTheme(businessProfile?.brandAccent);
   const companyName = businessProfile?.businessName?.trim() || 'Shonchoy';
+  const taxLabel = businessProfile?.taxLabel?.trim() || t.vat;
+  const termsDays = businessProfile?.paymentTermsDays ?? 7;
+  const templateStyle = businessProfile?.invoiceTemplateStyle || 'classic';
+  const showAddress = businessProfile?.showCustomerAddressOnInvoice !== false;
   const hasCompanyContact = Boolean(
     businessProfile?.businessAddress?.trim() ||
       businessProfile?.businessPhone?.trim() ||
@@ -426,14 +478,186 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
       businessProfile?.binOrTin?.trim()
   );
 
+  const issueDate = new Date(invoice.createdAt);
+  const dueDate = new Date(issueDate.getTime() + termsDays * 86_400_000);
+
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const [showEmailDrawer, setShowEmailDrawer] = useState(false);
+  const [recipientEmail, setRecipientEmail] = useState('');
+  const [attachPdf, setAttachPdf] = useState(true);
+  const [wsMessage, setWsMessage] = useState<{
+    text: string;
+    url?: string;
+    urlLabel?: string;
+  } | null>(null);
+  const [wsError, setWsError] = useState('');
+  const [confirmRequest, setConfirmRequest] =
+    useState<WorkspaceConfirmRequest | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  useEffect(() => {
+    return subscribeWorkspaceToken(setAccessToken);
+  }, []);
+
+  const handleConnect = async () => {
+    setWsError('');
+    setConnecting(true);
+    try {
+      await connectWorkspaceSession();
+    } catch (err) {
+      setWsError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to connect Google Workspace.'
+      );
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  const executeConfirm = async () => {
+    if (!confirmRequest) return;
+    setConfirmBusy(true);
+    setWsError('');
+    try {
+      await confirmRequest.onConfirm();
+      setConfirmRequest(null);
+    } catch (err) {
+      setConfirmRequest(null);
+      if (err instanceof WorkspaceApiError) {
+        setWsError(err.message);
+      } else {
+        setWsError(
+          err instanceof Error ? err.message : 'Workspace request failed.'
+        );
+      }
+    } finally {
+      setConfirmBusy(false);
+    }
+  };
+
+  const handleExportToDoc = () => {
+    if (!accessToken) return;
+    setConfirmRequest({
+      title: t.wsConfirmCreateInvoiceDocTitle,
+      description: t.wsConfirmCreateInvoiceDocDesc,
+      items: [
+        `Invoice: ${invoice.invoiceNumber}`,
+        `Customer: ${invoice.customerName}`,
+        `Total: ${formatBDT(invoice.total)}`,
+      ],
+      confirmLabel: t.wsCreateInvoiceDoc,
+      cancelLabel: t.cancel,
+      onConfirm: async () => {
+        const folder = await ensureShonchoyDriveFolder(
+          accessToken,
+          businessProfile?.driveFolderId
+        );
+        if (
+          onUpdateProfile &&
+          folder.id !== businessProfile?.driveFolderId
+        ) {
+          await onUpdateProfile({ driveFolderId: folder.id });
+        }
+        const docRes = await createInvoiceGoogleDoc(
+          accessToken,
+          invoice,
+          businessProfile || null,
+          folder.id
+        );
+        setWsMessage({
+          text: `Saved "${docRes.title}" to Google Docs.`,
+          url: docRes.documentUrl,
+          urlLabel: 'Open Google Doc',
+        });
+      },
+    });
+  };
+
+  const handleScheduleDueReminder = () => {
+    if (!accessToken) return;
+    const dueStr = dueDate.toISOString().slice(0, 10);
+    setConfirmRequest({
+      title: t.wsConfirmCreateEventTitle,
+      description: t.wsConfirmCreateEventDesc,
+      items: [
+        `Event: Invoice Follow-up · ${invoice.invoiceNumber}`,
+        `Customer: ${invoice.customerName} (${formatBDT(invoice.total)})`,
+        `Date: ${dueStr}`,
+      ],
+      confirmLabel: t.wsCreateEvent,
+      cancelLabel: t.cancel,
+      onConfirm: async () => {
+        const created = await createCalendarEvent(accessToken, {
+          summary: `Invoice Follow-up: ${invoice.invoiceNumber} (${invoice.customerName})`,
+          description: `Amount: ${formatBDT(invoice.total)} · Status: ${
+            invoice.paid ? 'Paid' : 'Unpaid'
+          }`,
+          dateStr: dueStr,
+          timeStr: '10:00',
+        });
+        setWsMessage({
+          text: `Calendar reminder added for ${dueStr}.`,
+          url: created.htmlLink,
+          urlLabel: 'Open in Calendar',
+        });
+      },
+    });
+  };
+
+  const handleSendInvoiceEmail = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accessToken || !recipientEmail.trim()) return;
+    const draft = buildInvoiceEmailDraft(invoice, businessProfile || null);
+    const pdfFilename = sanitizePdfFilename(invoice.invoiceNumber);
+
+    setConfirmRequest({
+      title: t.wsConfirmSendEmailTitle,
+      description: t.wsConfirmSendEmailDesc,
+      items: [
+        `To: ${recipientEmail.trim()}`,
+        `Subject: ${draft.subject}`,
+        attachPdf
+          ? `Attachment: ${pdfFilename} (PDF Invoice)`
+          : 'Attachment: None (text summary only)',
+      ],
+      confirmLabel: t.wsSendEmail,
+      cancelLabel: t.cancel,
+      onConfirm: async () => {
+        const res = await sendInvoicePdfViaGmail(accessToken, {
+          to: recipientEmail.trim(),
+          subject: draft.subject,
+          body: draft.body,
+          invoice,
+          profile: businessProfile || null,
+          attachPdf,
+        });
+        setShowEmailDrawer(false);
+        setWsMessage({
+          text: res.attachmentFilename
+            ? `Invoice sent with PDF (${res.attachmentFilename}) via Gmail to ${recipientEmail.trim()}.`
+            : `Invoice email sent via Gmail to ${recipientEmail.trim()}.`,
+        });
+      },
+    });
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="print-only-sheet bg-white border border-slate-200 rounded-xl w-full max-w-2xl shadow-xl overflow-hidden">
-        <div className="no-print flex items-center justify-between px-6 py-4 border-b border-slate-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
+      <div className="print-only-sheet bg-white border border-slate-200 rounded-xl w-full max-w-2xl shadow-xl overflow-hidden my-auto">
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 px-6 py-4 border-b border-slate-200">
           <h2 className="text-lg font-semibold text-slate-900">
             {invoice.invoiceNumber}
           </h2>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => downloadInvoicePdf(invoice, businessProfile || null)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Download size={14} /> {t.downloadPdf}
+            </button>
             <button
               type="button"
               onClick={() => window.print()}
@@ -441,11 +665,36 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
             >
               <Printer size={14} /> {t.print}
             </button>
+            {accessToken && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleExportToDoc}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <FileText size={14} /> Google Doc
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowEmailDrawer((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Mail size={14} /> Gmail
+                </button>
+                <button
+                  type="button"
+                  onClick={handleScheduleDueReminder}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Calendar size={14} /> Reminder
+                </button>
+              </>
+            )}
             {!invoice.paid && (
               <button
                 type="button"
                 onClick={() => onRecordPayment(invoice)}
-                className="px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 whitespace-nowrap"
+                className={`px-3 py-1.5 text-xs font-medium text-white rounded-lg whitespace-nowrap ${theme.primaryBg} ${theme.primaryHover}`}
               >
                 {t.markPaid}
               </button>
@@ -461,11 +710,85 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
           </div>
         </div>
 
-        <div className="p-8 space-y-6">
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-6">
+        {/* Workspace Inline Status / Connect Bar */}
+        {!accessToken && (
+          <div className="no-print px-6 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <span>
+              Connect Google Workspace to export Docs, send via Gmail, or add Calendar reminders.
+            </span>
+            <GoogleSignInButton
+              label={connecting ? t.authSigningIn : t.wsConnectButton}
+              disabled={connecting}
+              onClick={handleConnect}
+            />
+          </div>
+        )}
+
+        {showEmailDrawer && accessToken && (
+          <form
+            onSubmit={handleSendInvoiceEmail}
+            className="no-print px-6 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-3"
+          >
+            <input
+              type="email"
+              required
+              value={recipientEmail}
+              onChange={(e) => setRecipientEmail(e.target.value)}
+              placeholder="Customer email (e.g. billing@customer.com)"
+              className="flex-1 min-w-[200px] px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+            />
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer whitespace-nowrap">
+              <input
+                type="checkbox"
+                checked={attachPdf}
+                onChange={(e) => setAttachPdf(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              <span>
+                {t.wsAttachInvoicePdf} ({sanitizePdfFilename(invoice.invoiceNumber)})
+              </span>
+            </label>
+            <button
+              type="submit"
+              className={`px-3 py-1.5 text-xs font-medium text-white rounded-lg ${theme.primaryBg} ${theme.primaryHover}`}
+            >
+              {t.wsSendEmail}
+            </button>
+          </form>
+        )}
+
+        {wsMessage && (
+          <div className="no-print px-6 py-2.5 bg-emerald-50 border-b border-emerald-200 text-xs text-emerald-800 flex items-center justify-between gap-2">
+            <span>{wsMessage.text}</span>
+            {wsMessage.url && (
+              <a
+                href={wsMessage.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-semibold underline shrink-0"
+              >
+                {wsMessage.urlLabel || 'Open'} <ExternalLink size={12} />
+              </a>
+            )}
+          </div>
+        )}
+
+        {wsError && (
+          <div className="no-print px-6 py-2.5 bg-red-50 border-b border-red-200 text-xs text-red-700">
+            {wsError}
+          </div>
+        )}
+
+        <div className={templateStyle === 'compact' ? 'p-6 space-y-4' : 'p-8 space-y-6'}>
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-5">
             <div>
-              <p className="text-xl font-bold text-slate-900">{companyName}</p>
-              {hasCompanyContact ? (
+              <p
+                className="text-xl font-bold"
+                style={{ color: theme.swatchHex }}
+              >
+                {companyName}
+              </p>
+              {templateStyle !== 'compact' && hasCompanyContact ? (
                 <div className="text-xs text-slate-500 mt-1 space-y-0.5">
                   {businessProfile?.businessAddress?.trim() && (
                     <p>{businessProfile.businessAddress.trim()}</p>
@@ -487,22 +810,28 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                     </p>
                   )}
                 </div>
-              ) : (
+              ) : templateStyle !== 'compact' ? (
                 <p className="text-xs text-slate-500 mt-1">
                   Invoice Management & Store Ledger
                 </p>
-              )}
+              ) : null}
             </div>
             <div className="text-right">
               <p className="font-mono text-sm font-semibold text-slate-900">
                 {invoice.invoiceNumber}
               </p>
               <p className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
-                {new Date(invoice.createdAt).toLocaleDateString('en-GB', {
+                {issueDate.toLocaleDateString('en-GB', {
                   day: '2-digit',
                   month: 'short',
                   year: 'numeric',
                 })}
+                {templateStyle === 'detailed' &&
+                  ` · Due ${dueDate.toLocaleDateString('en-GB', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })}`}
               </p>
               <div className="inline-flex items-center gap-1.5 mt-2 text-xs font-medium">
                 {invoice.paid ? (
@@ -529,7 +858,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                 {invoice.customerPhone}
               </p>
             )}
-            {invoice.customerAddress && (
+            {showAddress && invoice.customerAddress && (
               <p className="text-xs text-slate-600 mt-0.5">
                 {invoice.customerAddress}
               </p>
@@ -548,17 +877,17 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
             <tbody className="divide-y divide-slate-100">
               {invoice.items.map((line, i) => (
                 <tr key={i}>
-                  <td className="py-3">
+                  <td className={templateStyle === 'compact' ? 'py-2' : 'py-3'}>
                     <p className="font-medium text-slate-900">{line.name}</p>
                     <p className="text-xs text-slate-500 font-mono">{line.sku}</p>
                   </td>
-                  <td className="py-3 text-right font-mono tabular-nums text-slate-700">
+                  <td className="py-2 text-right font-mono tabular-nums text-slate-700">
                     {line.quantity}
                   </td>
-                  <td className="py-3 text-right font-mono tabular-nums text-slate-700">
+                  <td className="py-2 text-right font-mono tabular-nums text-slate-700">
                     {formatBDT(line.price)}
                   </td>
-                  <td className="py-3 text-right font-mono tabular-nums font-medium text-slate-900">
+                  <td className="py-2 text-right font-mono tabular-nums font-medium text-slate-900">
                     {formatBDT(line.quantity * line.price)}
                   </td>
                 </tr>
@@ -574,7 +903,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
               </div>
               <div className="flex justify-between text-slate-600">
                 <span>
-                  {t.vat} ({invoice.vatRate}%)
+                  {taxLabel} ({invoice.vatRate}%)
                 </span>
                 <span className="font-mono tabular-nums">{formatBDT(invoice.vat)}</span>
               </div>
@@ -587,8 +916,14 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
 
           {(businessProfile?.bkashNumber?.trim() ||
             businessProfile?.nagadNumber?.trim() ||
-            businessProfile?.invoiceFooterNote?.trim()) && (
+            businessProfile?.invoiceFooterNote?.trim() ||
+            templateStyle === 'detailed') && (
             <div className="pt-4 border-t border-slate-100 text-xs text-slate-500 space-y-1">
+              {templateStyle === 'detailed' && (
+                <p className="font-mono">
+                  Payment Terms: Net {termsDays} days
+                </p>
+              )}
               {(businessProfile?.bkashNumber?.trim() ||
                 businessProfile?.nagadNumber?.trim()) && (
                 <p className="font-mono">
@@ -611,6 +946,17 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
           )}
         </div>
       </div>
+
+      {confirmRequest && (
+        <WorkspaceConfirmModal
+          request={confirmRequest}
+          busy={confirmBusy}
+          onCancel={() => {
+            if (!confirmBusy) setConfirmRequest(null);
+          }}
+          onConfirm={() => void executeConfirm()}
+        />
+      )}
     </div>
   );
 };

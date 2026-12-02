@@ -5,6 +5,7 @@ import {
   CreditCard,
   FileText,
   Globe,
+  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -13,7 +14,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import type { User } from 'firebase/auth';
 import type {
   ActiveView,
   Customer,
@@ -27,8 +28,9 @@ import type {
   UserBusinessProfile,
 } from './types';
 import { TRANSLATIONS } from './i18n';
-import { auth } from './services/firebase';
+import { initAuth, signOutWorkspace } from './services/firebase';
 import { buildForecast } from './services/forecast';
+import { getAccentTheme } from './services/theme';
 import {
   createCustomerRecord,
   createInventoryItem,
@@ -37,6 +39,7 @@ import {
   deleteInventoryItem,
   deleteInvoiceAndPayments,
   ensureUserProfileAndSeed,
+  importInventoryItemsBatch,
   recordPaymentAtomic,
   subscribeOwnerStore,
   updateCustomerRecord,
@@ -50,6 +53,7 @@ import { CustomersView } from './components/CustomersView';
 import { InventoryView } from './components/InventoryView';
 import { PaymentsView } from './components/PaymentsView';
 import { AnalyticsView } from './components/AnalyticsView';
+import { WorkspaceView } from './components/WorkspaceView';
 import { AccountView } from './components/AccountView';
 import { BusinessOnboardingModal } from './components/BusinessOnboardingModal';
 import {
@@ -103,7 +107,7 @@ const App: React.FC = () => {
   const t = TRANSLATIONS[locale];
 
   useEffect(() => {
-    const unsubscribeAuth = onAuthStateChanged(auth, (nextUser) => {
+    const unsubscribeAuth = initAuth((nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
       if (!nextUser) {
@@ -179,7 +183,7 @@ const App: React.FC = () => {
 
   const handleSignOut = async () => {
     try {
-      await signOut(auth);
+      await signOutWorkspace();
     } catch (err) {
       setBannerError(formatReadableError(err, 'Failed to sign out.'));
     }
@@ -327,6 +331,8 @@ const App: React.FC = () => {
     setSelectedInvoice(null);
   };
 
+  const theme = getAccentTheme(profile?.brandAccent);
+
   const navItems: { id: ActiveView; label: string; icon: React.ReactNode }[] = [
     { id: 'overview', label: t.overview, icon: <LayoutDashboard size={16} /> },
     { id: 'invoices', label: t.invoices, icon: <FileText size={16} /> },
@@ -334,6 +340,7 @@ const App: React.FC = () => {
     { id: 'inventory', label: t.inventory, icon: <Package size={16} /> },
     { id: 'payments', label: t.payments, icon: <CreditCard size={16} /> },
     { id: 'analytics', label: t.analytics, icon: <BarChart3 size={16} /> },
+    { id: 'workspace', label: t.workspace, icon: <Layers size={16} /> },
     { id: 'account', label: t.accountAndBusiness, icon: <Building2 size={16} /> },
   ];
 
@@ -348,7 +355,7 @@ const App: React.FC = () => {
             setEditingCustomer(null);
             setShowCustomerModal(true);
           }}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 whitespace-nowrap shrink-0"
+          className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white rounded-lg whitespace-nowrap shrink-0 ${theme.primaryBg} ${theme.primaryHover}`}
         >
           <Plus size={14} /> {t.addCustomer}
         </button>
@@ -362,7 +369,7 @@ const App: React.FC = () => {
             setEditingItem(null);
             setShowItemModal(true);
           }}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 whitespace-nowrap shrink-0"
+          className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white rounded-lg whitespace-nowrap shrink-0 ${theme.primaryBg} ${theme.primaryHover}`}
         >
           <Plus size={14} /> {t.addItem}
         </button>
@@ -376,7 +383,7 @@ const App: React.FC = () => {
             setPaymentInvoiceId(undefined);
             setShowPaymentModal(true);
           }}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 whitespace-nowrap shrink-0"
+          className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white rounded-lg whitespace-nowrap shrink-0 ${theme.primaryBg} ${theme.primaryHover}`}
         >
           <Plus size={14} /> {t.recordPayment}
         </button>
@@ -386,7 +393,7 @@ const App: React.FC = () => {
       <button
         type="button"
         onClick={() => setShowCreateInvoice(true)}
-        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 whitespace-nowrap shrink-0"
+        className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white rounded-lg whitespace-nowrap shrink-0 ${theme.primaryBg} ${theme.primaryHover}`}
       >
         <Plus size={14} /> {t.newInvoice}
       </button>
@@ -444,7 +451,7 @@ const App: React.FC = () => {
                 }}
                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
                   isActive
-                    ? 'bg-emerald-600 text-white'
+                    ? theme.navActiveBg
                     : 'text-slate-300 hover:text-white hover:bg-slate-800'
                 }`}
               >
@@ -542,7 +549,7 @@ const App: React.FC = () => {
                 onClick={() => setActiveView(item.id)}
                 className={`whitespace-nowrap shrink-0 transition-colors ${
                   activeView === item.id
-                    ? 'text-slate-900 underline underline-offset-8 decoration-emerald-600 decoration-2'
+                    ? `text-slate-900 underline underline-offset-8 ${theme.navUnderline} decoration-2`
                     : 'hover:text-slate-900'
                 }`}
               >
@@ -662,6 +669,23 @@ const App: React.FC = () => {
                 />
               )}
 
+              {activeView === 'workspace' && (
+                <WorkspaceView
+                  locale={locale}
+                  userEmail={user.email || ''}
+                  profile={profile}
+                  summary={summary}
+                  items={items}
+                  customers={customers}
+                  invoices={invoices}
+                  payments={payments}
+                  onUpdateProfile={handleUpdateProfile}
+                  onImportInventoryRows={(rows) =>
+                    importInventoryItemsBatch(user.uid, items, rows)
+                  }
+                />
+              )}
+
               {activeView === 'account' && (
                 <AccountView
                   locale={locale}
@@ -671,6 +695,7 @@ const App: React.FC = () => {
                   invoices={invoices}
                   payments={payments}
                   onUpdateProfile={handleUpdateProfile}
+                  onOpenWorkspace={() => setActiveView('workspace')}
                   onSignOut={handleSignOut}
                 />
               )}
@@ -694,6 +719,7 @@ const App: React.FC = () => {
           items={items}
           customers={customers}
           defaultVatRate={profile?.defaultVatRate}
+          taxLabel={profile?.taxLabel}
           onClose={() => setShowCreateInvoice(false)}
           onSubmit={handleCreateInvoice}
         />
@@ -716,6 +742,7 @@ const App: React.FC = () => {
           locale={locale}
           invoice={selectedInvoice}
           businessProfile={profile}
+          onUpdateProfile={handleUpdateProfile}
           onClose={() => setSelectedInvoice(null)}
           onRecordPayment={(inv) => {
             setSelectedInvoice(null);

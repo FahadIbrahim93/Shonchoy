@@ -51,6 +51,8 @@ service cloud.firestore {
           'businessName', 'businessType', 'businessPhone', 'businessEmail',
           'businessAddress', 'binOrTin', 'invoicePrefix', 'defaultVatRate',
           'bkashNumber', 'nagadNumber', 'invoiceFooterNote',
+          'brandAccent', 'taxLabel', 'paymentTermsDays', 'invoiceTemplateStyle',
+          'showCustomerAddressOnInvoice', 'linkedSpreadsheetId', 'driveFolderId',
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
@@ -58,6 +60,8 @@ service cloud.firestore {
           'businessName', 'businessType', 'businessPhone', 'businessEmail',
           'businessAddress', 'binOrTin', 'invoicePrefix', 'defaultVatRate',
           'bkashNumber', 'nagadNumber', 'invoiceFooterNote',
+          'brandAccent', 'taxLabel', 'paymentTermsDays', 'invoiceTemplateStyle',
+          'showCustomerAddressOnInvoice', 'linkedSpreadsheetId', 'driveFolderId',
           'createdAt', 'updatedAt'
         ])
         && data.uid is string
@@ -79,6 +83,15 @@ service cloud.firestore {
         && isBoundedString(data.bkashNumber, 40)
         && isBoundedString(data.nagadNumber, 40)
         && isBoundedString(data.invoiceFooterNote, 300)
+        && data.brandAccent in ['emerald', 'blue', 'indigo', 'slate', 'amber']
+        && isNonEmptyString(data.taxLabel, 24)
+        && data.paymentTermsDays is int && data.paymentTermsDays >= 0 && data.paymentTermsDays <= 365
+        && data.invoiceTemplateStyle in ['classic', 'compact', 'detailed']
+        && data.showCustomerAddressOnInvoice is bool
+        && isBoundedString(data.linkedSpreadsheetId, 128)
+        && (data.linkedSpreadsheetId == '' || isValidId(data.linkedSpreadsheetId))
+        && isBoundedString(data.driveFolderId, 128)
+        && (data.driveFolderId == '' || isValidId(data.driveFolderId))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -207,7 +220,10 @@ service cloud.firestore {
             'email', 'displayName', 'onboardingCompleted',
             'businessName', 'businessType', 'businessPhone', 'businessEmail',
             'businessAddress', 'binOrTin', 'invoicePrefix', 'defaultVatRate',
-            'bkashNumber', 'nagadNumber', 'invoiceFooterNote', 'updatedAt'
+            'bkashNumber', 'nagadNumber', 'invoiceFooterNote',
+            'brandAccent', 'taxLabel', 'paymentTermsDays', 'invoiceTemplateStyle',
+            'showCustomerAddressOnInvoice', 'linkedSpreadsheetId', 'driveFolderId',
+            'updatedAt'
           ])
         );
       allow delete: if false;

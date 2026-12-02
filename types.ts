@@ -7,11 +7,16 @@ export type ActiveView =
   | 'inventory'
   | 'payments'
   | 'analytics'
+  | 'workspace'
   | 'account';
 
 export type PaymentMethod = 'bkash' | 'nagad' | 'cash';
 
 export type PaymentStatus = 'completed' | 'pending' | 'failed';
+
+export type BrandAccent = 'emerald' | 'blue' | 'indigo' | 'slate' | 'amber';
+
+export type InvoiceTemplateStyle = 'classic' | 'compact' | 'detailed';
 
 export interface CustomerAddressEntry {
   address: string;
@@ -120,7 +125,13 @@ export interface UserBusinessProfile {
   bkashNumber: string;
   nagadNumber: string;
   invoiceFooterNote: string;
+  brandAccent: BrandAccent;
+  taxLabel: string;
+  paymentTermsDays: number;
+  invoiceTemplateStyle: InvoiceTemplateStyle;
+  showCustomerAddressOnInvoice: boolean;
+  linkedSpreadsheetId: string;
+  driveFolderId: string;
   createdAt: string;
   updatedAt: string;
 }
-

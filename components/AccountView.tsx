@@ -1,22 +1,28 @@
 import React, { useEffect, useState } from 'react';
 import {
   Building2,
+  Check,
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  Layers,
   LogOut,
+  Palette,
   UserCheck,
 } from 'lucide-react';
 import type {
+  BrandAccent,
   BusinessType,
   Customer,
   InventoryItem,
   Invoice,
+  InvoiceTemplateStyle,
   Locale,
   Payment,
   UserBusinessProfile,
 } from '../types';
 import { TRANSLATIONS } from '../i18n';
+import { ACCENT_THEMES, getAccentTheme } from '../services/theme';
 
 const BUSINESS_TYPES: BusinessType[] = [
   'Retail',
@@ -25,6 +31,14 @@ const BUSINESS_TYPES: BusinessType[] = [
   'Distributor',
   'Services',
   'Other',
+];
+
+const ACCENT_LIST: BrandAccent[] = [
+  'emerald',
+  'blue',
+  'indigo',
+  'slate',
+  'amber',
 ];
 
 interface AccountViewProps {
@@ -39,6 +53,7 @@ interface AccountViewProps {
       Omit<UserBusinessProfile, 'uid' | 'email' | 'role' | 'createdAt' | 'updatedAt'>
     >
   ) => Promise<void>;
+  onOpenWorkspace: () => void;
   onSignOut: () => Promise<void>;
 }
 
@@ -50,9 +65,11 @@ export const AccountView: React.FC<AccountViewProps> = ({
   invoices,
   payments,
   onUpdateProfile,
+  onOpenWorkspace,
   onSignOut,
 }) => {
   const t = TRANSLATIONS[locale];
+  const theme = getAccentTheme(profile?.brandAccent);
 
   // Company / Business Information state
   const [businessName, setBusinessName] = useState(profile?.businessName || '');
@@ -73,17 +90,36 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const [defaultVatRate, setDefaultVatRate] = useState(
     profile?.defaultVatRate ?? 5
   );
+  const [taxLabel, setTaxLabel] = useState(profile?.taxLabel || 'VAT');
+  const [paymentTermsDays, setPaymentTermsDays] = useState(
+    profile?.paymentTermsDays ?? 7
+  );
   const [bkashNumber, setBkashNumber] = useState(profile?.bkashNumber || '');
   const [nagadNumber, setNagadNumber] = useState(profile?.nagadNumber || '');
   const [invoiceFooterNote, setInvoiceFooterNote] = useState(
     profile?.invoiceFooterNote || 'Thank you for your business!'
   );
 
+  // Brand & Layout Customization + Workspace links
+  const [brandAccent, setBrandAccent] = useState<BrandAccent>(
+    profile?.brandAccent || 'emerald'
+  );
+  const [invoiceTemplateStyle, setInvoiceTemplateStyle] =
+    useState<InvoiceTemplateStyle>(profile?.invoiceTemplateStyle || 'classic');
+  const [showCustomerAddressOnInvoice, setShowCustomerAddressOnInvoice] =
+    useState<boolean>(profile?.showCustomerAddressOnInvoice ?? true);
+  const [linkedSpreadsheetId, setLinkedSpreadsheetId] = useState(
+    profile?.linkedSpreadsheetId || ''
+  );
+  const [driveFolderId, setDriveFolderId] = useState(
+    profile?.driveFolderId || ''
+  );
+
   // Account settings state
   const [displayName, setDisplayName] = useState(profile?.displayName || '');
 
   const [savingSection, setSavingSection] = useState<
-    'business' | 'invoicing' | 'account' | null
+    'business' | 'invoicing' | 'customization' | 'account' | null
   >(null);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
@@ -98,9 +134,16 @@ export const AccountView: React.FC<AccountViewProps> = ({
     setBinOrTin(profile.binOrTin);
     setInvoicePrefix(profile.invoicePrefix);
     setDefaultVatRate(profile.defaultVatRate);
+    setTaxLabel(profile.taxLabel);
+    setPaymentTermsDays(profile.paymentTermsDays);
     setBkashNumber(profile.bkashNumber);
     setNagadNumber(profile.nagadNumber);
     setInvoiceFooterNote(profile.invoiceFooterNote);
+    setBrandAccent(profile.brandAccent);
+    setInvoiceTemplateStyle(profile.invoiceTemplateStyle);
+    setShowCustomerAddressOnInvoice(profile.showCustomerAddressOnInvoice);
+    setLinkedSpreadsheetId(profile.linkedSpreadsheetId);
+    setDriveFolderId(profile.driveFolderId);
     setDisplayName(profile.displayName);
   }, [profile]);
 
@@ -150,6 +193,11 @@ export const AccountView: React.FC<AccountViewProps> = ({
       await onUpdateProfile({
         invoicePrefix: safePrefix,
         defaultVatRate: Math.min(100, Math.max(0, Number(defaultVatRate) || 0)),
+        taxLabel: taxLabel.trim() || 'VAT',
+        paymentTermsDays: Math.min(
+          365,
+          Math.max(0, Math.trunc(Number(paymentTermsDays) || 0))
+        ),
         bkashNumber: bkashNumber.trim(),
         nagadNumber: nagadNumber.trim(),
         invoiceFooterNote: invoiceFooterNote.trim(),
@@ -159,6 +207,41 @@ export const AccountView: React.FC<AccountViewProps> = ({
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to save invoicing settings.'
+      );
+    } finally {
+      setSavingSection(null);
+    }
+  };
+
+  const handleSaveCustomization = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setFeedback('');
+    const cleanSheet = linkedSpreadsheetId.trim();
+    const cleanFolder = driveFolderId.trim();
+    if (cleanSheet && !/^[a-zA-Z0-9_-]+$/.test(cleanSheet)) {
+      setError('Linked Sheet ID may only contain letters, numbers, - and _.');
+      return;
+    }
+    if (cleanFolder && !/^[a-zA-Z0-9_-]+$/.test(cleanFolder)) {
+      setError('Drive Folder ID may only contain letters, numbers, - and _.');
+      return;
+    }
+    setSavingSection('customization');
+    try {
+      await onUpdateProfile({
+        brandAccent,
+        invoiceTemplateStyle,
+        showCustomerAddressOnInvoice,
+        linkedSpreadsheetId: cleanSheet,
+        driveFolderId: cleanFolder,
+      });
+      showSaved();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to save customization settings.'
       );
     } finally {
       setSavingSection(null);
@@ -257,7 +340,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 value={businessName}
                 onChange={(e) => setBusinessName(e.target.value)}
                 placeholder="e.g. Shonchoy Traders"
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
+                className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none ${theme.ringFocus}`}
               />
             </div>
 
@@ -268,7 +351,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
               <select
                 value={businessType}
                 onChange={(e) => setBusinessType(e.target.value as BusinessType)}
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-emerald-600"
+                className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none ${theme.ringFocus}`}
               >
                 {BUSINESS_TYPES.map((type) => (
                   <option key={type} value={type}>
@@ -290,7 +373,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 value={businessPhone}
                 onChange={(e) => setBusinessPhone(e.target.value)}
                 placeholder="+880 17XX-XXXXXX"
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono focus:outline-none focus:border-emerald-600"
+                className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono focus:outline-none ${theme.ringFocus}`}
               />
             </div>
 
@@ -304,7 +387,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 value={businessEmail}
                 onChange={(e) => setBusinessEmail(e.target.value)}
                 placeholder="billing@yourstore.com"
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
+                className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none ${theme.ringFocus}`}
               />
             </div>
           </div>
@@ -320,7 +403,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 value={businessAddress}
                 onChange={(e) => setBusinessAddress(e.target.value)}
                 placeholder="e.g. House 14, Road 7, Banani, Dhaka"
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
+                className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none ${theme.ringFocus}`}
               />
             </div>
 
@@ -334,7 +417,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 value={binOrTin}
                 onChange={(e) => setBinOrTin(e.target.value)}
                 placeholder="e.g. 001234567-0101"
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono focus:outline-none focus:border-emerald-600"
+                className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono focus:outline-none ${theme.ringFocus}`}
               />
             </div>
           </div>
@@ -343,9 +426,160 @@ export const AccountView: React.FC<AccountViewProps> = ({
             <button
               type="submit"
               disabled={savingSection === 'business'}
-              className="px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
+              className={`px-4 py-2 text-xs font-medium text-white rounded-lg disabled:opacity-50 ${theme.primaryBg} ${theme.primaryHover}`}
             >
               {savingSection === 'business' ? t.saving : t.saveChanges}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* Brand & Invoice Customization + Workspace Links */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-100">
+          <div className="flex items-start gap-3">
+            <div className="p-2 bg-slate-100 text-slate-700 rounded-lg shrink-0">
+              <Palette size={18} />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                {t.brandCustomization}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {t.brandCustomizationDesc}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenWorkspace}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50"
+          >
+            <Layers size={13} /> {t.openWorkspaceHub}
+          </button>
+        </div>
+
+        <form onSubmit={handleSaveCustomization} className="mt-5 space-y-5">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-2">
+              {t.brandAccentLabel}
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {ACCENT_LIST.map((accentKey) => {
+                const option = ACCENT_THEMES[accentKey];
+                const selected = brandAccent === accentKey;
+                return (
+                  <button
+                    key={accentKey}
+                    type="button"
+                    onClick={() => setBrandAccent(accentKey)}
+                    className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg border transition-colors ${
+                      selected
+                        ? `${option.softBg} ${option.softText} ${option.softBorder}`
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span
+                      className="w-3.5 h-3.5 rounded-sm inline-flex items-center justify-center text-white shrink-0"
+                      style={{ backgroundColor: option.swatchHex }}
+                    >
+                      {selected && <Check size={10} />}
+                    </span>
+                    <span>{option.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-2">
+                {t.invoiceTemplateLabel}
+              </label>
+              <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-lg">
+                {(
+                  [
+                    { id: 'classic', label: t.templateClassic },
+                    { id: 'compact', label: t.templateCompact },
+                    { id: 'detailed', label: t.templateDetailed },
+                  ] as { id: InvoiceTemplateStyle; label: string }[]
+                ).map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => setInvoiceTemplateStyle(tpl.id)}
+                    className={`py-1.5 text-xs font-medium rounded-md transition-colors ${
+                      invoiceTemplateStyle === tpl.id
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {tpl.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2.5 text-xs font-medium text-slate-700 cursor-pointer pt-5">
+              <input
+                type="checkbox"
+                checked={showCustomerAddressOnInvoice}
+                onChange={(e) =>
+                  setShowCustomerAddressOnInvoice(e.target.checked)
+                }
+                className="rounded border-slate-300 text-slate-900"
+              />
+              <span>{t.showCustomerAddress}</span>
+            </label>
+          </div>
+
+          <div className="pt-3 border-t border-slate-100 space-y-3">
+            <div>
+              <h3 className="text-xs font-semibold text-slate-800">
+                {t.workspaceLinksTitle}
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                {t.workspaceLinksDesc}
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  {t.linkedSheetIdLabel}
+                </label>
+                <input
+                  type="text"
+                  maxLength={128}
+                  value={linkedSpreadsheetId}
+                  onChange={(e) => setLinkedSpreadsheetId(e.target.value)}
+                  placeholder="Optional Google Sheet ID"
+                  className={`w-full px-3 py-2 text-xs border border-slate-200 rounded-lg font-mono focus:outline-none ${theme.ringFocus}`}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  {t.driveFolderIdLabel}
+                </label>
+                <input
+                  type="text"
+                  maxLength={128}
+                  value={driveFolderId}
+                  onChange={(e) => setDriveFolderId(e.target.value)}
+                  placeholder="Optional Google Drive Folder ID"
+                  className={`w-full px-3 py-2 text-xs border border-slate-200 rounded-lg font-mono focus:outline-none ${theme.ringFocus}`}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-2">
+            <button
+              type="submit"
+              disabled={savingSection === 'customization'}
+              className={`px-4 py-2 text-xs font-medium text-white rounded-lg disabled:opacity-50 ${theme.primaryBg} ${theme.primaryHover}`}
+            >
+              {savingSection === 'customization' ? t.saving : t.saveChanges}
             </button>
           </div>
         </form>
@@ -368,7 +602,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
         </div>
 
         <form onSubmit={handleSaveInvoicing} className="mt-5 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1.5">
                 {t.invoicePrefix}
@@ -380,7 +614,22 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 value={invoicePrefix}
                 onChange={(e) => setInvoicePrefix(e.target.value)}
                 placeholder="INV-2026"
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono uppercase focus:outline-none focus:border-emerald-600"
+                className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono uppercase focus:outline-none ${theme.ringFocus}`}
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.taxLabelField}
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={24}
+                value={taxLabel}
+                onChange={(e) => setTaxLabel(e.target.value)}
+                placeholder="VAT / GST / Tax"
+                className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none ${theme.ringFocus}`}
               />
             </div>
 
@@ -395,7 +644,21 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 step={0.5}
                 value={defaultVatRate}
                 onChange={(e) => setDefaultVatRate(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono tabular-nums focus:outline-none focus:border-emerald-600"
+                className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono tabular-nums focus:outline-none ${theme.ringFocus}`}
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {t.paymentTermsDays}
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={365}
+                value={paymentTermsDays}
+                onChange={(e) => setPaymentTermsDays(Number(e.target.value))}
+                className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono tabular-nums focus:outline-none ${theme.ringFocus}`}
               />
             </div>
           </div>
@@ -411,7 +674,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 value={bkashNumber}
                 onChange={(e) => setBkashNumber(e.target.value)}
                 placeholder="+880 17XX-XXXXXX"
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono focus:outline-none focus:border-emerald-600"
+                className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono focus:outline-none ${theme.ringFocus}`}
               />
             </div>
 
@@ -425,7 +688,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 value={nagadNumber}
                 onChange={(e) => setNagadNumber(e.target.value)}
                 placeholder="+880 18XX-XXXXXX"
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono focus:outline-none focus:border-emerald-600"
+                className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono focus:outline-none ${theme.ringFocus}`}
               />
             </div>
           </div>
@@ -440,7 +703,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
               value={invoiceFooterNote}
               onChange={(e) => setInvoiceFooterNote(e.target.value)}
               placeholder="Thank you for your business!"
-              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600 resize-none"
+              className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none ${theme.ringFocus} resize-none`}
             />
           </div>
 
@@ -448,7 +711,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
             <button
               type="submit"
               disabled={savingSection === 'invoicing'}
-              className="px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
+              className={`px-4 py-2 text-xs font-medium text-white rounded-lg disabled:opacity-50 ${theme.primaryBg} ${theme.primaryHover}`}
             >
               {savingSection === 'invoicing' ? t.saving : t.saveChanges}
             </button>
@@ -484,7 +747,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 maxLength={160}
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
+                className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none ${theme.ringFocus}`}
               />
             </div>
 
@@ -492,7 +755,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
               <button
                 type="submit"
                 disabled={savingSection === 'account'}
-                className="w-full sm:w-auto px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
+                className={`w-full sm:w-auto px-4 py-2 text-xs font-medium text-white rounded-lg disabled:opacity-50 ${theme.primaryBg} ${theme.primaryHover}`}
               >
                 {savingSection === 'account' ? t.saving : t.saveChanges}
               </button>

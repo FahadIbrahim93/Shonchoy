@@ -15,12 +15,14 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import type {
+  BrandAccent,
   BusinessType,
   Customer,
   CustomerAddressEntry,
   InventoryItem,
   Invoice,
   InvoiceLineItem,
+  InvoiceTemplateStyle,
   Payment,
   PaymentMethod,
   UserBusinessProfile,
@@ -108,6 +110,42 @@ function safeVatRate(value: unknown): number {
   return Math.round(Math.min(100, Math.max(0, num)) * 100) / 100;
 }
 
+const VALID_ACCENTS: readonly BrandAccent[] = [
+  'emerald',
+  'blue',
+  'indigo',
+  'slate',
+  'amber',
+];
+
+const VALID_TEMPLATES: readonly InvoiceTemplateStyle[] = [
+  'classic',
+  'compact',
+  'detailed',
+];
+
+function normalizeBrandAccent(value: unknown): BrandAccent {
+  return VALID_ACCENTS.includes(value as BrandAccent)
+    ? (value as BrandAccent)
+    : 'emerald';
+}
+
+function normalizeInvoiceTemplate(value: unknown): InvoiceTemplateStyle {
+  return VALID_TEMPLATES.includes(value as InvoiceTemplateStyle)
+    ? (value as InvoiceTemplateStyle)
+    : 'classic';
+}
+
+function sanitizeTaxLabel(value: unknown): string {
+  const cleaned = String(value || '').trim().slice(0, 24);
+  return cleaned || 'VAT';
+}
+
+function sanitizeGoogleResourceId(value: unknown): string {
+  const cleaned = String(value || '').trim().slice(0, 128);
+  return /^[a-zA-Z0-9_-]+$/.test(cleaned) ? cleaned : '';
+}
+
 function defaultUserProfileFields(userEmail: string) {
   return {
     onboardingCompleted: false,
@@ -122,6 +160,13 @@ function defaultUserProfileFields(userEmail: string) {
     bkashNumber: '',
     nagadNumber: '',
     invoiceFooterNote: 'Thank you for your business!',
+    brandAccent: 'emerald' as BrandAccent,
+    taxLabel: 'VAT',
+    paymentTermsDays: 7,
+    invoiceTemplateStyle: 'classic' as InvoiceTemplateStyle,
+    showCustomerAddressOnInvoice: true,
+    linkedSpreadsheetId: '',
+    driveFolderId: '',
   };
 }
 
@@ -151,6 +196,19 @@ function mapUserProfileDoc(
     bkashNumber: String(data.bkashNumber ?? defaults.bkashNumber),
     nagadNumber: String(data.nagadNumber ?? defaults.nagadNumber),
     invoiceFooterNote: String(data.invoiceFooterNote ?? defaults.invoiceFooterNote),
+    brandAccent: normalizeBrandAccent(data.brandAccent),
+    taxLabel: sanitizeTaxLabel(data.taxLabel ?? defaults.taxLabel),
+    paymentTermsDays:
+      data.paymentTermsDays !== undefined
+        ? safeInt(Number(data.paymentTermsDays), 0, 365)
+        : defaults.paymentTermsDays,
+    invoiceTemplateStyle: normalizeInvoiceTemplate(data.invoiceTemplateStyle),
+    showCustomerAddressOnInvoice:
+      typeof data.showCustomerAddressOnInvoice === 'boolean'
+        ? data.showCustomerAddressOnInvoice
+        : defaults.showCustomerAddressOnInvoice,
+    linkedSpreadsheetId: sanitizeGoogleResourceId(data.linkedSpreadsheetId),
+    driveFolderId: sanitizeGoogleResourceId(data.driveFolderId),
     createdAt: toIsoString(data.createdAt),
     updatedAt: toIsoString(data.updatedAt),
   };
@@ -177,52 +235,78 @@ export async function ensureUserProfileAndSeed(user: User): Promise<void> {
         ? raw.displayName.trim().slice(0, 160)
         : authDisplayName;
 
+    const normalizedFields = {
+      email,
+      displayName: existingDisplayName,
+      onboardingCompleted:
+        typeof raw.onboardingCompleted === 'boolean'
+          ? raw.onboardingCompleted
+          : defaults.onboardingCompleted,
+      businessName:
+        typeof raw.businessName === 'string'
+          ? raw.businessName.slice(0, 160)
+          : defaults.businessName,
+      businessType: normalizeBusinessType(raw.businessType),
+      businessPhone:
+        typeof raw.businessPhone === 'string'
+          ? raw.businessPhone.slice(0, 40)
+          : defaults.businessPhone,
+      businessEmail:
+        typeof raw.businessEmail === 'string'
+          ? raw.businessEmail.slice(0, 254)
+          : defaults.businessEmail,
+      businessAddress:
+        typeof raw.businessAddress === 'string'
+          ? raw.businessAddress.slice(0, 300)
+          : defaults.businessAddress,
+      binOrTin:
+        typeof raw.binOrTin === 'string'
+          ? raw.binOrTin.slice(0, 64)
+          : defaults.binOrTin,
+      invoicePrefix: sanitizeInvoicePrefix(raw.invoicePrefix),
+      defaultVatRate:
+        raw.defaultVatRate !== undefined
+          ? safeVatRate(raw.defaultVatRate)
+          : defaults.defaultVatRate,
+      bkashNumber:
+        typeof raw.bkashNumber === 'string'
+          ? raw.bkashNumber.slice(0, 40)
+          : defaults.bkashNumber,
+      nagadNumber:
+        typeof raw.nagadNumber === 'string'
+          ? raw.nagadNumber.slice(0, 40)
+          : defaults.nagadNumber,
+      invoiceFooterNote:
+        typeof raw.invoiceFooterNote === 'string'
+          ? raw.invoiceFooterNote.slice(0, 300)
+          : defaults.invoiceFooterNote,
+      brandAccent: normalizeBrandAccent(raw.brandAccent),
+      taxLabel: sanitizeTaxLabel(raw.taxLabel),
+      paymentTermsDays:
+        raw.paymentTermsDays !== undefined
+          ? safeInt(Number(raw.paymentTermsDays), 0, 365)
+          : defaults.paymentTermsDays,
+      invoiceTemplateStyle: normalizeInvoiceTemplate(raw.invoiceTemplateStyle),
+      showCustomerAddressOnInvoice:
+        typeof raw.showCustomerAddressOnInvoice === 'boolean'
+          ? raw.showCustomerAddressOnInvoice
+          : defaults.showCustomerAddressOnInvoice,
+      linkedSpreadsheetId: sanitizeGoogleResourceId(raw.linkedSpreadsheetId),
+      driveFolderId: sanitizeGoogleResourceId(raw.driveFolderId),
+    };
+
+    const needsSync =
+      Object.entries(normalizedFields).some(([k, v]) => raw[k] !== v) ||
+      !raw.createdAt ||
+      !raw.updatedAt;
+
+    if (!needsSync) {
+      return;
+    }
+
     try {
       await updateDoc(userRef, {
-        email,
-        displayName: existingDisplayName,
-        onboardingCompleted:
-          typeof raw.onboardingCompleted === 'boolean'
-            ? raw.onboardingCompleted
-            : defaults.onboardingCompleted,
-        businessName:
-          typeof raw.businessName === 'string'
-            ? raw.businessName.slice(0, 160)
-            : defaults.businessName,
-        businessType: normalizeBusinessType(raw.businessType),
-        businessPhone:
-          typeof raw.businessPhone === 'string'
-            ? raw.businessPhone.slice(0, 40)
-            : defaults.businessPhone,
-        businessEmail:
-          typeof raw.businessEmail === 'string'
-            ? raw.businessEmail.slice(0, 254)
-            : defaults.businessEmail,
-        businessAddress:
-          typeof raw.businessAddress === 'string'
-            ? raw.businessAddress.slice(0, 300)
-            : defaults.businessAddress,
-        binOrTin:
-          typeof raw.binOrTin === 'string'
-            ? raw.binOrTin.slice(0, 64)
-            : defaults.binOrTin,
-        invoicePrefix: sanitizeInvoicePrefix(raw.invoicePrefix),
-        defaultVatRate:
-          raw.defaultVatRate !== undefined
-            ? safeVatRate(raw.defaultVatRate)
-            : defaults.defaultVatRate,
-        bkashNumber:
-          typeof raw.bkashNumber === 'string'
-            ? raw.bkashNumber.slice(0, 40)
-            : defaults.bkashNumber,
-        nagadNumber:
-          typeof raw.nagadNumber === 'string'
-            ? raw.nagadNumber.slice(0, 40)
-            : defaults.nagadNumber,
-        invoiceFooterNote:
-          typeof raw.invoiceFooterNote === 'string'
-            ? raw.invoiceFooterNote.slice(0, 300)
-            : defaults.invoiceFooterNote,
+        ...normalizedFields,
         updatedAt: serverTimestamp(),
       });
     } catch (error) {
@@ -778,6 +862,33 @@ export async function updateUserBusinessProfile(
   if (updates.invoiceFooterNote !== undefined) {
     payload.invoiceFooterNote = updates.invoiceFooterNote.trim().slice(0, 300);
   }
+  if (updates.brandAccent !== undefined) {
+    payload.brandAccent = normalizeBrandAccent(updates.brandAccent);
+  }
+  if (updates.taxLabel !== undefined) {
+    payload.taxLabel = sanitizeTaxLabel(updates.taxLabel);
+  }
+  if (updates.paymentTermsDays !== undefined) {
+    payload.paymentTermsDays = safeInt(updates.paymentTermsDays, 0, 365);
+  }
+  if (updates.invoiceTemplateStyle !== undefined) {
+    payload.invoiceTemplateStyle = normalizeInvoiceTemplate(
+      updates.invoiceTemplateStyle
+    );
+  }
+  if (updates.showCustomerAddressOnInvoice !== undefined) {
+    payload.showCustomerAddressOnInvoice = Boolean(
+      updates.showCustomerAddressOnInvoice
+    );
+  }
+  if (updates.linkedSpreadsheetId !== undefined) {
+    payload.linkedSpreadsheetId = sanitizeGoogleResourceId(
+      updates.linkedSpreadsheetId
+    );
+  }
+  if (updates.driveFolderId !== undefined) {
+    payload.driveFolderId = sanitizeGoogleResourceId(updates.driveFolderId);
+  }
 
   try {
     await updateDoc(doc(db, 'users', uid), payload);
@@ -793,6 +904,60 @@ export async function updateUserBusinessProfile(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+export async function importInventoryItemsBatch(
+  uid: string,
+  existingItems: InventoryItem[],
+  rows: {
+    name: string;
+    sku: string;
+    category: string;
+    quantity: number;
+    price: number;
+    lowStockThreshold: number;
+  }[]
+): Promise<{ createdCount: number; skippedCount: number }> {
+  const existingSkus = new Set(
+    existingItems.map((it) => it.sku.trim().toLowerCase())
+  );
+  const batch = writeBatch(db);
+  let createdCount = 0;
+  let skippedCount = 0;
+
+  for (const row of rows.slice(0, 100)) {
+    const cleanName = row.name.trim().slice(0, 160);
+    const cleanSku = row.sku.trim().slice(0, 64).toUpperCase();
+    if (!cleanName || !cleanSku || existingSkus.has(cleanSku.toLowerCase())) {
+      skippedCount += 1;
+      continue;
+    }
+    existingSkus.add(cleanSku.toLowerCase());
+    const itemId = makeId('itm');
+    batch.set(doc(db, 'items', itemId), {
+      ownerId: uid,
+      name: cleanName,
+      sku: cleanSku,
+      category: (row.category.trim() || 'General').slice(0, 80),
+      quantity: safeInt(row.quantity, 0, 10_000_000),
+      price: safeMoney(row.price),
+      lowStockThreshold: safeInt(row.lowStockThreshold, 1, 1_000_000),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    createdCount += 1;
+  }
+
+  if (createdCount === 0) {
+    return { createdCount: 0, skippedCount };
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'items (sheet import batch)');
+  }
+  return { createdCount, skippedCount };
 }
 
 export async function createInventoryItem(
