@@ -5,15 +5,15 @@ An invoice, inventory, customer ledger, bKash/Nagad/Cash payment tracking, Googl
 ## Features
 
 - **Overview Dashboard**: Live KPI summary (collected revenue, unpaid dues, inventory valuation, low-stock alerts), 7-day sales & forecast chart, recent invoices, and quick `+10 Stock` replenishment actions.
-- **Invoices, PDF Export & Date-Range Filtering**: Create multi-item invoices with automatic customer linking/creation, custom invoice numbering prefixes, configurable tax/VAT labels & rates, downloadable PDF (`%PDF-1.4`) generation (`invoicePdf.ts`), printable invoice sheets, date-range + quick-preset (`Today`, `Last 7d`, `Last 30d`) filtering, and formula-safe CSV export.
-- **Customer Ledger & Address History**: Manage customer contacts with chronological address change tracking and linked invoice/unpaid-balance summaries.
-- **Inventory Management**: Track SKUs, unit pricing, low-stock alert thresholds, category dropdown filtering, stock status tabs, bulk import from Google Sheets, and quick quantity adjustments.
-- **Payments Ledger**: Record and filter bKash, Nagad, and Cash transactions tied atomically to invoices (`paid: true` once settled).
+- **Invoices, PDF Export & Date-Range Filtering**: Create multi-item invoices with automatic customer linking/creation, optional customer email auto-fill, immediate post-save preview + Workspace actions, custom invoice numbering prefixes, configurable tax/VAT labels & rates, downloadable PDF (`%PDF-1.4`) generation (`invoicePdf.ts`) plus Unicode/Bangla Rich PDF export via Google Docs, printable invoice sheets, date-range + quick-preset (`Today`, `Last 7d`, `Last 30d`) filtering, and formula-safe CSV export.
+- **Customer Ledger & Address History**: Manage customer contacts (phone, optional validated email, chronological address history) and linked invoice/unpaid-balance summaries, plus bulk import from Google Sheets or Drive backups.
+- **Inventory Management**: Track SKUs, unit pricing, low-stock alert thresholds, category dropdown filtering, stock status tabs, bulk import from Google Sheets or Drive backups, quick `+10 Stock` restocks, and 1-click `+ Task` Google Tasks creation for low-stock alerts.
+- **Payments Ledger**: Record and filter bKash, Nagad, and Cash transactions tied atomically to invoices (`paid: true` once settled), with optional immediate paid-receipt modal launch for emailing confirmations.
 - **Google Workspace Ecosystem Integration**:
-  - **OAuth2 Scopes Service (`services/googleWorkspaceAuth.ts`)**: Least-privilege Workspace OAuth2 scope catalog (`drive.file`, `spreadsheets`, `documents`, `gmail.send`, `calendar.events`, `tasks`) with strict in-memory session token management (never persisted to `localStorage`/`sessionStorage`) and explicit user confirmation modals (`WorkspaceConfirmModal.tsx`) before every write, send, or delete operation.
-  - **Gmail PDF Invoice Dispatch (`services/gmailInvoiceService.ts` + `services/invoicePdf.ts`)**: Generates standards-compliant PDF invoices and sends them directly as `application/pdf` RFC 2822 `multipart/mixed` attachments from the user's connected Gmail account (`gmail.googleapis.com`).
-  - **Google Sheets & Google Drive Invoice Backup Sync (`services/workspaceInvoiceSync.ts`)**: One-click unified backup syncing `Invoices`, `Inventory`, `Customers`, and `Payments` tabs in Google Sheets (with formula-injection neutralization) alongside timestamped JSON invoice backups inside your `"Shonchoy Business Records"` Google Drive folder.
-  - **Google Docs, Calendar & Tasks (`services/workspaceApi.ts`)**: Export formatted Google Doc invoices & business performance reports, schedule payment due reminders on Google Calendar, and manage store/restock checklists in Google Tasks.
+  - **OAuth2 Scopes & Action-Triggered Sessions (`services/googleWorkspaceAuth.ts`, `services/firebase.ts`)**: Least-privilege Workspace OAuth2 scope catalog (`drive.file`, `spreadsheets`, `documents`, `gmail.send`, `calendar.events`, `tasks`) with strict in-memory session token management (never persisted to `localStorage`/`sessionStorage`), action-triggered reconnect via `ensureWorkspaceSessionToken()`, and explicit user confirmation modals (`WorkspaceConfirmModal.tsx`) before every write, send, restore, or delete operation.
+  - **Gmail PDF Invoice Dispatch & Overdue Queue (`services/gmailInvoiceService.ts` + `services/invoicePdf.ts`)**: Sends invoices and bulk unpaid reminders directly as `application/pdf` RFC 2822 `multipart/mixed` attachments via Gmail with validated `Reply-To` headers, bilingual (`en`/`bn`) templates, automatic customer email population, and automatic Unicode-safe Rich PDF rendering via Google Docs when Bangla/non-ASCII characters are present.
+  - **Formatted 5-Tab Google Sheets & Google Drive Upsert/Restore (`services/workspaceInvoiceSync.ts`, `services/workspaceApi.ts`)**: Syncs `Summary` (live KPIs & category totals), `Invoices`, `Inventory`, `Customers` (including email), and `Payments` tabs with styled frozen headers and auto-resized columns; supports importing both `Inventory` and `Customers` tabs; upserts same-day JSON backups & archived invoice PDFs into `"Shonchoy Business Records"` on Drive; and provides a Snapshot Inspector to restore non-duplicate customers or inventory SKUs safely.
+  - **Google Docs, Calendar & Tasks (`services/workspaceApi.ts`)**: Export formatted Google Doc invoices & business performance reports, convert Unicode/Bangla invoices cleanly to PDF, schedule payment due reminders on Google Calendar, and queue collection/restock checklists in Google Tasks with lazy per-tab Workspace loading.
 - **Business Onboarding, Customization & Account Management**: Post-signup business profile setup and a dedicated **Business & Account** view for company details, brand accent color (`emerald`, `blue`, `indigo`, `slate`, `amber`), invoice template style (`classic`, `compact`, `detailed`), payment terms, invoicing defaults, linked Workspace IDs, JSON export, and sign-out.
 - **Analytics & AI Business Advisor**: Inventory valuation charts, 7-day revenue projection, voice input (Web Speech API where supported), and an authenticated server-side Gemini business advisor endpoint.
 - **Bilingual Interface**: Instant switching between English and বাংলা (`i18n.ts`).
@@ -40,11 +40,11 @@ An invoice, inventory, customer ledger, bKash/Nagad/Cash payment tracking, Googl
 ├── services/
 │   ├── googleWorkspaceAuth.ts            # Canonical Google Workspace OAuth2 scope catalog & workflow helpers
 │   ├── firebase.ts                       # Firebase Auth/Firestore init, in-memory Workspace token cache & error wrapper
-│   ├── firestoreStore.ts                 # Firestore seeding, realtime listeners, & atomic batch mutations
-│   ├── invoicePdf.ts                     # Pure-TypeScript multi-page PDF 1.4 invoice generator & downloader
-│   ├── gmailInvoiceService.ts            # Gmail API multipart/mixed MIME builder for sending PDF invoice attachments
-│   ├── workspaceInvoiceSync.ts           # Unified Google Sheets ledger & Google Drive invoice JSON backup sync
-│   ├── workspaceApi.ts                   # Client-side Drive, Sheets, Docs, Calendar & Tasks REST wrappers
+│   ├── firestoreStore.ts                 # Firestore seeding, realtime listeners, atomic batch mutations & deduped imports
+│   ├── invoicePdf.ts                     # Pure-TypeScript multi-page PDF 1.4 generator, Unicode detector & downloader
+│   ├── gmailInvoiceService.ts            # Gmail API multipart/mixed MIME builder (bilingual drafts, Reply-To, bulk reminders)
+│   ├── workspaceInvoiceSync.ts           # Unified 5-tab Google Sheets sync, Drive JSON upsert & snapshot parser
+│   ├── workspaceApi.ts                   # Client-side Drive (binary/upsert/export), Sheets (5-tab/formatting), Docs, Calendar & Tasks wrappers
 │   ├── api.ts                            # Authenticated client wrapper for /api/v1/assistant
 │   ├── forecast.ts                       # 7-day sales & projection builder
 │   └── theme.ts                          # Brand accent theme tokens

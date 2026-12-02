@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Calendar,
   CheckCircle2,
   CheckSquare,
@@ -12,7 +13,9 @@ import {
   Mail,
   Plus,
   RefreshCw,
+  RotateCcw,
   Trash2,
+  X,
 } from 'lucide-react';
 import type {
   Customer,
@@ -26,16 +29,25 @@ import type {
 import { formatBDT, TRANSLATIONS } from '../i18n';
 import {
   connectWorkspaceSession,
+  ensureWorkspaceSessionToken,
   subscribeWorkspaceToken,
 } from '../services/firebase';
 import {
   buildInvoiceEmailDraft,
+  sendBulkInvoiceRemindersViaGmail,
   sendInvoicePdfViaGmail,
 } from '../services/gmailInvoiceService';
 import { WORKSPACE_SCOPE_CATALOG } from '../services/googleWorkspaceAuth';
-import { sanitizePdfFilename } from '../services/invoicePdf';
+import {
+  hasNonAsciiInvoiceText,
+  sanitizePdfFilename,
+} from '../services/invoicePdf';
 import { getAccentTheme } from '../services/theme';
-import { syncInvoiceBackupBundle } from '../services/workspaceInvoiceSync';
+import {
+  parseDriveBackupSnapshot,
+  syncInvoiceBackupBundle,
+  type ParsedDriveBackupSnapshot,
+} from '../services/workspaceInvoiceSync';
 import {
   assertValidGoogleId,
   createBusinessReportDoc,
@@ -47,11 +59,13 @@ import {
   deleteDriveFile,
   deleteTask,
   ensureShonchoyDriveFolder,
+  exportRichInvoicePdfViaDocs,
   getSpreadsheetMetadata,
   listAppDriveFiles,
   listTaskLists,
   listTasks,
   listUpcomingCalendarEvents,
+  readDriveJsonFile,
   readSheetRows,
   syncLedgerToSpreadsheet,
   toggleTaskStatus,
@@ -94,9 +108,18 @@ interface WorkspaceViewProps {
       lowStockThreshold: number;
     }[]
   ) => Promise<{ createdCount: number; skippedCount: number }>;
+  onImportCustomerRows?: (
+    rows: {
+      name: string;
+      phone?: string;
+      email?: string;
+      currentAddress?: string;
+    }[]
+  ) => Promise<{ createdCount: number; skippedCount: number }>;
 }
 
 type WorkspaceTab = 'sheetsDrive' | 'docs' | 'comms';
+type SheetImportTarget = 'inventory' | 'customers';
 
 interface ParsedSheetItemRow {
   sku: string;
@@ -105,6 +128,13 @@ interface ParsedSheetItemRow {
   quantity: number;
   price: number;
   lowStockThreshold: number;
+}
+
+interface ParsedSheetCustomerRow {
+  name: string;
+  phone: string;
+  email?: string;
+  currentAddress: string;
 }
 
 export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
@@ -118,6 +148,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   payments,
   onUpdateProfile,
   onImportInventoryRows,
+  onImportCustomerRows,
 }) => {
   const t = TRANSLATIONS[locale];
   const theme = getAccentTheme(profile?.brandAccent);
@@ -144,11 +175,26 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   );
   const [sheetMeta, setSheetMeta] = useState<SpreadsheetMetadata | null>(null);
   const [selectedImportTab, setSelectedImportTab] = useState('');
+  const [importTarget, setImportTarget] =
+    useState<SheetImportTarget>('inventory');
   const [sheetPreviewRows, setSheetPreviewRows] = useState<ParsedSheetItemRow[]>(
     []
   );
+  const [sheetCustomerPreviewRows, setSheetCustomerPreviewRows] = useState<
+    ParsedSheetCustomerRow[]
+  >([]);
   const [driveFiles, setDriveFiles] = useState<DriveFileItem[]>([]);
   const [loadingWorkspaceData, setLoadingWorkspaceData] = useState(false);
+  const [loadedTabs, setLoadedTabs] = useState<Record<WorkspaceTab, boolean>>({
+    sheetsDrive: false,
+    docs: false,
+    comms: false,
+  });
+  const [inspectingFileId, setInspectingFileId] = useState<string | null>(null);
+  const [inspectedBackup, setInspectedBackup] = useState<{
+    fileName: string;
+    snapshot: ParsedDriveBackupSnapshot;
+  } | null>(null);
 
   // Docs state
   const [selectedDocInvoiceId, setSelectedDocInvoiceId] = useState(
@@ -156,12 +202,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   );
   const [recentDocs, setRecentDocs] = useState<CreatedGoogleDoc[]>([]);
 
-  // Gmail state
+  // Gmail & Overdue queue state
   const [emailInvoiceId, setEmailInvoiceId] = useState('');
   const [emailTo, setEmailTo] = useState('');
   const [emailSubject, setEmailSubject] = useState('');
   const [emailBody, setEmailBody] = useState('');
+  const [emailLocale, setEmailLocale] = useState<Locale>(locale);
   const [attachInvoicePdf, setAttachInvoicePdf] = useState(true);
+  const [selectedReminderIds, setSelectedReminderIds] = useState<string[]>([]);
 
   // Calendar state
   const [calendarEvents, setCalendarEvents] = useState<WorkspaceCalendarEvent[]>(
@@ -183,7 +231,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const [newTaskNotes, setNewTaskNotes] = useState('');
 
   useEffect(() => {
-    return subscribeWorkspaceToken(setAccessToken);
+    return subscribeWorkspaceToken((token) => {
+      setAccessToken(token);
+      if (!token) {
+        setLoadedTabs({ sheetsDrive: false, docs: false, comms: false });
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -206,55 +259,80 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     setError(err instanceof Error ? err.message : fallback);
   }, []);
 
-  const loadConnectedWorkspaceData = useCallback(
-    async (token: string, listIdOverride?: string) => {
+  const loadTabWorkspaceData = useCallback(
+    async (
+      token: string,
+      tab: WorkspaceTab,
+      options?: { force?: boolean; listIdOverride?: string }
+    ) => {
       setLoadingWorkspaceData(true);
       setError('');
       try {
-        const targetListId = listIdOverride || selectedTaskListId || '@default';
-        const [filesRes, eventsRes, listsRes, tasksRes] = await Promise.all([
-          listAppDriveFiles(token),
-          listUpcomingCalendarEvents(token),
-          listTaskLists(token),
-          listTasks(token, targetListId),
-        ]);
-        setDriveFiles(filesRes);
-        setCalendarEvents(eventsRes);
-        setTaskLists(listsRes);
-        setTasks(tasksRes);
-
-        if (profile?.linkedSpreadsheetId) {
-          try {
-            const meta = await getSpreadsheetMetadata(
-              token,
-              profile.linkedSpreadsheetId
-            );
-            setSheetMeta(meta);
-            if (meta.sheets.length > 0) {
-              setSelectedImportTab((prev) =>
-                prev && meta.sheets.some((s) => s.title === prev)
-                  ? prev
-                  : meta.sheets[0].title
+        if (tab === 'sheetsDrive') {
+          const filesRes = await listAppDriveFiles(token);
+          setDriveFiles(filesRes);
+          if (profile?.linkedSpreadsheetId) {
+            try {
+              const meta = await getSpreadsheetMetadata(
+                token,
+                profile.linkedSpreadsheetId
               );
+              setSheetMeta(meta);
+              if (meta.sheets.length > 0) {
+                setSelectedImportTab((prev) =>
+                  prev && meta.sheets.some((s) => s.title === prev)
+                    ? prev
+                    : meta.sheets[0].title
+                );
+              }
+            } catch {
+              setSheetMeta(null);
             }
-          } catch {
-            setSheetMeta(null);
           }
+        } else if (tab === 'docs') {
+          if (!loadedTabs.sheetsDrive || options?.force) {
+            setDriveFiles(await listAppDriveFiles(token));
+          }
+        } else if (tab === 'comms') {
+          const targetListId =
+            options?.listIdOverride || selectedTaskListId || '@default';
+          const [eventsRes, listsRes, tasksRes] = await Promise.all([
+            listUpcomingCalendarEvents(token),
+            listTaskLists(token),
+            listTasks(token, targetListId),
+          ]);
+          setCalendarEvents(eventsRes);
+          setTaskLists(listsRes);
+          setTasks(tasksRes);
         }
+        setLoadedTabs((prev) =>
+          options?.force
+            ? {
+                sheetsDrive: tab === 'sheetsDrive',
+                docs: tab === 'docs',
+                comms: tab === 'comms',
+              }
+            : { ...prev, [tab]: true }
+        );
       } catch (err) {
         handleWorkspaceError(err, 'Unable to load Google Workspace data.');
       } finally {
         setLoadingWorkspaceData(false);
       }
     },
-    [handleWorkspaceError, profile?.linkedSpreadsheetId, selectedTaskListId]
+    [
+      handleWorkspaceError,
+      loadedTabs.sheetsDrive,
+      profile?.linkedSpreadsheetId,
+      selectedTaskListId,
+    ]
   );
 
   useEffect(() => {
-    if (accessToken) {
-      void loadConnectedWorkspaceData(accessToken);
+    if (accessToken && !loadedTabs[activeTab]) {
+      void loadTabWorkspaceData(accessToken, activeTab);
     }
-  }, [accessToken, loadConnectedWorkspaceData]);
+  }, [accessToken, activeTab, loadedTabs, loadTabWorkspaceData]);
 
   const handleConnectWorkspace = async () => {
     setError('');
@@ -272,6 +350,22 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     }
   };
 
+  const runWithWorkspaceToken = useCallback(
+    async (action: (token: string) => void | Promise<void>) => {
+      setError('');
+      setConnecting(true);
+      try {
+        const token = accessToken || (await ensureWorkspaceSessionToken());
+        await action(token);
+      } catch (err) {
+        handleWorkspaceError(err, 'Unable to connect Google Workspace.');
+      } finally {
+        setConnecting(false);
+      }
+    },
+    [accessToken, handleWorkspaceError]
+  );
+
   const executeConfirmed = async () => {
     if (!confirmRequest) return;
     setConfirmBusy(true);
@@ -287,154 +381,226 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     }
   };
 
+  const resolveCustomerEmailForInvoice = useCallback(
+    (inv: Invoice): string => {
+      if (inv.customerEmail) return inv.customerEmail;
+      const matched = customers.find(
+        (c) =>
+          (inv.customerId && c.id === inv.customerId) ||
+          c.name.toLowerCase() === inv.customerName.toLowerCase() ||
+          (inv.customerPhone && c.phone === inv.customerPhone)
+      );
+      return matched?.email || '';
+    },
+    [customers]
+  );
+
   // --- Drive & Sheets Handlers ---
   const handleEnsureFolder = () => {
-    if (!accessToken) return;
+    void runWithWorkspaceToken((token) => {
+      setConfirmRequest({
+        title: t.wsConfirmCreateFolderTitle,
+        description: t.wsConfirmCreateFolderDesc,
+        items: ['Folder: Shonchoy Business Records'],
+        confirmLabel: t.confirm,
+        cancelLabel: t.cancel,
+        onConfirm: async () => {
+          const folder = await ensureShonchoyDriveFolder(
+            token,
+            profile?.driveFolderId
+          );
+          await onUpdateProfile({ driveFolderId: folder.id });
+          const files = await listAppDriveFiles(token);
+          setDriveFiles(files);
+          setFeedback({
+            text: `Drive folder "${folder.name}" is ready.`,
+            linkUrl: folder.webViewLink,
+            linkLabel: 'Open in Google Drive',
+          });
+        },
+      });
+    });
+  };
+
+  const handleUploadDriveBackup = () => {
+    void runWithWorkspaceToken((token) => {
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const fileName = `shonchoy-backup-${dateStamp}.json`;
+      setConfirmRequest({
+        title: t.wsConfirmBackupTitle,
+        description: t.wsConfirmBackupDesc,
+        items: [
+          `File: ${fileName} (upserted in folder)`,
+          `Invoices: ${invoices.length} · Inventory SKUs: ${items.length}`,
+          `Customers: ${customers.length} · Payments: ${payments.length}`,
+        ],
+        confirmLabel: t.wsUploadBackup,
+        cancelLabel: t.cancel,
+        onConfirm: async () => {
+          const folder = await ensureShonchoyDriveFolder(
+            token,
+            profile?.driveFolderId
+          );
+          if (folder.id !== profile?.driveFolderId) {
+            await onUpdateProfile({ driveFolderId: folder.id });
+          }
+          const uploaded = await uploadJsonBackupToDrive(
+            token,
+            folder.id,
+            fileName,
+            {
+              exportedAt: new Date().toISOString(),
+              businessProfile: profile,
+              items,
+              customers,
+              invoices,
+              payments,
+            },
+            { upsert: true }
+          );
+          setDriveFiles(await listAppDriveFiles(token));
+          setFeedback({
+            text: `Backup "${uploaded.name}" saved to Google Drive.`,
+            linkUrl: uploaded.webViewLink,
+            linkLabel: 'Open in Google Drive',
+          });
+        },
+      });
+    });
+  };
+
+  const handleInspectDriveBackup = (file: DriveFileItem) => {
+    void runWithWorkspaceToken(async (token) => {
+      setInspectingFileId(file.id);
+      try {
+        const raw = await readDriveJsonFile<unknown>(token, file.id);
+        const parsed = parseDriveBackupSnapshot(raw);
+        if (!parsed) {
+          setError(`"${file.name}" is not a recognized Shonchoy backup JSON.`);
+          return;
+        }
+        setInspectedBackup({ fileName: file.name, snapshot: parsed });
+      } finally {
+        setInspectingFileId(null);
+      }
+    });
+  };
+
+  const handleRestoreCustomersFromBackup = () => {
+    if (!inspectedBackup || !onImportCustomerRows) return;
+    const rows = inspectedBackup.snapshot.customers;
+    if (rows.length === 0) return;
     setConfirmRequest({
-      title: t.wsConfirmCreateFolderTitle,
-      description: t.wsConfirmCreateFolderDesc,
-      items: ['Folder: Shonchoy Business Records'],
-      confirmLabel: t.confirm,
+      title: t.wsRestoreCustomers,
+      description: `Import non-duplicate customers from "${inspectedBackup.fileName}" into your live Shonchoy store? Existing customers matched by name, phone, or email will be skipped.`,
+      items: [`Snapshot customers: ${rows.length}`],
+      confirmLabel: t.wsRestoreCustomers,
       cancelLabel: t.cancel,
       onConfirm: async () => {
-        const folder = await ensureShonchoyDriveFolder(
-          accessToken,
-          profile?.driveFolderId
-        );
-        await onUpdateProfile({ driveFolderId: folder.id });
-        const files = await listAppDriveFiles(accessToken);
-        setDriveFiles(files);
+        const res = await onImportCustomerRows(rows);
         setFeedback({
-          text: `Drive folder "${folder.name}" is ready.`,
-          linkUrl: folder.webViewLink,
-          linkLabel: 'Open in Google Drive',
+          text: `Restored ${res.createdCount} customer(s) from "${inspectedBackup.fileName}" (${res.skippedCount} duplicate(s) skipped).`,
         });
       },
     });
   };
 
-  const handleUploadDriveBackup = () => {
-    if (!accessToken) return;
-    const dateStamp = new Date().toISOString().slice(0, 10);
-    const fileName = `shonchoy-backup-${dateStamp}.json`;
+  const handleRestoreInventoryFromBackup = () => {
+    if (!inspectedBackup) return;
+    const rows = inspectedBackup.snapshot.items;
+    if (rows.length === 0) return;
     setConfirmRequest({
-      title: t.wsConfirmBackupTitle,
-      description: t.wsConfirmBackupDesc,
-      items: [
-        `File: ${fileName}`,
-        `Invoices: ${invoices.length} · Inventory SKUs: ${items.length}`,
-        `Customers: ${customers.length} · Payments: ${payments.length}`,
-      ],
-      confirmLabel: t.wsUploadBackup,
+      title: t.wsRestoreInventory,
+      description: `Import non-duplicate SKUs from "${inspectedBackup.fileName}" into your live Shonchoy inventory? Existing SKUs will be skipped.`,
+      items: [`Snapshot inventory SKUs: ${rows.length}`],
+      confirmLabel: t.wsRestoreInventory,
       cancelLabel: t.cancel,
       onConfirm: async () => {
-        const folder = await ensureShonchoyDriveFolder(
-          accessToken,
-          profile?.driveFolderId
-        );
-        if (folder.id !== profile?.driveFolderId) {
-          await onUpdateProfile({ driveFolderId: folder.id });
-        }
-        const uploaded = await uploadJsonBackupToDrive(
-          accessToken,
-          folder.id,
-          fileName,
-          {
-            exportedAt: new Date().toISOString(),
-            businessProfile: profile,
-            items,
-            customers,
-            invoices,
-            payments,
-          }
-        );
-        setDriveFiles(await listAppDriveFiles(accessToken));
+        const res = await onImportInventoryRows(rows);
         setFeedback({
-          text: `Backup "${uploaded.name}" saved to Google Drive.`,
-          linkUrl: uploaded.webViewLink,
-          linkLabel: 'Open in Google Drive',
+          text: `Restored ${res.createdCount} inventory SKU(s) from "${inspectedBackup.fileName}" (${res.skippedCount} duplicate(s) skipped).`,
         });
       },
     });
   };
 
   const handleDeleteDriveFile = (file: DriveFileItem) => {
-    if (!accessToken) return;
-    setConfirmRequest({
-      title: t.wsConfirmDeleteFileTitle,
-      description: t.wsConfirmDeleteFileDesc,
-      items: [`${file.name} (${file.id})`],
-      confirmLabel: t.delete,
-      cancelLabel: t.cancel,
-      destructive: true,
-      onConfirm: async () => {
-        await deleteDriveFile(accessToken, file.id);
-        if (file.id === profile?.linkedSpreadsheetId) {
-          await onUpdateProfile({ linkedSpreadsheetId: '' });
-          setSheetMeta(null);
-        }
-        if (file.id === profile?.driveFolderId) {
-          await onUpdateProfile({ driveFolderId: '' });
-        }
-        setDriveFiles(await listAppDriveFiles(accessToken));
-        setFeedback({ text: `Deleted "${file.name}" from Google Drive.` });
-      },
+    void runWithWorkspaceToken((token) => {
+      setConfirmRequest({
+        title: t.wsConfirmDeleteFileTitle,
+        description: t.wsConfirmDeleteFileDesc,
+        items: [`${file.name} (${file.id})`],
+        confirmLabel: t.delete,
+        cancelLabel: t.cancel,
+        destructive: true,
+        onConfirm: async () => {
+          await deleteDriveFile(token, file.id);
+          if (file.id === profile?.linkedSpreadsheetId) {
+            await onUpdateProfile({ linkedSpreadsheetId: '' });
+            setSheetMeta(null);
+          }
+          if (file.id === profile?.driveFolderId) {
+            await onUpdateProfile({ driveFolderId: '' });
+          }
+          setDriveFiles(await listAppDriveFiles(token));
+          setFeedback({ text: `Deleted "${file.name}" from Google Drive.` });
+        },
+      });
     });
   };
 
   const handleCreateMasterSheet = () => {
-    if (!accessToken) return;
-    const title = `${
-      profile?.businessName?.trim() || 'Shonchoy'
-    } — Store Ledger (${new Date().getFullYear()})`;
-    setConfirmRequest({
-      title: t.wsConfirmCreateSheetTitle,
-      description: t.wsConfirmCreateSheetDesc,
-      items: [
-        `Spreadsheet: ${title}`,
-        'Tabs: Invoices, Inventory, Customers, Payments',
-      ],
-      confirmLabel: t.wsCreateSheet,
-      cancelLabel: t.cancel,
-      onConfirm: async () => {
-        const folder = await ensureShonchoyDriveFolder(
-          accessToken,
-          profile?.driveFolderId
-        );
-        const created = await createLedgerSpreadsheet(
-          accessToken,
-          title,
-          folder.id
-        );
-        await onUpdateProfile({
-          linkedSpreadsheetId: created.spreadsheetId,
-          driveFolderId: folder.id,
-        });
-        setSheetIdInput(created.spreadsheetId);
-        const synced = await syncLedgerToSpreadsheet(
-          accessToken,
-          created.spreadsheetId,
-          { profile, invoices, items, customers, payments }
-        );
-        setSheetMeta(synced);
-        if (synced.sheets[0]) setSelectedImportTab(synced.sheets[0].title);
-        setDriveFiles(await listAppDriveFiles(accessToken));
-        setFeedback({
-          text: `Created and synced "${synced.title}" in Google Sheets.`,
-          linkUrl: synced.spreadsheetUrl,
-          linkLabel: 'Open Google Sheet',
-        });
-      },
+    void runWithWorkspaceToken((token) => {
+      const title = `${
+        profile?.businessName?.trim() || 'Shonchoy'
+      } — Store Ledger (${new Date().getFullYear()})`;
+      setConfirmRequest({
+        title: t.wsConfirmCreateSheetTitle,
+        description: t.wsConfirmCreateSheetDesc,
+        items: [
+          `Spreadsheet: ${title}`,
+          'Tabs: Summary, Invoices, Inventory, Customers, Payments',
+        ],
+        confirmLabel: t.wsCreateSheet,
+        cancelLabel: t.cancel,
+        onConfirm: async () => {
+          const folder = await ensureShonchoyDriveFolder(
+            token,
+            profile?.driveFolderId
+          );
+          const created = await createLedgerSpreadsheet(
+            token,
+            title,
+            folder.id
+          );
+          await onUpdateProfile({
+            linkedSpreadsheetId: created.spreadsheetId,
+            driveFolderId: folder.id,
+          });
+          setSheetIdInput(created.spreadsheetId);
+          const synced = await syncLedgerToSpreadsheet(
+            token,
+            created.spreadsheetId,
+            { profile, invoices, items, customers, payments }
+          );
+          setSheetMeta(synced);
+          if (synced.sheets[0]) setSelectedImportTab(synced.sheets[0].title);
+          setDriveFiles(await listAppDriveFiles(token));
+          setFeedback({
+            text: `Created and synced "${synced.title}" (5 tabs) in Google Sheets.`,
+            linkUrl: synced.spreadsheetUrl,
+            linkLabel: 'Open Google Sheet',
+          });
+        },
+      });
     });
   };
 
-  const handleLinkExistingSheet = async (e: React.FormEvent) => {
+  const handleLinkExistingSheet = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!accessToken) return;
-    setError('');
-    try {
+    void runWithWorkspaceToken(async (token) => {
       const cleanId = assertValidGoogleId(sheetIdInput, 'Spreadsheet');
-      const meta = await getSpreadsheetMetadata(accessToken, cleanId);
+      const meta = await getSpreadsheetMetadata(token, cleanId);
       await onUpdateProfile({ linkedSpreadsheetId: meta.spreadsheetId });
       setSheetMeta(meta);
       if (meta.sheets[0]) setSelectedImportTab(meta.sheets[0].title);
@@ -443,90 +609,92 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         linkUrl: meta.spreadsheetUrl,
         linkLabel: 'Open Google Sheet',
       });
-    } catch (err) {
-      handleWorkspaceError(err, 'Unable to link spreadsheet ID.');
-    }
+    });
   };
 
   const handleSyncToSheet = () => {
-    if (!accessToken || !sheetMeta) return;
-    setConfirmRequest({
-      title: t.wsConfirmSyncSheetTitle,
-      description: t.wsConfirmSyncSheetDesc,
-      items: [
-        `Target: ${sheetMeta.title}`,
-        `Invoices tab: ${invoices.length} row(s)`,
-        `Inventory tab: ${items.length} row(s)`,
-        `Customers tab: ${customers.length} row(s)`,
-        `Payments tab: ${payments.length} row(s)`,
-      ],
-      confirmLabel: t.wsSyncNow,
-      cancelLabel: t.cancel,
-      onConfirm: async () => {
-        const updatedMeta = await syncLedgerToSpreadsheet(
-          accessToken,
-          sheetMeta.spreadsheetId,
-          { profile, invoices, items, customers, payments }
-        );
-        setSheetMeta(updatedMeta);
-        setFeedback({
-          text: `Synced all 4 ledger tabs to "${updatedMeta.title}".`,
-          linkUrl: updatedMeta.spreadsheetUrl,
-          linkLabel: 'Open Google Sheet',
-        });
-      },
+    if (!sheetMeta) return;
+    void runWithWorkspaceToken((token) => {
+      setConfirmRequest({
+        title: t.wsConfirmSyncSheetTitle,
+        description: t.wsConfirmSyncSheetDesc,
+        items: [
+          `Target: ${sheetMeta.title}`,
+          'Summary tab: Live KPIs & category totals',
+          `Invoices tab: ${invoices.length} row(s)`,
+          `Inventory tab: ${items.length} row(s)`,
+          `Customers tab: ${customers.length} row(s)`,
+          `Payments tab: ${payments.length} row(s)`,
+        ],
+        confirmLabel: t.wsSyncNow,
+        cancelLabel: t.cancel,
+        onConfirm: async () => {
+          const updatedMeta = await syncLedgerToSpreadsheet(
+            token,
+            sheetMeta.spreadsheetId,
+            { profile, invoices, items, customers, payments }
+          );
+          setSheetMeta(updatedMeta);
+          setFeedback({
+            text: `Synced all 5 formatted tabs to "${updatedMeta.title}".`,
+            linkUrl: updatedMeta.spreadsheetUrl,
+            linkLabel: 'Open Google Sheet',
+          });
+        },
+      });
     });
   };
 
   const handleUnifiedInvoiceBackup = () => {
-    if (!accessToken) return;
-    setConfirmRequest({
-      title: t.wsConfirmBackupAllTitle,
-      description: t.wsConfirmBackupAllDesc,
-      items: [
-        sheetMeta
-          ? `Google Sheet: ${sheetMeta.title}`
-          : 'Google Sheet: Auto-create or sync Shonchoy Store Ledger',
-        `Google Drive Folder: Shonchoy Business Records`,
-        `Invoices: ${invoices.length} | Payments: ${payments.length}`,
-      ],
-      confirmLabel: t.wsBackupAllInvoices,
-      cancelLabel: t.cancel,
-      onConfirm: async () => {
-        const result = await syncInvoiceBackupBundle(accessToken, {
-          profile,
-          items,
-          customers,
-          invoices,
-          payments,
-          onUpdateProfile,
-        });
-        setSheetMeta(result.spreadsheet);
-        setSheetIdInput(result.spreadsheet.spreadsheetId);
-        if (result.spreadsheet.sheets[0]) {
-          setSelectedImportTab(result.spreadsheet.sheets[0].title);
-        }
-        setDriveFiles(await listAppDriveFiles(accessToken));
-        setFeedback({
-          text: `Backed up ${result.invoiceCount} invoice(s) to Google Sheets ("${result.spreadsheet.title}") and Google Drive ("${result.driveBackupFile.name}").`,
-          linkUrl: result.spreadsheet.spreadsheetUrl,
-          linkLabel: 'Open Google Sheet',
-        });
-      },
+    void runWithWorkspaceToken((token) => {
+      setConfirmRequest({
+        title: t.wsConfirmBackupAllTitle,
+        description: t.wsConfirmBackupAllDesc,
+        items: [
+          sheetMeta
+            ? `Google Sheet: ${sheetMeta.title}`
+            : 'Google Sheet: Auto-create or sync Shonchoy Store Ledger',
+          'Google Drive Folder: Shonchoy Business Records (same-day upsert)',
+          `Invoices: ${invoices.length} | Customers: ${customers.length} | Payments: ${payments.length}`,
+        ],
+        confirmLabel: t.wsBackupAllInvoices,
+        cancelLabel: t.cancel,
+        onConfirm: async () => {
+          const result = await syncInvoiceBackupBundle(token, {
+            profile,
+            items,
+            customers,
+            invoices,
+            payments,
+            onUpdateProfile,
+          });
+          setSheetMeta(result.spreadsheet);
+          setSheetIdInput(result.spreadsheet.spreadsheetId);
+          if (result.spreadsheet.sheets[0]) {
+            setSelectedImportTab(result.spreadsheet.sheets[0].title);
+          }
+          setDriveFiles(await listAppDriveFiles(token));
+          setFeedback({
+            text: `Backed up ${result.invoiceCount} invoice(s) to Google Sheets ("${result.spreadsheet.title}") and Google Drive ("${result.driveBackupFile.name}").`,
+            linkUrl: result.spreadsheet.spreadsheetUrl,
+            linkLabel: 'Open Google Sheet',
+          });
+        },
+      });
     });
   };
 
-  const handlePreviewSheetImport = async () => {
-    if (!accessToken || !sheetMeta || !selectedImportTab) return;
-    setError('');
-    try {
+  const handlePreviewSheetImport = () => {
+    if (!sheetMeta || !selectedImportTab) return;
+    void runWithWorkspaceToken(async (token) => {
       const rows = await readSheetRows(
-        accessToken,
+        token,
         sheetMeta.spreadsheetId,
         selectedImportTab
       );
       if (rows.length < 2) {
         setSheetPreviewRows([]);
+        setSheetCustomerPreviewRows([]);
         setFeedback({
           text: `Tab "${selectedImportTab}" has no data rows below headers.`,
         });
@@ -539,6 +707,32 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         );
         return idx >= 0 ? idx : fallbackIdx;
       };
+
+      if (importTarget === 'customers') {
+        const nameCol = findCol(['name', 'customer'], 1);
+        const phoneCol = findCol(['phone', 'mobile', 'contact'], 2);
+        const emailCol = findCol(['email', 'mail'], 3);
+        const addrCol = findCol(['address', 'location'], 4);
+        const parsedCustomers: ParsedSheetCustomerRow[] = [];
+        for (const r of rows.slice(1)) {
+          const rawName = String(r[nameCol] || '').trim();
+          if (!rawName) continue;
+          const rawEmail = String(r[emailCol] || '').trim();
+          parsedCustomers.push({
+            name: rawName.slice(0, 120),
+            phone: String(r[phoneCol] || '').trim().slice(0, 32),
+            email: rawEmail.slice(0, 254) || undefined,
+            currentAddress: String(r[addrCol] || '').trim().slice(0, 300),
+          });
+        }
+        setSheetPreviewRows([]);
+        setSheetCustomerPreviewRows(parsedCustomers);
+        setFeedback({
+          text: `Loaded ${parsedCustomers.length} valid customer row(s) from "${selectedImportTab}".`,
+        });
+        return;
+      }
+
       const skuCol = findCol(['sku', 'code'], 0);
       const nameCol = findCol(['name', 'item', 'product'], 1);
       const catCol = findCol(['category', 'group'], 2);
@@ -554,7 +748,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         parsed.push({
           sku: rawSku.toUpperCase().slice(0, 64),
           name: rawName.slice(0, 160),
-          category: String(r[catCol] || 'General').trim().slice(0, 80) || 'General',
+          category:
+            String(r[catCol] || 'General').trim().slice(0, 80) || 'General',
           quantity: Math.max(0, Math.trunc(Number(r[qtyCol] || 0)) || 0),
           price: Math.max(0.01, Number(r[priceCol] || 100) || 100),
           lowStockThreshold: Math.max(
@@ -563,13 +758,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           ),
         });
       }
+      setSheetCustomerPreviewRows([]);
       setSheetPreviewRows(parsed);
       setFeedback({
         text: `Loaded ${parsed.length} valid product row(s) from "${selectedImportTab}".`,
       });
-    } catch (err) {
-      handleWorkspaceError(err, 'Failed to read rows from Google Sheet.');
-    }
+    });
   };
 
   const handleImportPreviewedItems = async () => {
@@ -586,95 +780,130 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     }
   };
 
+  const handleImportPreviewedCustomers = async () => {
+    if (sheetCustomerPreviewRows.length === 0 || !onImportCustomerRows) return;
+    setError('');
+    try {
+      const result = await onImportCustomerRows(sheetCustomerPreviewRows);
+      setSheetCustomerPreviewRows([]);
+      setFeedback({
+        text: `Imported ${result.createdCount} new customer(s) (${result.skippedCount} duplicate(s) skipped).`,
+      });
+    } catch (err) {
+      handleWorkspaceError(err, 'Failed to import customer rows.');
+    }
+  };
+
   // --- Google Docs Handlers ---
   const handleGenerateBusinessReportDoc = () => {
-    if (!accessToken) return;
-    setConfirmRequest({
-      title: t.wsConfirmCreateReportDocTitle,
-      description: t.wsConfirmCreateReportDocDesc,
-      items: [
-        `Collected Revenue: ${formatBDT(summary.totalRevenue)}`,
-        `Unpaid Receivables: ${formatBDT(summary.unpaidAmount)} (${summary.unpaidCount} invoices)`,
-        `Inventory Valuation: ${formatBDT(summary.inventoryValue)} (${summary.totalItems} SKUs)`,
-      ],
-      confirmLabel: t.wsGenerateReportDoc,
-      cancelLabel: t.cancel,
-      onConfirm: async () => {
-        const folder = await ensureShonchoyDriveFolder(
-          accessToken,
-          profile?.driveFolderId
-        );
-        if (folder.id !== profile?.driveFolderId) {
-          await onUpdateProfile({ driveFolderId: folder.id });
-        }
-        const created = await createBusinessReportDoc(
-          accessToken,
-          { profile, summary, invoices, items, customers, payments },
-          folder.id
-        );
-        setRecentDocs((prev) => [created, ...prev.slice(0, 7)]);
-        setDriveFiles(await listAppDriveFiles(accessToken));
-        setFeedback({
-          text: `Created Google Doc "${created.title}".`,
-          linkUrl: created.documentUrl,
-          linkLabel: 'Open Google Doc',
-        });
-      },
+    void runWithWorkspaceToken((token) => {
+      setConfirmRequest({
+        title: t.wsConfirmCreateReportDocTitle,
+        description: t.wsConfirmCreateReportDocDesc,
+        items: [
+          `Collected Revenue: ${formatBDT(summary.totalRevenue)}`,
+          `Unpaid Receivables: ${formatBDT(summary.unpaidAmount)} (${summary.unpaidCount} invoices)`,
+          `Inventory Valuation: ${formatBDT(summary.inventoryValue)} (${summary.totalItems} SKUs)`,
+        ],
+        confirmLabel: t.wsGenerateReportDoc,
+        cancelLabel: t.cancel,
+        onConfirm: async () => {
+          const folder = await ensureShonchoyDriveFolder(
+            token,
+            profile?.driveFolderId
+          );
+          if (folder.id !== profile?.driveFolderId) {
+            await onUpdateProfile({ driveFolderId: folder.id });
+          }
+          const created = await createBusinessReportDoc(
+            token,
+            { profile, summary, invoices, items, customers, payments },
+            folder.id
+          );
+          setRecentDocs((prev) => [created, ...prev.slice(0, 7)]);
+          setDriveFiles(await listAppDriveFiles(token));
+          setFeedback({
+            text: `Created Google Doc "${created.title}".`,
+            linkUrl: created.documentUrl,
+            linkLabel: 'Open Google Doc',
+          });
+        },
+      });
     });
   };
 
   const handleGenerateInvoiceDoc = () => {
-    if (!accessToken) return;
     const inv = invoices.find((i) => i.id === selectedDocInvoiceId);
     if (!inv) return;
-    setConfirmRequest({
-      title: t.wsConfirmCreateInvoiceDocTitle,
-      description: t.wsConfirmCreateInvoiceDocDesc,
-      items: [
-        `Invoice: ${inv.invoiceNumber}`,
-        `Customer: ${inv.customerName}`,
-        `Total: ${formatBDT(inv.total)} (${inv.paid ? t.paid : t.unpaid})`,
-      ],
-      confirmLabel: t.wsCreateInvoiceDoc,
-      cancelLabel: t.cancel,
-      onConfirm: async () => {
-        const folder = await ensureShonchoyDriveFolder(
-          accessToken,
-          profile?.driveFolderId
-        );
-        if (folder.id !== profile?.driveFolderId) {
-          await onUpdateProfile({ driveFolderId: folder.id });
-        }
-        const created = await createInvoiceGoogleDoc(
-          accessToken,
-          inv,
-          profile,
-          folder.id
-        );
-        setRecentDocs((prev) => [created, ...prev.slice(0, 7)]);
-        setDriveFiles(await listAppDriveFiles(accessToken));
-        setFeedback({
-          text: `Created Google Doc "${created.title}".`,
-          linkUrl: created.documentUrl,
-          linkLabel: 'Open Google Doc',
-        });
-      },
+    void runWithWorkspaceToken((token) => {
+      setConfirmRequest({
+        title: t.wsConfirmCreateInvoiceDocTitle,
+        description: t.wsConfirmCreateInvoiceDocDesc,
+        items: [
+          `Invoice: ${inv.invoiceNumber}`,
+          `Customer: ${inv.customerName}`,
+          `Total: ${formatBDT(inv.total)} (${inv.paid ? t.paid : t.unpaid})`,
+        ],
+        confirmLabel: t.wsCreateInvoiceDoc,
+        cancelLabel: t.cancel,
+        onConfirm: async () => {
+          const folder = await ensureShonchoyDriveFolder(
+            token,
+            profile?.driveFolderId
+          );
+          if (folder.id !== profile?.driveFolderId) {
+            await onUpdateProfile({ driveFolderId: folder.id });
+          }
+          const created = await createInvoiceGoogleDoc(
+            token,
+            inv,
+            profile,
+            folder.id
+          );
+          setRecentDocs((prev) => [created, ...prev.slice(0, 7)]);
+          setDriveFiles(await listAppDriveFiles(token));
+          setFeedback({
+            text: `Created Google Doc "${created.title}".`,
+            linkUrl: created.documentUrl,
+            linkLabel: 'Open Google Doc',
+          });
+        },
+      });
     });
   };
 
   // --- Gmail Handlers ---
-  const handlePopulateEmailFromInvoice = (invoiceId: string) => {
+  const handlePopulateEmailFromInvoice = (
+    invoiceId: string,
+    overrideLocale?: Locale
+  ) => {
     setEmailInvoiceId(invoiceId);
     const inv = invoices.find((i) => i.id === invoiceId);
     if (!inv) return;
-    const draft = buildInvoiceEmailDraft(inv, profile);
+    const matchedEmail = resolveCustomerEmailForInvoice(inv);
+    if (matchedEmail) {
+      setEmailTo(matchedEmail);
+    }
+    const targetLocale = overrideLocale ?? emailLocale;
+    const draft = buildInvoiceEmailDraft(inv, profile, targetLocale);
     setEmailSubject(draft.subject);
     setEmailBody(draft.body);
   };
 
+  const handleChangeEmailLocale = (nextLocale: Locale) => {
+    setEmailLocale(nextLocale);
+    if (emailInvoiceId) {
+      const inv = invoices.find((i) => i.id === emailInvoiceId);
+      if (inv) {
+        const draft = buildInvoiceEmailDraft(inv, profile, nextLocale);
+        setEmailSubject(draft.subject);
+        setEmailBody(draft.body);
+      }
+    }
+  };
+
   const handleSendEmail = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!accessToken) return;
     const cleanTo = emailTo.trim();
     const cleanSubject = emailSubject.trim();
     const cleanBody = emailBody.trim();
@@ -682,94 +911,223 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       setError('Recipient email, subject, and message body are required.');
       return;
     }
-    const selectedInvoice = invoices.find((i) => i.id === emailInvoiceId) || null;
+    const selectedInvoice =
+      invoices.find((i) => i.id === emailInvoiceId) || null;
     const willAttachPdf = Boolean(selectedInvoice && attachInvoicePdf);
+    const isUnicodeSelected = selectedInvoice
+      ? hasNonAsciiInvoiceText(selectedInvoice, profile)
+      : false;
     const pdfFilename = selectedInvoice
       ? sanitizePdfFilename(selectedInvoice.invoiceNumber)
       : '';
 
-    setConfirmRequest({
-      title: t.wsConfirmSendEmailTitle,
-      description: t.wsConfirmSendEmailDesc,
-      items: [
-        `To: ${cleanTo}`,
-        `Subject: ${cleanSubject}`,
-        willAttachPdf
-          ? `Attachment: ${pdfFilename} (PDF Invoice)`
-          : 'Attachment: None',
-        `Preview: ${cleanBody.slice(0, 120)}${cleanBody.length > 120 ? '...' : ''}`,
-      ],
-      confirmLabel: t.wsSendEmail,
-      cancelLabel: t.cancel,
-      onConfirm: async () => {
-        const sent = await sendInvoicePdfViaGmail(accessToken, {
-          to: cleanTo,
-          subject: cleanSubject,
-          body: cleanBody,
-          invoice: selectedInvoice,
-          profile,
-          attachPdf: willAttachPdf,
-        });
-        setFeedback({
-          text: sent.attachmentFilename
-            ? `Invoice PDF (${sent.attachmentFilename}) sent via Gmail to ${cleanTo}.`
-            : `Email sent via Gmail to ${cleanTo}.`,
-        });
-      },
+    void runWithWorkspaceToken((token) => {
+      setConfirmRequest({
+        title: t.wsConfirmSendEmailTitle,
+        description: t.wsConfirmSendEmailDesc,
+        items: [
+          `To: ${cleanTo}`,
+          ...(profile?.businessEmail?.trim()
+            ? [`Reply-To: ${profile.businessEmail.trim()}`]
+            : []),
+          `Subject: ${cleanSubject}`,
+          willAttachPdf
+            ? `Attachment: ${pdfFilename} (${
+                isUnicodeSelected ? 'Rich Unicode PDF' : 'PDF Invoice'
+              })`
+            : 'Attachment: None',
+          `Preview: ${cleanBody.slice(0, 120)}${
+            cleanBody.length > 120 ? '...' : ''
+          }`,
+        ],
+        confirmLabel: t.wsSendEmail,
+        cancelLabel: t.cancel,
+        onConfirm: async () => {
+          let pdfBytesOverride: Uint8Array | undefined;
+          let pdfFilenameOverride: string | undefined;
+          if (willAttachPdf && selectedInvoice && isUnicodeSelected) {
+            const folder = await ensureShonchoyDriveFolder(
+              token,
+              profile?.driveFolderId
+            );
+            const rich = await exportRichInvoicePdfViaDocs(
+              token,
+              selectedInvoice,
+              profile,
+              folder.id,
+              { keepDoc: false, savePdfToDrive: false }
+            );
+            pdfBytesOverride = rich.bytes;
+            pdfFilenameOverride = rich.filename;
+          }
+          const sent = await sendInvoicePdfViaGmail(token, {
+            to: cleanTo,
+            subject: cleanSubject,
+            body: cleanBody,
+            invoice: selectedInvoice,
+            profile,
+            attachPdf: willAttachPdf,
+            pdfBytesOverride,
+            pdfFilenameOverride,
+          });
+          setFeedback({
+            text: sent.attachmentFilename
+              ? `Invoice PDF (${sent.attachmentFilename}) sent via Gmail to ${cleanTo}.`
+              : `Email sent via Gmail to ${cleanTo}.`,
+          });
+        },
+      });
+    });
+  };
+
+  // --- Overdue Collection Queue Handlers ---
+  const unpaidQueue = useMemo(() => {
+    const now = Date.now();
+    return invoices
+      .filter((i) => !i.paid)
+      .slice()
+      .sort(
+        (a, b) =>
+          new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+      )
+      .map((inv) => ({
+        invoice: inv,
+        email: resolveCustomerEmailForInvoice(inv),
+        ageDays: Math.max(
+          0,
+          Math.floor((now - new Date(inv.createdAt).getTime()) / 86_400_000)
+        ),
+      }));
+  }, [invoices, resolveCustomerEmailForInvoice]);
+
+  const handleToggleReminderSelect = (invoiceId: string) => {
+    setSelectedReminderIds((prev) =>
+      prev.includes(invoiceId)
+        ? prev.filter((id) => id !== invoiceId)
+        : [...prev, invoiceId]
+    );
+  };
+
+  const handleSendBulkReminders = () => {
+    const targets = unpaidQueue
+      .filter(
+        (entry) => entry.email && selectedReminderIds.includes(entry.invoice.id)
+      )
+      .map((entry) => ({
+        invoice: entry.invoice,
+        to: entry.email,
+      }));
+    if (targets.length === 0) return;
+
+    void runWithWorkspaceToken((token) => {
+      setConfirmRequest({
+        title: t.wsConfirmBulkRemindersTitle,
+        description: t.wsConfirmBulkRemindersDesc,
+        items: targets.map(
+          (tgt) => `${tgt.invoice.invoiceNumber} -> ${tgt.to}`
+        ),
+        confirmLabel: t.wsSendSelectedReminders,
+        cancelLabel: t.cancel,
+        onConfirm: async () => {
+          const result = await sendBulkInvoiceRemindersViaGmail(
+            token,
+            targets,
+            profile,
+            emailLocale
+          );
+          setSelectedReminderIds([]);
+          if (result.failed.length > 0 && result.sent.length === 0) {
+            throw new WorkspaceApiError(
+              result.failed[0].error || 'Failed to send bulk reminders.'
+            );
+          }
+          setFeedback({
+            text:
+              result.failed.length > 0
+                ? `Sent ${result.sent.length} reminder PDF(s); ${result.failed.length} failed.`
+                : `Sent ${result.sent.length} reminder PDF(s) via Gmail.`,
+          });
+        },
+      });
+    });
+  };
+
+  const handleQuickCollectionTask = (inv: Invoice) => {
+    void runWithWorkspaceToken((token) => {
+      const title = `Collect ${inv.invoiceNumber} from ${inv.customerName}`;
+      const notes = `Amount due: ${formatBDT(inv.total)}${
+        inv.customerPhone ? ` · Phone: ${inv.customerPhone}` : ''
+      }`;
+      setConfirmRequest({
+        title: t.wsConfirmCreateTaskTitle,
+        description: t.wsConfirmCreateTaskDesc,
+        items: [title, notes],
+        confirmLabel: t.wsAddTask,
+        cancelLabel: t.cancel,
+        onConfirm: async () => {
+          await createTask(token, { title, notes }, selectedTaskListId);
+          setTasks(await listTasks(token, selectedTaskListId));
+          setFeedback({
+            text: `Added collection task for ${inv.invoiceNumber}.`,
+          });
+        },
+      });
     });
   };
 
   // --- Calendar Handlers ---
   const handleScheduleCalendarEvent = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!accessToken) return;
     if (!eventSummary.trim()) {
       setError('Enter an event title.');
       return;
     }
-    setConfirmRequest({
-      title: t.wsConfirmCreateEventTitle,
-      description: t.wsConfirmCreateEventDesc,
-      items: [
-        `Title: ${eventSummary.trim()}`,
-        `When: ${eventDate}${eventTime ? ` at ${eventTime}` : ' (All day)'}`,
-        ...(eventNotes.trim() ? [`Notes: ${eventNotes.trim()}`] : []),
-      ],
-      confirmLabel: t.wsCreateEvent,
-      cancelLabel: t.cancel,
-      onConfirm: async () => {
-        const created = await createCalendarEvent(accessToken, {
-          summary: eventSummary.trim(),
-          description: eventNotes.trim(),
-          dateStr: eventDate,
-          timeStr: eventTime,
-        });
-        setEventSummary('');
-        setEventNotes('');
-        setCalendarEvents(await listUpcomingCalendarEvents(accessToken));
-        setFeedback({
-          text: `Scheduled "${created.summary}" on Google Calendar.`,
-          linkUrl: created.htmlLink,
-          linkLabel: 'Open in Calendar',
-        });
-      },
+    void runWithWorkspaceToken((token) => {
+      setConfirmRequest({
+        title: t.wsConfirmCreateEventTitle,
+        description: t.wsConfirmCreateEventDesc,
+        items: [
+          `Title: ${eventSummary.trim()}`,
+          `When: ${eventDate}${eventTime ? ` at ${eventTime}` : ' (All day)'}`,
+          ...(eventNotes.trim() ? [`Notes: ${eventNotes.trim()}`] : []),
+        ],
+        confirmLabel: t.wsCreateEvent,
+        cancelLabel: t.cancel,
+        onConfirm: async () => {
+          const created = await createCalendarEvent(token, {
+            summary: eventSummary.trim(),
+            description: eventNotes.trim(),
+            dateStr: eventDate,
+            timeStr: eventTime,
+          });
+          setEventSummary('');
+          setEventNotes('');
+          setCalendarEvents(await listUpcomingCalendarEvents(token));
+          setFeedback({
+            text: `Scheduled "${created.summary}" on Google Calendar.`,
+            linkUrl: created.htmlLink,
+            linkLabel: 'Open in Calendar',
+          });
+        },
+      });
     });
   };
 
   const handleDeleteCalendarEvent = (ev: WorkspaceCalendarEvent) => {
-    if (!accessToken) return;
-    setConfirmRequest({
-      title: t.wsConfirmDeleteEventTitle,
-      description: t.wsConfirmDeleteEventDesc,
-      items: [`Event: ${ev.summary}`],
-      confirmLabel: t.delete,
-      cancelLabel: t.cancel,
-      destructive: true,
-      onConfirm: async () => {
-        await deleteCalendarEvent(accessToken, ev.id);
-        setCalendarEvents(await listUpcomingCalendarEvents(accessToken));
-        setFeedback({ text: `Deleted calendar event "${ev.summary}".` });
-      },
+    void runWithWorkspaceToken((token) => {
+      setConfirmRequest({
+        title: t.wsConfirmDeleteEventTitle,
+        description: t.wsConfirmDeleteEventDesc,
+        items: [`Event: ${ev.summary}`],
+        confirmLabel: t.delete,
+        cancelLabel: t.cancel,
+        destructive: true,
+        onConfirm: async () => {
+          await deleteCalendarEvent(token, ev.id);
+          setCalendarEvents(await listUpcomingCalendarEvents(token));
+          setFeedback({ text: `Deleted calendar event "${ev.summary}".` });
+        },
+      });
     });
   };
 
@@ -786,87 +1144,94 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
   const handleCreateTask = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!accessToken || !newTaskTitle.trim()) return;
-    setConfirmRequest({
-      title: t.wsConfirmCreateTaskTitle,
-      description: t.wsConfirmCreateTaskDesc,
-      items: [
-        `Task: ${newTaskTitle.trim()}`,
-        ...(newTaskDue ? [`Due: ${newTaskDue}`] : []),
-      ],
-      confirmLabel: t.wsAddTask,
-      cancelLabel: t.cancel,
-      onConfirm: async () => {
-        const created = await createTask(
-          accessToken,
-          {
-            title: newTaskTitle.trim(),
-            notes: newTaskNotes.trim(),
-            dueDateStr: newTaskDue || undefined,
-          },
-          selectedTaskListId
-        );
-        setNewTaskTitle('');
-        setNewTaskDue('');
-        setNewTaskNotes('');
-        setTasks(await listTasks(accessToken, selectedTaskListId));
-        setFeedback({ text: `Added Google Task "${created.title}".` });
-      },
+    if (!newTaskTitle.trim()) return;
+    void runWithWorkspaceToken((token) => {
+      setConfirmRequest({
+        title: t.wsConfirmCreateTaskTitle,
+        description: t.wsConfirmCreateTaskDesc,
+        items: [
+          `Task: ${newTaskTitle.trim()}`,
+          ...(newTaskDue ? [`Due: ${newTaskDue}`] : []),
+        ],
+        confirmLabel: t.wsAddTask,
+        cancelLabel: t.cancel,
+        onConfirm: async () => {
+          const created = await createTask(
+            token,
+            {
+              title: newTaskTitle.trim(),
+              notes: newTaskNotes.trim(),
+              dueDateStr: newTaskDue || undefined,
+            },
+            selectedTaskListId
+          );
+          setNewTaskTitle('');
+          setNewTaskDue('');
+          setNewTaskNotes('');
+          setTasks(await listTasks(token, selectedTaskListId));
+          setFeedback({ text: `Added Google Task "${created.title}".` });
+        },
+      });
     });
   };
 
   const handleQuickAddRestockTask = (item: InventoryItem) => {
-    if (!accessToken) return;
-    const title = `Restock ${item.name} (${item.sku})`;
-    const notes = `Current qty: ${item.quantity} | Alert threshold: ${item.lowStockThreshold}`;
-    setConfirmRequest({
-      title: t.wsConfirmCreateTaskTitle,
-      description: t.wsConfirmCreateTaskDesc,
-      items: [title, notes],
-      confirmLabel: t.wsAddTask,
-      cancelLabel: t.cancel,
-      onConfirm: async () => {
-        await createTask(accessToken, { title, notes }, selectedTaskListId);
-        setTasks(await listTasks(accessToken, selectedTaskListId));
-        setFeedback({ text: `Created restock task for ${item.sku}.` });
-      },
+    void runWithWorkspaceToken((token) => {
+      const title = `Restock ${item.name} (${item.sku})`;
+      const notes = `Current qty: ${item.quantity} | Alert threshold: ${item.lowStockThreshold}`;
+      setConfirmRequest({
+        title: t.wsConfirmCreateTaskTitle,
+        description: t.wsConfirmCreateTaskDesc,
+        items: [title, notes],
+        confirmLabel: t.wsAddTask,
+        cancelLabel: t.cancel,
+        onConfirm: async () => {
+          await createTask(token, { title, notes }, selectedTaskListId);
+          setTasks(await listTasks(token, selectedTaskListId));
+          setFeedback({ text: `Created restock task for ${item.sku}.` });
+        },
+      });
     });
   };
 
   const handleToggleTask = (task: WorkspaceTask) => {
-    if (!accessToken) return;
-    const nextCompleted = task.status !== 'completed';
-    setConfirmRequest({
-      title: nextCompleted ? t.wsConfirmCompleteTaskTitle : t.wsConfirmReopenTaskTitle,
-      description: `Update status for "${task.title}" in Google Tasks?`,
-      confirmLabel: t.confirm,
-      cancelLabel: t.cancel,
-      onConfirm: async () => {
-        await toggleTaskStatus(
-          accessToken,
-          task.id,
-          nextCompleted,
-          selectedTaskListId
-        );
-        setTasks(await listTasks(accessToken, selectedTaskListId));
-      },
+    void runWithWorkspaceToken((token) => {
+      const nextCompleted = task.status !== 'completed';
+      setConfirmRequest({
+        title: nextCompleted
+          ? t.wsConfirmCompleteTaskTitle
+          : t.wsConfirmReopenTaskTitle,
+        description: `Update status for "${task.title}" in Google Tasks?`,
+        confirmLabel: t.confirm,
+        cancelLabel: t.cancel,
+        onConfirm: async () => {
+          await toggleTaskStatus(
+            token,
+            task.id,
+            nextCompleted,
+            selectedTaskListId
+          );
+          setTasks(await listTasks(token, selectedTaskListId));
+        },
+      });
     });
   };
 
   const handleDeleteTask = (task: WorkspaceTask) => {
-    if (!accessToken) return;
-    setConfirmRequest({
-      title: t.wsConfirmDeleteTaskTitle,
-      description: t.wsConfirmDeleteTaskDesc,
-      items: [task.title],
-      confirmLabel: t.delete,
-      cancelLabel: t.cancel,
-      destructive: true,
-      onConfirm: async () => {
-        await deleteTask(accessToken, task.id, selectedTaskListId);
-        setTasks(await listTasks(accessToken, selectedTaskListId));
-        setFeedback({ text: `Deleted task "${task.title}".` });
-      },
+    void runWithWorkspaceToken((token) => {
+      setConfirmRequest({
+        title: t.wsConfirmDeleteTaskTitle,
+        description: t.wsConfirmDeleteTaskDesc,
+        items: [task.title],
+        confirmLabel: t.delete,
+        cancelLabel: t.cancel,
+        destructive: true,
+        onConfirm: async () => {
+          await deleteTask(token, task.id, selectedTaskListId);
+          setTasks(await listTasks(token, selectedTaskListId));
+          setFeedback({ text: `Deleted task "${task.title}".` });
+        },
+      });
     });
   };
 
@@ -898,7 +1263,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             {accessToken ? (
               <button
                 type="button"
-                onClick={() => void loadConnectedWorkspaceData(accessToken)}
+                onClick={() =>
+                  void loadTabWorkspaceData(accessToken, activeTab, {
+                    force: true,
+                  })
+                }
                 disabled={loadingWorkspaceData}
                 className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
               >
@@ -918,6 +1287,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           </div>
         </div>
       </section>
+
+      {!accessToken && (
+        <div className="p-3.5 bg-slate-50 border border-slate-200 text-slate-700 text-xs rounded-lg flex flex-wrap items-center justify-between gap-3">
+          <span>{t.wsConnectPrompt}</span>
+          <GoogleSignInButton
+            label={connecting ? t.authSigningIn : t.wsConnectButton}
+            disabled={connecting}
+            onClick={handleConnectWorkspace}
+          />
+        </div>
+      )}
 
       {feedback && (
         <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-lg flex flex-wrap items-center justify-between gap-3">
@@ -975,20 +1355,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         ))}
       </div>
 
-      {!accessToken ? (
-        <section className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-4">
-          <p className="text-sm text-slate-700 max-w-xl mx-auto leading-relaxed">
-            {t.wsConnectPrompt}
-          </p>
-          <div className="flex justify-center">
-            <GoogleSignInButton
-              label={connecting ? t.authSigningIn : t.wsConnectButton}
-              disabled={connecting}
-              onClick={handleConnectWorkspace}
-            />
-          </div>
-        </section>
-      ) : (
+      {true && (
         <>
           {/* TAB 1: SHEETS & DRIVE */}
           {activeTab === 'sheetsDrive' && (
@@ -1103,13 +1470,53 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
                 {sheetMeta && sheetMeta.sheets.length > 0 && (
                   <div className="pt-3 border-t border-slate-100 space-y-3">
-                    <p className="text-xs font-semibold text-slate-800">
-                      {t.wsImportInventoryTitle}
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-slate-800">
+                        {t.wsImportCustomersTitle}
+                      </p>
+                      <div className="inline-flex p-0.5 bg-slate-100 rounded-lg text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setImportTarget('inventory');
+                            setSheetCustomerPreviewRows([]);
+                          }}
+                          className={`px-2.5 py-1 rounded-md font-medium ${
+                            importTarget === 'inventory'
+                              ? 'bg-white text-slate-900 shadow-sm'
+                              : 'text-slate-600'
+                          }`}
+                        >
+                          {t.wsImportTargetInventory}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setImportTarget('customers');
+                            setSheetPreviewRows([]);
+                          }}
+                          className={`px-2.5 py-1 rounded-md font-medium ${
+                            importTarget === 'customers'
+                              ? 'bg-white text-slate-900 shadow-sm'
+                              : 'text-slate-600'
+                          }`}
+                        >
+                          {t.wsImportTargetCustomers}
+                        </button>
+                      </div>
+                    </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <select
                         value={selectedImportTab}
-                        onChange={(e) => setSelectedImportTab(e.target.value)}
+                        onChange={(e) => {
+                          const nextTab = e.target.value;
+                          setSelectedImportTab(nextTab);
+                          if (nextTab.toLowerCase().includes('customer')) {
+                            setImportTarget('customers');
+                          } else if (nextTab.toLowerCase().includes('inventory')) {
+                            setImportTarget('inventory');
+                          }
+                        }}
                         className="px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
                       >
                         {sheetMeta.sheets.map((s) => (
@@ -1131,7 +1538,16 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           onClick={handleImportPreviewedItems}
                           className={`px-3.5 py-2 text-xs font-medium text-white rounded-lg ${theme.primaryBg} ${theme.primaryHover}`}
                         >
-                          Import {sheetPreviewRows.length} Row(s)
+                          Import {sheetPreviewRows.length} SKU(s)
+                        </button>
+                      )}
+                      {sheetCustomerPreviewRows.length > 0 && onImportCustomerRows && (
+                        <button
+                          type="button"
+                          onClick={handleImportPreviewedCustomers}
+                          className={`px-3.5 py-2 text-xs font-medium text-white rounded-lg ${theme.primaryBg} ${theme.primaryHover}`}
+                        >
+                          Import {sheetCustomerPreviewRows.length} Customer(s)
                         </button>
                       )}
                     </div>
@@ -1163,6 +1579,33 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                 </td>
                                 <td className="px-3 py-2 text-right font-mono tabular-nums">
                                   {formatBDT(row.price)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {sheetCustomerPreviewRows.length > 0 && (
+                      <div className="border border-slate-200 rounded-lg overflow-hidden max-h-48 overflow-y-auto">
+                        <table className="w-full text-xs">
+                          <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 text-left">
+                            <tr>
+                              <th className="px-3 py-2 font-medium">{t.customer}</th>
+                              <th className="px-3 py-2 font-medium">{t.phone}</th>
+                              <th className="px-3 py-2 font-medium">{t.email}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {sheetCustomerPreviewRows.map((row, idx) => (
+                              <tr key={`${row.name}-${idx}`}>
+                                <td className="px-3 py-2 font-medium">{row.name}</td>
+                                <td className="px-3 py-2 font-mono">
+                                  {row.phone || '—'}
+                                </td>
+                                <td className="px-3 py-2">
+                                  {row.email || '—'}
                                 </td>
                               </tr>
                             ))}
@@ -1223,50 +1666,70 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     </p>
                   ) : (
                     <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
-                      {driveFiles.map((file) => (
-                        <div
-                          key={file.id}
-                          className="py-2.5 flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-xs font-medium text-slate-900 truncate">
-                              {file.name}
-                            </p>
-                            <p className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
-                              {file.mimeType.includes('spreadsheet')
-                                ? 'Sheet'
-                                : file.mimeType.includes('document')
-                                ? 'Doc'
-                                : file.mimeType.includes('folder')
-                                ? 'Folder'
-                                : 'Backup JSON'}
-                              {file.modifiedTime
-                                ? ` · ${file.modifiedTime.slice(0, 10)}`
-                                : ''}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            {file.webViewLink && (
-                              <a
-                                href={file.webViewLink}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-200 rounded-md hover:bg-slate-50"
+                      {driveFiles.map((file) => {
+                        const isJsonBackup =
+                          file.name.toLowerCase().endsWith('.json') ||
+                          file.mimeType.includes('json');
+                        return (
+                          <div
+                            key={file.id}
+                            className="py-2.5 flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-medium text-slate-900 truncate">
+                                {file.name}
+                              </p>
+                              <p className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
+                                {file.mimeType.includes('spreadsheet')
+                                  ? 'Sheet'
+                                  : file.mimeType.includes('document')
+                                  ? 'Doc'
+                                  : file.mimeType.includes('folder')
+                                  ? 'Folder'
+                                  : file.mimeType.includes('pdf')
+                                  ? 'PDF'
+                                  : 'Backup JSON'}
+                                {file.modifiedTime
+                                  ? ` · ${file.modifiedTime.slice(0, 10)}`
+                                  : ''}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {isJsonBackup && (
+                                <button
+                                  type="button"
+                                  disabled={inspectingFileId === file.id}
+                                  onClick={() => handleInspectDriveBackup(file)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-700 border border-emerald-200 bg-emerald-50 rounded-md hover:bg-emerald-100 disabled:opacity-50"
+                                >
+                                  <RotateCcw size={11} />
+                                  {inspectingFileId === file.id
+                                    ? '...'
+                                    : t.wsInspectBackup}
+                                </button>
+                              )}
+                              {file.webViewLink && (
+                                <a
+                                  href={file.webViewLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-200 rounded-md hover:bg-slate-50"
+                                >
+                                  Open
+                                </a>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteDriveFile(file)}
+                                aria-label={`${t.delete} ${file.name}`}
+                                className="p-1.5 text-slate-400 hover:text-red-600 rounded-md hover:bg-red-50"
                               >
-                                Open
-                              </a>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteDriveFile(file)}
-                              aria-label={`${t.delete} ${file.name}`}
-                              className="p-1.5 text-slate-400 hover:text-red-600 rounded-md hover:bg-red-50"
-                            >
-                              <Trash2 size={14} />
-                            </button>
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -1399,20 +1862,150 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
           {/* TAB 3: GMAIL, CALENDAR & TASKS */}
           {activeTab === 'comms' && (
-            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+            <div className="space-y-6">
+              {unpaidQueue.length > 0 && (
+                <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
+                    <div className="flex items-start gap-3">
+                      <div className="p-2 bg-amber-50 text-amber-700 rounded-lg shrink-0">
+                        <AlertTriangle size={18} />
+                      </div>
+                      <div>
+                        <h3 className="text-base font-semibold text-slate-900">
+                          {t.wsOverdueQueueTitle} ({unpaidQueue.length})
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {t.wsOverdueQueueDesc}
+                        </p>
+                      </div>
+                    </div>
+
+                    {selectedReminderIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleSendBulkReminders}
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white rounded-lg ${theme.primaryBg} ${theme.primaryHover}`}
+                      >
+                        <Mail size={13} /> {t.wsSendSelectedReminders} (
+                        {selectedReminderIds.length})
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto">
+                    {unpaidQueue.map(({ invoice: inv, email, ageDays }) => {
+                      const checked = selectedReminderIds.includes(inv.id);
+                      return (
+                        <div
+                          key={inv.id}
+                          className="py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+                        >
+                          <label className="flex items-center gap-2.5 min-w-0 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              disabled={!email}
+                              checked={checked}
+                              onChange={() =>
+                                handleToggleReminderSelect(inv.id)
+                              }
+                              className="rounded border-slate-300 disabled:opacity-40"
+                            />
+                            <div className="min-w-0">
+                              <p className="font-medium text-slate-900 truncate">
+                                <span className="font-mono">
+                                  {inv.invoiceNumber}
+                                </span>{' '}
+                                — {inv.customerName}
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                {email ? email : 'No customer email on file'} ·{' '}
+                                {ageDays === 0 ? 'Today' : `${ageDays}d old`}
+                              </p>
+                            </div>
+                          </label>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <span className="font-mono font-semibold text-slate-900 tabular-nums mr-1">
+                              {formatBDT(inv.total)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handlePopulateEmailFromInvoice(inv.id)
+                              }
+                              className="px-2.5 py-1 text-[11px] font-medium text-slate-700 border border-slate-200 rounded-md hover:bg-slate-50"
+                            >
+                              Gmail
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEventSummary(
+                                  `Follow up: ${inv.invoiceNumber} (${inv.customerName})`
+                                );
+                                setEventNotes(
+                                  `Unpaid balance: ${formatBDT(inv.total)}`
+                                );
+                              }}
+                              className="px-2.5 py-1 text-[11px] font-medium text-slate-700 border border-slate-200 rounded-md hover:bg-slate-50"
+                            >
+                              Calendar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleQuickCollectionTask(inv)}
+                              className="px-2.5 py-1 text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md hover:bg-amber-100"
+                            >
+                              {t.addRestockTask}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
               {/* Gmail Composer */}
               <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-                <div className="flex items-start gap-3 pb-4 border-b border-slate-100">
-                  <div className="p-2 bg-slate-100 text-slate-700 rounded-lg shrink-0">
-                    <Mail size={18} />
+                <div className="flex items-start justify-between gap-2 pb-4 border-b border-slate-100">
+                  <div className="flex items-start gap-3">
+                    <div className="p-2 bg-slate-100 text-slate-700 rounded-lg shrink-0">
+                      <Mail size={18} />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-semibold text-slate-900">
+                        {t.wsGmailTitle}
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {t.wsGmailDesc}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h3 className="text-base font-semibold text-slate-900">
-                      {t.wsGmailTitle}
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {t.wsGmailDesc}
-                    </p>
+                  <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg text-[11px] shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleChangeEmailLocale('en')}
+                      className={`px-2 py-1 rounded ${
+                        emailLocale === 'en'
+                          ? 'bg-white text-slate-900 shadow-sm font-medium'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      EN
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleChangeEmailLocale('bn')}
+                      className={`px-2 py-1 rounded ${
+                        emailLocale === 'bn'
+                          ? 'bg-white text-slate-900 shadow-sm font-medium'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      বাংলা
+                    </button>
                   </div>
                 </div>
 
@@ -1450,6 +2043,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       placeholder="customer@example.com"
                       className={`w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none ${theme.ringFocus}`}
                     />
+                    {profile?.businessEmail?.trim() && (
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        Reply-To: {profile.businessEmail.trim()}
+                      </p>
+                    )}
                   </div>
 
                   <div>
@@ -1771,9 +2369,101 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   )}
                 </div>
               </section>
+              </div>
             </div>
           )}
         </>
+      )}
+
+      {/* Drive Backup Snapshot Inspector Modal */}
+      {inspectedBackup && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          onClick={() => setInspectedBackup(null)}
+        >
+          <div
+            className="bg-white border border-slate-200 rounded-xl w-full max-w-lg shadow-xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">
+                  {t.wsRestoreBackupTitle}
+                </h3>
+                <p className="text-xs text-slate-500 font-mono mt-0.5">
+                  {inspectedBackup.fileName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectedBackup(null)}
+                aria-label={t.close}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              {inspectedBackup.snapshot.exportedAt && (
+                <p className="text-xs text-slate-600 font-mono">
+                  Exported: {inspectedBackup.snapshot.exportedAt.slice(0, 19).replace('T', ' ')}
+                </p>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-slate-50 border border-slate-200 rounded-lg p-3.5">
+                <div>
+                  <span className="text-slate-500 block">{t.invoices}</span>
+                  <span className="font-mono font-semibold text-slate-900">
+                    {inspectedBackup.snapshot.invoices.length}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">{t.customers}</span>
+                  <span className="font-mono font-semibold text-slate-900">
+                    {inspectedBackup.snapshot.customers.length}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">{t.inventory}</span>
+                  <span className="font-mono font-semibold text-slate-900">
+                    {inspectedBackup.snapshot.items.length}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">{t.payments}</span>
+                  <span className="font-mono font-semibold text-slate-900">
+                    {inspectedBackup.snapshot.payments.length}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2.5 pt-2">
+                {inspectedBackup.snapshot.customers.length > 0 &&
+                  onImportCustomerRows && (
+                    <button
+                      type="button"
+                      onClick={handleRestoreCustomersFromBackup}
+                      className={`px-3.5 py-2 text-xs font-medium text-white rounded-lg ${theme.primaryBg} ${theme.primaryHover}`}
+                    >
+                      {t.wsRestoreCustomers} (
+                      {inspectedBackup.snapshot.customers.length})
+                    </button>
+                  )}
+                {inspectedBackup.snapshot.items.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleRestoreInventoryFromBackup}
+                    className="px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50"
+                  >
+                    {t.wsRestoreInventory} (
+                    {inspectedBackup.snapshot.items.length})
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {confirmRequest && (

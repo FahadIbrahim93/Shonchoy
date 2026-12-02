@@ -183,7 +183,7 @@
     },
     "Customer": {
       "title": "Customer",
-      "description": "Customer record storing contact phone and immutable chronological address history.",
+      "description": "Customer record storing contact phone, optional email, and immutable chronological address history.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -199,6 +199,11 @@
         "phone": {
           "type": "string",
           "maxLength": 40
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 254,
+          "pattern": "^$|^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
         },
         "currentAddress": {
           "type": "string",

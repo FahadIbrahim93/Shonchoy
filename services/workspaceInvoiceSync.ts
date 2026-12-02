@@ -144,20 +144,112 @@ export async function backupInvoicesToDrive(
       totals: {
         invoicesCount: input.invoices.length,
         paymentsCount: input.payments.length,
+        itemsCount: input.items.length,
+        customersCount: input.customers.length,
         paidRevenueBDT: Math.round(paidTotal * 100) / 100,
         unpaidReceivablesBDT: Math.round(unpaidTotal * 100) / 100,
       },
+      items: input.items,
+      customers: input.customers,
       invoices: input.invoices,
       payments: input.payments,
-    }
+    },
+    { upsert: true }
   );
 
   return { driveBackupFile, driveFolderId: folder.id };
 }
 
+export interface ParsedDriveBackupSnapshot {
+  exportedAt: string;
+  backupType: string;
+  businessName: string;
+  invoicesCount: number;
+  paymentsCount: number;
+  itemsCount: number;
+  customersCount: number;
+  paidRevenueBDT: number | null;
+  unpaidReceivablesBDT: number | null;
+  items: Array<{
+    name: string;
+    sku: string;
+    category: string;
+    quantity: number;
+    price: number;
+    lowStockThreshold: number;
+  }>;
+  customers: Array<{
+    name: string;
+    phone: string;
+    email?: string;
+    currentAddress: string;
+  }>;
+}
+
+export function parseDriveBackupSnapshot(
+  raw: unknown
+): ParsedDriveBackupSnapshot {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Selected Drive file is not a valid JSON backup.');
+  }
+  const obj = raw as Record<string, unknown>;
+  const rawItems = Array.isArray(obj.items) ? obj.items : [];
+  const rawCustomers = Array.isArray(obj.customers) ? obj.customers : [];
+  const rawInvoices = Array.isArray(obj.invoices) ? obj.invoices : [];
+  const rawPayments = Array.isArray(obj.payments) ? obj.payments : [];
+  const totals =
+    obj.totals && typeof obj.totals === 'object'
+      ? (obj.totals as Record<string, unknown>)
+      : {};
+  const profile =
+    obj.businessProfile && typeof obj.businessProfile === 'object'
+      ? (obj.businessProfile as Record<string, unknown>)
+      : {};
+
+  const items = rawItems
+    .filter((it): it is Record<string, unknown> => Boolean(it && typeof it === 'object'))
+    .map((it) => ({
+      name: String(it.name || '').trim().slice(0, 160),
+      sku: String(it.sku || '').trim().toUpperCase().slice(0, 64),
+      category: String(it.category || 'General').trim().slice(0, 80) || 'General',
+      quantity: Math.max(0, Math.trunc(Number(it.quantity || 0)) || 0),
+      price: Math.max(0.01, Number(it.price || 1) || 1),
+      lowStockThreshold: Math.max(1, Math.trunc(Number(it.lowStockThreshold || 10)) || 10),
+    }))
+    .filter((it) => it.name && it.sku);
+
+  const customers = rawCustomers
+    .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
+    .map((c) => ({
+      name: String(c.name || '').trim().slice(0, 160),
+      phone: String(c.phone || '').trim().slice(0, 40),
+      email: typeof c.email === 'string' && c.email.trim() ? c.email.trim().slice(0, 254) : undefined,
+      currentAddress: String(c.currentAddress || '').trim().slice(0, 300),
+    }))
+    .filter((c) => c.name);
+
+  return {
+    exportedAt: String(obj.exportedAt || ''),
+    backupType: String(obj.backupType || 'shonchoy-backup'),
+    businessName: String(profile.businessName || ''),
+    invoicesCount: Number(totals.invoicesCount ?? rawInvoices.length) || rawInvoices.length,
+    paymentsCount: Number(totals.paymentsCount ?? rawPayments.length) || rawPayments.length,
+    itemsCount: items.length,
+    customersCount: customers.length,
+    paidRevenueBDT:
+      typeof totals.paidRevenueBDT === 'number' ? totals.paidRevenueBDT : null,
+    unpaidReceivablesBDT:
+      typeof totals.unpaidReceivablesBDT === 'number'
+        ? totals.unpaidReceivablesBDT
+        : null,
+    items,
+    customers,
+  };
+}
+
 /**
- * Runs a unified backup of invoice data across both Google Sheets (4 ledger tabs)
- * and Google Drive (timestamped invoice JSON archive).
+ * Runs a unified backup of invoice data across both Google Sheets (5 ledger tabs)
+ * and Google Drive (same-day upserted invoice JSON archive).
  */
 export async function syncInvoiceBackupBundle(
   token: string,

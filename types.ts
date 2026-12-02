@@ -28,6 +28,7 @@ export interface Customer {
   id: string;
   name: string;
   phone: string;
+  email?: string;
   currentAddress: string;
   addressHistory: CustomerAddressEntry[];
   createdAt: string;
@@ -59,6 +60,7 @@ export interface Invoice {
   customerId?: string;
   customerName: string;
   customerPhone?: string;
+  customerEmail?: string;
   customerAddress?: string;
   items: InvoiceLineItem[];
   subtotal: number;

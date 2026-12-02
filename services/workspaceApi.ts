@@ -121,6 +121,52 @@ export async function workspaceFetch<T>(
   return (json || {}) as T;
 }
 
+export async function workspaceFetchBinary(
+  url: string,
+  accessToken: string,
+  init: RequestInit = {}
+): Promise<Uint8Array> {
+  if (!accessToken) {
+    throw new WorkspaceApiError(
+      'Google Workspace connection required. Please sign in with Google to continue.',
+      401,
+      true
+    );
+  }
+
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', `Bearer ${accessToken}`);
+  const res = await fetch(url, { ...init, headers });
+
+  if (res.status === 401) {
+    clearWorkspaceAccessToken();
+    throw new WorkspaceApiError(
+      'Your Google Workspace session expired. Please reconnect with Google.',
+      401,
+      true
+    );
+  }
+
+  if (!res.ok) {
+    let message = `Google Workspace binary request failed (${res.status}).`;
+    try {
+      const json = (await res.json()) as { error?: { message?: string } };
+      if (json?.error?.message) message = json.error.message;
+    } catch {
+      // Ignore parse failure on binary error response
+    }
+    const isInsufficientScope =
+      res.status === 403 && /insufficient|permission|scope/i.test(message);
+    if (isInsufficientScope) {
+      clearWorkspaceAccessToken();
+    }
+    throw new WorkspaceApiError(message, res.status, isInsufficientScope);
+  }
+
+  const buffer = await res.arrayBuffer();
+  return new Uint8Array(buffer);
+}
+
 // ---------- Google Drive ----------
 
 export interface DriveFileItem {
@@ -190,18 +236,45 @@ export async function listAppDriveFiles(token: string): Promise<DriveFileItem[]>
   return data.files || [];
 }
 
+function escapeDriveQueryLiteral(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
+export async function findDriveFileByNameInFolder(
+  token: string,
+  folderId: string | undefined,
+  fileName: string
+): Promise<DriveFileItem | null> {
+  const nameClause = `name = '${escapeDriveQueryLiteral(fileName)}'`;
+  const folderClause =
+    folderId && VALID_GOOGLE_ID.test(folderId)
+      ? ` and '${escapeDriveQueryLiteral(folderId)}' in parents`
+      : '';
+  const q = encodeURIComponent(`${nameClause}${folderClause} and trashed = false`);
+  const found = await workspaceFetch<{ files?: DriveFileItem[] }>(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime%20desc&pageSize=1&fields=files(id,name,mimeType,modifiedTime,size,webViewLink,parents)`,
+    token
+  );
+  return found.files && found.files.length > 0 ? found.files[0] : null;
+}
+
 export async function uploadJsonBackupToDrive(
   token: string,
   folderId: string | undefined,
   fileName: string,
-  payload: unknown
+  payload: unknown,
+  options?: { upsert?: boolean }
 ): Promise<DriveFileItem> {
+  const existing = options?.upsert
+    ? await findDriveFileByNameInFolder(token, folderId, fileName)
+    : null;
+
   const boundary = `shonchoy_boundary_${crypto.randomUUID()}`;
   const metadata: Record<string, unknown> = {
     name: fileName,
     mimeType: 'application/json',
   };
-  if (folderId && VALID_GOOGLE_ID.test(folderId)) {
+  if (!existing && folderId && VALID_GOOGLE_ID.test(folderId)) {
     metadata.parents = [folderId];
   }
 
@@ -214,16 +287,98 @@ export async function uploadJsonBackupToDrive(
     `${JSON.stringify(payload, null, 2)}\r\n` +
     `--${boundary}--`;
 
-  return workspaceFetch<DriveFileItem>(
-    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,modifiedTime,size,webViewLink',
-    token,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': `multipart/related; boundary=${boundary}`,
-      },
-      body,
-    }
+  const url = existing
+    ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(
+        existing.id
+      )}?uploadType=multipart&fields=id,name,mimeType,modifiedTime,size,webViewLink`
+    : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,modifiedTime,size,webViewLink';
+
+  return workspaceFetch<DriveFileItem>(url, token, {
+    method: existing ? 'PATCH' : 'POST',
+    headers: {
+      'Content-Type': `multipart/related; boundary=${boundary}`,
+    },
+    body,
+  });
+}
+
+export async function uploadBinaryFileToDrive(
+  token: string,
+  params: {
+    folderId?: string;
+    fileName: string;
+    mimeType: string;
+    bytes: Uint8Array;
+    upsert?: boolean;
+  }
+): Promise<DriveFileItem> {
+  const existing = params.upsert
+    ? await findDriveFileByNameInFolder(token, params.folderId, params.fileName)
+    : null;
+
+  const boundary = `shonchoy_bin_${crypto.randomUUID()}`;
+  const metadata: Record<string, unknown> = {
+    name: params.fileName,
+    mimeType: params.mimeType,
+  };
+  if (!existing && params.folderId && VALID_GOOGLE_ID.test(params.folderId)) {
+    metadata.parents = [params.folderId];
+  }
+
+  const head =
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\n` +
+    `Content-Type: ${params.mimeType}\r\n\r\n`;
+  const tail = `\r\n--${boundary}--`;
+
+  const copyBytes = new Uint8Array(params.bytes.byteLength);
+  copyBytes.set(params.bytes);
+  const body = new Blob([head, copyBytes.buffer, tail], {
+    type: `multipart/related; boundary=${boundary}`,
+  });
+
+  const url = existing
+    ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(
+        existing.id
+      )}?uploadType=multipart&fields=id,name,mimeType,modifiedTime,size,webViewLink`
+    : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,modifiedTime,size,webViewLink';
+
+  return workspaceFetch<DriveFileItem>(url, token, {
+    method: existing ? 'PATCH' : 'POST',
+    headers: {
+      'Content-Type': `multipart/related; boundary=${boundary}`,
+    },
+    body,
+  });
+}
+
+export async function readDriveJsonFile<T = unknown>(
+  token: string,
+  fileId: string
+): Promise<T> {
+  const cleanId = assertValidGoogleId(fileId, 'Drive file');
+  const bytes = await workspaceFetchBinary(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      cleanId
+    )}?alt=media`,
+    token
+  );
+  const text = new TextDecoder().decode(bytes);
+  return JSON.parse(text) as T;
+}
+
+export async function exportGoogleDocAsPdf(
+  token: string,
+  documentId: string
+): Promise<Uint8Array> {
+  const cleanId = assertValidGoogleId(documentId, 'Google Doc');
+  return workspaceFetchBinary(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      cleanId
+    )}/export?mimeType=application/pdf`,
+    token
   );
 }
 
@@ -276,7 +431,13 @@ export interface SpreadsheetMetadata {
   sheets: { sheetId: number; title: string }[];
 }
 
-const LEDGER_TABS = ['Invoices', 'Inventory', 'Customers', 'Payments'] as const;
+const LEDGER_TABS = [
+  'Summary',
+  'Invoices',
+  'Inventory',
+  'Customers',
+  'Payments',
+] as const;
 
 export async function getSpreadsheetMetadata(
   token: string,
@@ -385,6 +546,51 @@ export async function syncLedgerToSpreadsheet(
   }
 
   const taxLabel = data.profile?.taxLabel || 'VAT';
+  const paidInvoices = data.invoices.filter((i) => i.paid);
+  const unpaidInvoices = data.invoices.filter((i) => !i.paid);
+  const collectedRevenue =
+    Math.round(paidInvoices.reduce((s, i) => s + i.total, 0) * 100) / 100;
+  const unpaidReceivables =
+    Math.round(unpaidInvoices.reduce((s, i) => s + i.total, 0) * 100) / 100;
+  const inventoryValue =
+    Math.round(
+      data.items.reduce((s, it) => s + it.quantity * it.price, 0) * 100
+    ) / 100;
+  const lowStockCount = data.items.filter(
+    (it) => it.quantity <= it.lowStockThreshold
+  ).length;
+
+  const categoryMap = new Map<string, { skus: number; value: number }>();
+  for (const it of data.items) {
+    const cat = it.category.trim() || 'General';
+    const cur = categoryMap.get(cat) || { skus: 0, value: 0 };
+    cur.skus += 1;
+    cur.value = Math.round((cur.value + it.quantity * it.price) * 100) / 100;
+    categoryMap.set(cat, cur);
+  }
+
+  const summaryRows: (string | number)[][] = [
+    ['Metric', 'Value', 'Notes'],
+    [
+      'Business Name',
+      safeSheetCell(data.profile?.businessName?.trim() || 'Shonchoy Store'),
+      safeSheetCell(data.profile?.businessType || 'Retail'),
+    ],
+    ['Last Synced (UTC)', new Date().toISOString().slice(0, 19).replace('T', ' '), 'Auto-synced ledger snapshot'],
+    ['Total Invoices', data.invoices.length, `${paidInvoices.length} Paid / ${unpaidInvoices.length} Unpaid`],
+    ['Collected Revenue (BDT)', collectedRevenue, 'Settled invoice total'],
+    ['Unpaid Receivables (BDT)', unpaidReceivables, 'Outstanding dues'],
+    ['Inventory SKUs', data.items.length, `${lowStockCount} low-stock alert(s)`],
+    ['Inventory Valuation (BDT)', inventoryValue, 'Current stock valuation'],
+    ['Customers Tracked', data.customers.length, `${data.customers.filter((c) => Boolean(c.email)).length} with email`],
+    ['Payments Recorded', data.payments.length, 'bKash / Nagad / Cash'],
+    ['', '', ''],
+    ['Inventory Category', 'SKU Count', 'Stock Value (BDT)'],
+    ...Array.from(categoryMap.entries())
+      .sort((a, b) => b[1].value - a[1].value)
+      .map(([cat, stat]) => [safeSheetCell(cat), stat.skus, stat.value]),
+  ];
+
   const invoiceRows = [
     [
       'Invoice #',
@@ -436,10 +642,18 @@ export async function syncLedgerToSpreadsheet(
   ];
 
   const customerRows = [
-    ['Customer Name', 'Phone', 'Current Address', 'Address Changes', 'Updated At'],
+    [
+      'Customer Name',
+      'Phone',
+      'Email',
+      'Current Address',
+      'Address Changes',
+      'Updated At',
+    ],
     ...data.customers.map((c) => [
       safeSheetCell(c.name),
       safeSheetCell(c.phone),
+      safeSheetCell(c.email || ''),
       safeSheetCell(c.currentAddress),
       c.addressHistory.length,
       safeSheetCell(c.updatedAt.slice(0, 10)),
@@ -490,6 +704,7 @@ export async function syncLedgerToSpreadsheet(
       body: JSON.stringify({
         valueInputOption: 'USER_ENTERED',
         data: [
+          { range: sheetRange('Summary', 'A1'), values: summaryRows },
           { range: sheetRange('Invoices', 'A1'), values: invoiceRows },
           { range: sheetRange('Inventory', 'A1'), values: inventoryRows },
           { range: sheetRange('Customers', 'A1'), values: customerRows },
@@ -499,7 +714,62 @@ export async function syncLedgerToSpreadsheet(
     }
   );
 
-  return getSpreadsheetMetadata(token, meta.spreadsheetId);
+  const refreshedMeta = await getSpreadsheetMetadata(token, meta.spreadsheetId);
+  const ledgerSheetIds = refreshedMeta.sheets
+    .filter((s) => (LEDGER_TABS as readonly string[]).includes(s.title))
+    .map((s) => s.sheetId);
+
+  if (ledgerSheetIds.length > 0) {
+    const formatRequests = ledgerSheetIds.flatMap((sheetId) => [
+      {
+        updateSheetProperties: {
+          properties: {
+            sheetId,
+            gridProperties: { frozenRowCount: 1 },
+          },
+          fields: 'gridProperties.frozenRowCount',
+        },
+      },
+      {
+        repeatCell: {
+          range: { sheetId, startRowIndex: 0, endRowIndex: 1 },
+          cell: {
+            userEnteredFormat: {
+              backgroundColor: { red: 0.06, green: 0.09, blue: 0.16 },
+              textFormat: {
+                foregroundColor: { red: 1, green: 1, blue: 1 },
+                bold: true,
+              },
+            },
+          },
+          fields: 'userEnteredFormat(backgroundColor,textFormat)',
+        },
+      },
+      {
+        autoResizeDimensions: {
+          dimensions: {
+            sheetId,
+            dimension: 'COLUMNS',
+            startIndex: 0,
+            endIndex: 10,
+          },
+        },
+      },
+    ]);
+
+    await workspaceFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+        refreshedMeta.spreadsheetId
+      )}:batchUpdate`,
+      token,
+      {
+        method: 'POST',
+        body: JSON.stringify({ requests: formatRequests }),
+      }
+    ).catch(() => {});
+  }
+
+  return refreshedMeta;
 }
 
 export async function readSheetRows(
@@ -630,6 +900,60 @@ export async function createInvoiceGoogleDoc(
     documentId: created.documentId,
     title: created.title || docTitle,
     documentUrl: `https://docs.google.com/document/d/${created.documentId}/edit`,
+  };
+}
+
+export async function exportRichInvoicePdfViaDocs(
+  token: string,
+  invoice: Invoice,
+  profile: UserBusinessProfile | null,
+  folderId?: string,
+  options?: { keepDoc?: boolean; savePdfToDrive?: boolean }
+): Promise<{
+  bytes: Uint8Array;
+  filename: string;
+  doc?: CreatedGoogleDoc;
+  pdfDriveFile?: DriveFileItem;
+}> {
+  const safeNameBase =
+    (invoice.invoiceNumber || 'invoice')
+      .trim()
+      .replace(/[^a-zA-Z0-9._-]+/g, '_')
+      .slice(0, 64) || 'invoice';
+  const filename = `${safeNameBase}.pdf`;
+
+  const createdDoc = await createInvoiceGoogleDoc(
+    token,
+    invoice,
+    profile,
+    options?.keepDoc ? folderId : undefined
+  );
+
+  let pdfBytes: Uint8Array;
+  try {
+    pdfBytes = await exportGoogleDocAsPdf(token, createdDoc.documentId);
+  } finally {
+    if (!options?.keepDoc) {
+      await deleteDriveFile(token, createdDoc.documentId).catch(() => {});
+    }
+  }
+
+  let pdfDriveFile: DriveFileItem | undefined;
+  if (options?.savePdfToDrive) {
+    pdfDriveFile = await uploadBinaryFileToDrive(token, {
+      folderId,
+      fileName: filename,
+      mimeType: 'application/pdf',
+      bytes: pdfBytes,
+      upsert: true,
+    });
+  }
+
+  return {
+    bytes: pdfBytes,
+    filename,
+    doc: options?.keepDoc ? createdDoc : undefined,
+    pdfDriveFile,
   };
 }
 

@@ -28,7 +28,11 @@ import type {
   UserBusinessProfile,
 } from './types';
 import { TRANSLATIONS } from './i18n';
-import { initAuth, signOutWorkspace } from './services/firebase';
+import {
+  ensureWorkspaceSessionToken,
+  initAuth,
+  signOutWorkspace,
+} from './services/firebase';
 import { buildForecast } from './services/forecast';
 import { getAccentTheme } from './services/theme';
 import {
@@ -39,6 +43,7 @@ import {
   deleteInventoryItem,
   deleteInvoiceAndPayments,
   ensureUserProfileAndSeed,
+  importCustomersBatch,
   importInventoryItemsBatch,
   recordPaymentAtomic,
   subscribeOwnerStore,
@@ -46,6 +51,7 @@ import {
   updateInventoryItem,
   updateUserBusinessProfile,
 } from './services/firestoreStore';
+import { createTask, WorkspaceApiError } from './services/workspaceApi';
 import { AuthGate } from './components/AuthGate';
 import { OverviewView } from './components/OverviewView';
 import { InvoicesView } from './components/InvoicesView';
@@ -56,6 +62,10 @@ import { AnalyticsView } from './components/AnalyticsView';
 import { WorkspaceView } from './components/WorkspaceView';
 import { AccountView } from './components/AccountView';
 import { BusinessOnboardingModal } from './components/BusinessOnboardingModal';
+import {
+  WorkspaceConfirmModal,
+  type WorkspaceConfirmRequest,
+} from './components/WorkspaceConfirmModal';
 import {
   CreateInvoiceModal,
   CustomerFormModal,
@@ -93,6 +103,7 @@ const App: React.FC = () => {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
   const [bannerError, setBannerError] = useState('');
+  const [bannerNotice, setBannerNotice] = useState('');
 
   // Modal states
   const [showCreateInvoice, setShowCreateInvoice] = useState(false);
@@ -103,6 +114,9 @@ const App: React.FC = () => {
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [paymentInvoiceId, setPaymentInvoiceId] = useState<string | undefined>(undefined);
+  const [appConfirmRequest, setAppConfirmRequest] =
+    useState<WorkspaceConfirmRequest | null>(null);
+  const [appConfirmBusy, setAppConfirmBusy] = useState(false);
 
   const t = TRANSLATIONS[locale];
 
@@ -176,6 +190,14 @@ const App: React.FC = () => {
     };
   }, [authReady, user]);
 
+  useEffect(() => {
+    setSelectedInvoice((prev) => {
+      if (!prev) return null;
+      const latest = invoices.find((inv) => inv.id === prev.id);
+      return latest || prev;
+    });
+  }, [invoices]);
+
   const handleToggleLocale = (next: Locale) => {
     setLocale(next);
     localStorage.setItem('shonchoy_locale', next);
@@ -224,14 +246,15 @@ const App: React.FC = () => {
     customerId?: string;
     customerName: string;
     customerPhone?: string;
+    customerEmail?: string;
     customerAddress?: string;
     items: InvoiceLineItem[];
     vatRate: number;
     paid: boolean;
     paymentMethod?: PaymentMethod;
     transactionId?: string;
-  }) => {
-    await createInvoiceAtomic(
+  }): Promise<Invoice> => {
+    return createInvoiceAtomic(
       user.uid,
       {
         items,
@@ -255,6 +278,7 @@ const App: React.FC = () => {
   const handleSaveCustomer = async (payload: {
     name: string;
     phone: string;
+    email?: string;
     currentAddress: string;
     addressNote?: string;
   }) => {
@@ -330,6 +354,62 @@ const App: React.FC = () => {
     await recordPaymentAtomic(user.uid, { invoices, payments }, payload);
     setSelectedInvoice(null);
   };
+
+  const handleCreateRestockTask = async (item: InventoryItem) => {
+    setBannerError('');
+    setBannerNotice('');
+    try {
+      const token = await ensureWorkspaceSessionToken();
+      const title = `Restock ${item.name} (${item.sku})`;
+      const notes = `Current qty: ${item.quantity} | Alert threshold: ${item.lowStockThreshold}`;
+      setAppConfirmRequest({
+        title: t.wsConfirmCreateTaskTitle,
+        description: t.wsConfirmCreateTaskDesc,
+        items: [title, notes],
+        confirmLabel: t.wsAddTask,
+        cancelLabel: t.cancel,
+        onConfirm: async () => {
+          await createTask(token, { title, notes }, '@default');
+          setBannerNotice(`Added Google Task: "${title}".`);
+        },
+      });
+    } catch (err) {
+      setBannerError(
+        formatReadableError(err, 'Unable to connect Google Workspace.')
+      );
+    }
+  };
+
+  const executeAppConfirm = async () => {
+    if (!appConfirmRequest) return;
+    setAppConfirmBusy(true);
+    try {
+      await appConfirmRequest.onConfirm();
+      setAppConfirmRequest(null);
+    } catch (err) {
+      setAppConfirmRequest(null);
+      if (err instanceof WorkspaceApiError) {
+        setBannerError(err.message);
+      } else {
+        setBannerError(
+          formatReadableError(err, 'Google Workspace request failed.')
+        );
+      }
+    } finally {
+      setAppConfirmBusy(false);
+    }
+  };
+
+  const resolvedSelectedCustomerEmail = selectedInvoice
+    ? selectedInvoice.customerEmail ||
+      customers.find(
+        (c) =>
+          (selectedInvoice.customerId && c.id === selectedInvoice.customerId) ||
+          c.name.toLowerCase() === selectedInvoice.customerName.toLowerCase() ||
+          (selectedInvoice.customerPhone &&
+            c.phone === selectedInvoice.customerPhone)
+      )?.email
+    : undefined;
 
   const theme = getAccentTheme(profile?.brandAccent);
 
@@ -575,6 +655,19 @@ const App: React.FC = () => {
             </div>
           )}
 
+          {bannerNotice && (
+            <div className="mb-6 p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-lg flex items-center justify-between gap-4">
+              <span>{bannerNotice}</span>
+              <button
+                type="button"
+                onClick={() => setBannerNotice('')}
+                className="text-xs font-medium underline shrink-0"
+              >
+                {t.close}
+              </button>
+            </div>
+          )}
+
           {loading ? (
             <div className="space-y-6 animate-pulse">
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -599,6 +692,7 @@ const App: React.FC = () => {
                   onNavigate={setActiveView}
                   onSelectInvoice={setSelectedInvoice}
                   onQuickRestock={(it) => handleAdjustQuantity(it, 10)}
+                  onCreateRestockTask={(it) => void handleCreateRestockTask(it)}
                 />
               )}
 
@@ -645,6 +739,7 @@ const App: React.FC = () => {
                   }}
                   onAdjustQuantity={handleAdjustQuantity}
                   onDeleteItem={handleDeleteItem}
+                  onCreateRestockTask={(it) => void handleCreateRestockTask(it)}
                 />
               )}
 
@@ -682,6 +777,9 @@ const App: React.FC = () => {
                   onUpdateProfile={handleUpdateProfile}
                   onImportInventoryRows={(rows) =>
                     importInventoryItemsBatch(user.uid, items, rows)
+                  }
+                  onImportCustomerRows={(rows) =>
+                    importCustomersBatch(user.uid, customers, rows)
                   }
                 />
               )}
@@ -722,6 +820,7 @@ const App: React.FC = () => {
           taxLabel={profile?.taxLabel}
           onClose={() => setShowCreateInvoice(false)}
           onSubmit={handleCreateInvoice}
+          onCreatedAndOpen={(inv) => setSelectedInvoice(inv)}
         />
       )}
 
@@ -741,6 +840,7 @@ const App: React.FC = () => {
         <InvoiceDetailModal
           locale={locale}
           invoice={selectedInvoice}
+          customerEmail={resolvedSelectedCustomerEmail}
           businessProfile={profile}
           onUpdateProfile={handleUpdateProfile}
           onClose={() => setSelectedInvoice(null)}
@@ -774,6 +874,23 @@ const App: React.FC = () => {
             setPaymentInvoiceId(undefined);
           }}
           onSubmit={handleRecordPayment}
+          onSettledOpenInvoice={(invId) => {
+            const target = invoices.find((i) => i.id === invId);
+            if (target) {
+              setSelectedInvoice({ ...target, paid: true });
+            }
+          }}
+        />
+      )}
+
+      {appConfirmRequest && (
+        <WorkspaceConfirmModal
+          request={appConfirmRequest}
+          busy={appConfirmBusy}
+          onCancel={() => {
+            if (!appConfirmBusy) setAppConfirmRequest(null);
+          }}
+          onConfirm={() => void executeAppConfirm()}
         />
       )}
     </div>

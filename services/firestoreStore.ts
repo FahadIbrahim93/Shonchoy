@@ -146,6 +146,18 @@ function sanitizeGoogleResourceId(value: unknown): string {
   return /^[a-zA-Z0-9_-]+$/.test(cleaned) ? cleaned : '';
 }
 
+function normalizeCustomerEmail(value: unknown, strict = false): string {
+  const cleaned = String(value || '').trim().slice(0, 254);
+  if (!cleaned) return '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+    if (strict) {
+      throw new Error('Enter a valid customer email address.');
+    }
+    return '';
+  }
+  return cleaned;
+}
+
 function defaultUserProfileFields(userEmail: string) {
   return {
     onboardingCompleted: false,
@@ -723,6 +735,10 @@ export function subscribeOwnerStore(
           id: d.id,
           name: String(data.name || ''),
           phone: String(data.phone || ''),
+          email:
+            typeof data.email === 'string' && data.email.trim()
+              ? data.email.trim()
+              : undefined,
           currentAddress: String(data.currentAddress || ''),
           addressHistory: history,
           createdAt: toIsoString(data.createdAt),
@@ -960,6 +976,92 @@ export async function importInventoryItemsBatch(
   return { createdCount, skippedCount };
 }
 
+export async function importCustomersBatch(
+  uid: string,
+  existingCustomers: Customer[],
+  rows: {
+    name: string;
+    phone?: string;
+    email?: string;
+    currentAddress?: string;
+  }[]
+): Promise<{ createdCount: number; skippedCount: number }> {
+  const seenNames = new Set(
+    existingCustomers.map((c) => c.name.trim().toLowerCase())
+  );
+  const seenPhones = new Set(
+    existingCustomers
+      .map((c) => c.phone.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const seenEmails = new Set(
+    existingCustomers
+      .map((c) => (c.email || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  const batch = writeBatch(db);
+  const nowIso = new Date().toISOString();
+  let createdCount = 0;
+  let skippedCount = 0;
+
+  for (const row of rows.slice(0, 100)) {
+    const cleanName = row.name.trim().slice(0, 160);
+    const cleanPhone = (row.phone || '').trim().slice(0, 40);
+    const cleanEmail = normalizeCustomerEmail(row.email, false);
+    const cleanAddress = (row.currentAddress || '').trim().slice(0, 300);
+
+    const dupByName = !cleanName || seenNames.has(cleanName.toLowerCase());
+    const dupByPhone =
+      Boolean(cleanPhone) && seenPhones.has(cleanPhone.toLowerCase());
+    const dupByEmail =
+      Boolean(cleanEmail) && seenEmails.has(cleanEmail.toLowerCase());
+
+    if (dupByName || dupByPhone || dupByEmail) {
+      skippedCount += 1;
+      continue;
+    }
+
+    seenNames.add(cleanName.toLowerCase());
+    if (cleanPhone) seenPhones.add(cleanPhone.toLowerCase());
+    if (cleanEmail) seenEmails.add(cleanEmail.toLowerCase());
+
+    const custId = makeId('cust');
+    const addressHistory: CustomerAddressEntry[] = cleanAddress
+      ? [
+          {
+            address: cleanAddress,
+            recordedAt: nowIso,
+            note: 'Imported from Google Workspace',
+          },
+        ]
+      : [];
+
+    batch.set(doc(db, 'customers', custId), {
+      ownerId: uid,
+      name: cleanName,
+      phone: cleanPhone,
+      email: cleanEmail,
+      currentAddress: cleanAddress,
+      addressHistory,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    createdCount += 1;
+  }
+
+  if (createdCount === 0) {
+    return { createdCount: 0, skippedCount };
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'customers (import batch)');
+  }
+  return { createdCount, skippedCount };
+}
+
 export async function createInventoryItem(
   uid: string,
   existingItems: InventoryItem[],
@@ -1072,6 +1174,7 @@ export async function createCustomerRecord(
   body: {
     name: string;
     phone: string;
+    email?: string;
     currentAddress: string;
     addressNote?: string;
   }
@@ -1080,6 +1183,7 @@ export async function createCustomerRecord(
   if (!cleanName) throw new Error('Customer name is required.');
 
   const cleanPhone = body.phone.trim().slice(0, 40);
+  const cleanEmail = normalizeCustomerEmail(body.email, true);
   const cleanAddress = body.currentAddress.trim().slice(0, 300);
   const nowIso = new Date().toISOString();
   const addressHistory: CustomerAddressEntry[] = cleanAddress
@@ -1099,6 +1203,7 @@ export async function createCustomerRecord(
       ownerId: uid,
       name: cleanName,
       phone: cleanPhone,
+      email: cleanEmail,
       currentAddress: cleanAddress,
       addressHistory,
       createdAt: serverTimestamp(),
@@ -1114,6 +1219,7 @@ export async function updateCustomerRecord(
   body: {
     name?: string;
     phone?: string;
+    email?: string;
     currentAddress?: string;
     addressNote?: string;
   }
@@ -1128,6 +1234,11 @@ export async function updateCustomerRecord(
     body.phone !== undefined
       ? body.phone.trim().slice(0, 40)
       : existingCustomer.phone;
+
+  const cleanEmail =
+    body.email !== undefined
+      ? normalizeCustomerEmail(body.email, true)
+      : normalizeCustomerEmail(existingCustomer.email, false);
 
   const nextAddress =
     body.currentAddress !== undefined
@@ -1153,6 +1264,7 @@ export async function updateCustomerRecord(
     await updateDoc(doc(db, 'customers', existingCustomer.id), {
       name: cleanName,
       phone: cleanPhone,
+      email: cleanEmail,
       currentAddress: nextAddress,
       addressHistory: boundedHistory,
       updatedAt: serverTimestamp(),
@@ -1184,6 +1296,7 @@ export async function createInvoiceAtomic(
     customerId?: string;
     customerName: string;
     customerPhone?: string;
+    customerEmail?: string;
     customerAddress?: string;
     items: InvoiceLineItem[];
     vatRate: number;
@@ -1191,7 +1304,7 @@ export async function createInvoiceAtomic(
     paymentMethod?: PaymentMethod;
     transactionId?: string;
   }
-): Promise<void> {
+): Promise<Invoice> {
   const cleanName = body.customerName.trim().slice(0, 160);
   if (!cleanName || body.items.length === 0 || body.items.length > 50) {
     throw new Error('Customer name and 1–50 line items are required.');
@@ -1222,6 +1335,7 @@ export async function createInvoiceAtomic(
   }
 
   const cleanPhone = (body.customerPhone || '').trim().slice(0, 40);
+  const cleanEmail = normalizeCustomerEmail(body.customerEmail, true);
   const cleanAddress = (body.customerAddress || '').trim().slice(0, 300);
   const nowIso = new Date().toISOString();
 
@@ -1254,16 +1368,19 @@ export async function createInvoiceAtomic(
     : state.customers.find(
         (c) =>
           c.name.toLowerCase() === cleanName.toLowerCase() ||
-          (cleanPhone && c.phone === cleanPhone)
+          (cleanPhone && c.phone === cleanPhone) ||
+          (cleanEmail && (c.email || '').toLowerCase() === cleanEmail.toLowerCase())
       );
 
   let resolvedCustomerId: string;
   let resolvedPhone = cleanPhone;
+  let resolvedEmail = cleanEmail;
   let resolvedAddress = cleanAddress;
 
   if (matchedCustomer) {
     resolvedCustomerId = matchedCustomer.id;
     resolvedPhone = cleanPhone || matchedCustomer.phone;
+    resolvedEmail = cleanEmail || normalizeCustomerEmail(matchedCustomer.email, false);
     resolvedAddress = cleanAddress || matchedCustomer.currentAddress;
 
     const needsAddressUpdate =
@@ -1271,8 +1388,11 @@ export async function createInvoiceAtomic(
       cleanAddress.toLowerCase() !==
         matchedCustomer.currentAddress.trim().toLowerCase();
     const needsPhoneUpdate = Boolean(cleanPhone) && !matchedCustomer.phone;
+    const needsEmailUpdate =
+      Boolean(cleanEmail) &&
+      cleanEmail.toLowerCase() !== (matchedCustomer.email || '').trim().toLowerCase();
 
-    if (needsAddressUpdate || needsPhoneUpdate) {
+    if (needsAddressUpdate || needsPhoneUpdate || needsEmailUpdate) {
       const nextHistory = [...matchedCustomer.addressHistory];
       if (needsAddressUpdate) {
         nextHistory.push({
@@ -1283,6 +1403,7 @@ export async function createInvoiceAtomic(
       }
       batch.update(doc(db, 'customers', matchedCustomer.id), {
         phone: resolvedPhone,
+        email: resolvedEmail,
         currentAddress: resolvedAddress,
         addressHistory: nextHistory.slice(-50),
         updatedAt: serverTimestamp(),
@@ -1303,6 +1424,7 @@ export async function createInvoiceAtomic(
       ownerId: uid,
       name: cleanName,
       phone: cleanPhone,
+      email: cleanEmail,
       currentAddress: cleanAddress,
       addressHistory: history,
       createdAt: serverTimestamp(),
@@ -1376,6 +1498,24 @@ export async function createInvoiceAtomic(
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `invoices/${invoiceId}`);
   }
+
+  return {
+    id: invoiceId,
+    invoiceNumber,
+    customerId: resolvedCustomerId,
+    customerName: cleanName,
+    customerPhone: resolvedPhone || undefined,
+    customerEmail: resolvedEmail || undefined,
+    customerAddress: resolvedAddress || undefined,
+    items: resolvedLines,
+    subtotal,
+    vatRate: safeVatRate,
+    vat,
+    total,
+    paid: isPaid,
+    paymentMethod: paymentMethod || undefined,
+    createdAt: nowIso,
+  };
 }
 
 export async function deleteInvoiceAndPayments(

@@ -427,19 +427,43 @@ export function createInvoicePdfAttachment(
   };
 }
 
+export function hasNonAsciiInvoiceText(
+  invoice: Invoice,
+  profile: UserBusinessProfile | null
+): boolean {
+  const fields = [
+    profile?.businessName,
+    profile?.businessAddress,
+    profile?.invoiceFooterNote,
+    invoice.customerName,
+    invoice.customerAddress,
+    ...invoice.items.map((it) => it.name),
+  ];
+  return fields.some((val) => typeof val === 'string' && /[^\x00-\x7F]/.test(val));
+}
+
+export function triggerPdfBytesDownload(
+  bytes: Uint8Array,
+  filename: string
+): void {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  const blob = new Blob([buffer], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = sanitizePdfFilename(filename.replace(/\.pdf$/i, ''));
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 export function downloadInvoicePdf(
   invoice: Invoice,
   profile: UserBusinessProfile | null
 ): GeneratedInvoicePdf {
   const pdf = createInvoicePdfAttachment(invoice, profile);
-  const buffer = new ArrayBuffer(pdf.bytes.byteLength);
-  new Uint8Array(buffer).set(pdf.bytes);
-  const blob = new Blob([buffer], { type: pdf.mimeType });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = pdf.filename;
-  link.click();
-  URL.revokeObjectURL(url);
+  triggerPdfBytesDownload(pdf.bytes, pdf.filename);
   return pdf;
 }

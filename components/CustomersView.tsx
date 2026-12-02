@@ -6,6 +6,7 @@ import {
   Eye,
   FileText,
   History,
+  Mail,
   MapPin,
   Phone,
   Plus,
@@ -69,6 +70,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     return (
       c.name.toLowerCase().includes(q) ||
       c.phone.toLowerCase().includes(q) ||
+      (c.email && c.email.toLowerCase().includes(q)) ||
       c.currentAddress.toLowerCase().includes(q) ||
       c.addressHistory.some((h) => h.address.toLowerCase().includes(q))
     );
@@ -175,6 +177,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                             {c.phone}
                           </p>
                         )}
+                        {c.email && (
+                          <p className="text-xs text-slate-500 mt-0.5 truncate max-w-[200px]">
+                            {c.email}
+                          </p>
+                        )}
                       </td>
                       <td className="py-3 px-4 max-w-xs">
                         <p className="text-slate-700 truncate">
@@ -263,11 +270,18 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                 <h2 className="text-lg font-semibold text-slate-900">
                   {selectedCustomer.name}
                 </h2>
-                {selectedCustomer.phone && (
-                  <p className="text-xs text-slate-500 font-mono flex items-center gap-1.5 mt-0.5">
-                    <Phone size={12} /> {selectedCustomer.phone}
-                  </p>
-                )}
+                <div className="flex flex-wrap items-center gap-3 mt-0.5">
+                  {selectedCustomer.phone && (
+                    <p className="text-xs text-slate-500 font-mono flex items-center gap-1.5">
+                      <Phone size={12} /> {selectedCustomer.phone}
+                    </p>
+                  )}
+                  {selectedCustomer.email && (
+                    <p className="text-xs text-slate-500 flex items-center gap-1.5">
+                      <Mail size={12} /> {selectedCustomer.email}
+                    </p>
+                  )}
+                </div>
               </div>
               <div className="flex items-center gap-2">
                 <button

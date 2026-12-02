@@ -126,12 +126,13 @@ service cloud.firestore {
           'ownerId', 'name', 'phone', 'currentAddress', 'addressHistory', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'name', 'phone', 'currentAddress', 'addressHistory', 'createdAt', 'updatedAt'
+          'ownerId', 'name', 'phone', 'email', 'currentAddress', 'addressHistory', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && isNonEmptyString(data.name, 160)
         && isBoundedString(data.phone, 40)
+        && (!('email' in data) || (isBoundedString(data.email, 254) && (data.email == '' || data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$'))))
         && isBoundedString(data.currentAddress, 300)
         && data.addressHistory is list
         && data.addressHistory.size() <= 50
@@ -271,10 +272,10 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action: Update customer contact & address history
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'currentAddress', 'addressHistory', 'updatedAt']) ||
-          // Action: Sync phone/address from invoice creation
-          incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'currentAddress', 'addressHistory', 'updatedAt'])
+          // Action: Update customer contact, email & address history
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'email', 'currentAddress', 'addressHistory', 'updatedAt']) ||
+          // Action: Sync phone/email/address from invoice creation
+          incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'email', 'currentAddress', 'addressHistory', 'updatedAt'])
         );
       allow delete: if isEmailVerified() && isValidId(customerId) && isOwner(existing().ownerId);
     }

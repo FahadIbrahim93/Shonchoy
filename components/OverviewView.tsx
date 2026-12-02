@@ -36,6 +36,7 @@ interface OverviewViewProps {
   onNavigate: (view: ActiveView) => void;
   onSelectInvoice: (invoice: Invoice) => void;
   onQuickRestock: (item: InventoryItem) => void;
+  onCreateRestockTask?: (item: InventoryItem) => void;
 }
 
 export const OverviewView: React.FC<OverviewViewProps> = ({
@@ -47,6 +48,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   onNavigate,
   onSelectInvoice,
   onQuickRestock,
+  onCreateRestockTask,
 }) => {
   const t = TRANSLATIONS[locale];
   const lowStockItems = items.filter((it) => it.quantity <= it.lowStockThreshold);
@@ -267,17 +269,28 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       {it.sku} · {it.quantity} left (min {it.lowStockThreshold})
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onQuickRestock(it)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-lg border whitespace-nowrap shrink-0 transition-colors ${
-                      isLow
-                        ? 'border-red-200 text-red-700 hover:bg-red-50'
-                        : 'border-slate-200 text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    +10 Stock
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isLow && onCreateRestockTask && (
+                      <button
+                        type="button"
+                        onClick={() => onCreateRestockTask(it)}
+                        className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-amber-200 text-amber-800 bg-amber-50 hover:bg-amber-100 whitespace-nowrap transition-colors"
+                      >
+                        {t.addRestockTask}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onQuickRestock(it)}
+                      className={`px-3 py-1.5 text-xs font-medium rounded-lg border whitespace-nowrap transition-colors ${
+                        isLow
+                          ? 'border-red-200 text-red-700 hover:bg-red-50'
+                          : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      +10 Stock
+                    </button>
+                  </div>
                 </div>
               );
             })}

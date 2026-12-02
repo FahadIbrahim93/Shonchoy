@@ -116,6 +116,13 @@ export async function connectWorkspaceSession(): Promise<string> {
   }
 }
 
+export async function ensureWorkspaceSessionToken(): Promise<string> {
+  if (cachedWorkspaceAccessToken) {
+    return cachedWorkspaceAccessToken;
+  }
+  return connectWorkspaceSession();
+}
+
 export async function signOutWorkspace(): Promise<void> {
   clearWorkspaceAccessToken();
   await signOut(auth);

@@ -19,6 +19,7 @@ interface InventoryViewProps {
   onEditItem: (item: InventoryItem) => void;
   onAdjustQuantity: (item: InventoryItem, delta: number) => void;
   onDeleteItem: (id: string) => void;
+  onCreateRestockTask?: (item: InventoryItem) => void;
 }
 
 export const InventoryView: React.FC<InventoryViewProps> = ({
@@ -28,6 +29,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   onEditItem,
   onAdjustQuantity,
   onDeleteItem,
+  onCreateRestockTask,
 }) => {
   const t = TRANSLATIONS[locale];
   const [search, setSearch] = useState('');
@@ -257,6 +259,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       </td>
                       <td className="py-3 px-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
+                          {isLow && onCreateRestockTask && (
+                            <button
+                              type="button"
+                              onClick={() => onCreateRestockTask(it)}
+                              className="px-2 py-1 text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md hover:bg-amber-100 mr-1"
+                            >
+                              {t.addRestockTask}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => onEditItem(it)}
