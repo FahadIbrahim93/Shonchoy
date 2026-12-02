@@ -17,12 +17,6 @@ dist-ssr
 .env.local
 .env.*.local
 *.local
-*.sqlite
-*.sqlite-*
-
-# Secrets. .env.example is the committed template.
-.env
-.env.*
 !.env.example
 
 # Editor & Workspace Internals
