@@ -58,6 +58,18 @@ export async function restoreLedger(db: Firestore, uid: string, raw: unknown) {
       }});
     }
   }
+  // Keep the shop's invoice counter ahead of the restored numbers so the next
+  // sale cannot reuse one of them.
+  const maxSequence = data.invoices.reduce((max, row) => {
+    const match = /(\d+)$/.exec(row.invoiceNumber);
+    const sequence = match ? Number(match[1]) - 1000 : 0;
+    return Number.isFinite(sequence) && sequence > max ? sequence : max;
+  }, 0);
+  writes.push({
+    path: `users/${uid}/counters/invoice`,
+    // Deterministic so an identical backup keeps the same restore fingerprint.
+    fields: { value: maxSequence, updatedAt: data.exportedAt },
+  });
   if (new Set(writes.map(w => w.path)).size !== writes.length)
     throw new RestoreConflict('The backup contains duplicate record or payment identifiers.');
   // Only the verified owner's empty ledger may be populated. Retrying after a
@@ -72,7 +84,7 @@ export async function restoreLedger(db: Firestore, uid: string, raw: unknown) {
     }
     // A ledger deletion can leave immutable retry keys. Reuse identical keys
     // and abort before writing if an existing key represents a different receipt.
-    const keyWrites = writes.filter(write => write.path.startsWith('users/'));
+    const keyWrites = writes.filter(write => write.path.includes('/paymentKeys/'));
     const existingKeys = new Set<string>();
     if (keyWrites.length) {
       const snapshots = await tx.getAll(...keyWrites.map(write => db.doc(write.path)));

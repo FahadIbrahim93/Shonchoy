@@ -73,6 +73,7 @@ interface CreateInvoiceModalProps {
     paid: boolean;
     paymentMethod?: PaymentMethod;
     transactionId?: string;
+    requestId?: string;
   }) => Promise<Invoice | void>;
   onCreatedAndOpen?: (invoice: Invoice) => void;
 }
@@ -102,6 +103,9 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('bkash');
   const [transactionId, setTransactionId] = useState('');
   const [openAfterSave, setOpenAfterSave] = useState(true);
+  // Stable across retries of this form: a repeated submission reuses the invoice
+  // it already created instead of allocating a second number.
+  const [requestId] = useState(() => crypto.randomUUID());
   const [lines, setLines] = useState<InvoiceLineItem[]>(
     firstItem
       ? [
@@ -206,6 +210,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
         paid,
         paymentMethod: paid ? paymentMethod : undefined,
         transactionId: paid ? transactionId.trim() || undefined : undefined,
+        requestId,
       });
       onClose();
       if (openAfterSave && created && onCreatedAndOpen) {

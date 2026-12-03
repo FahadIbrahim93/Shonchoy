@@ -245,6 +245,43 @@ service cloud.firestore {
         && receipt.amount == marker.amount && receipt.method == marker.method;
     }
 
+    // Invoice sequence: one monotonic counter per shop. The number is allocated
+    // in the same transaction as the invoice, so concurrent sales cannot collide,
+    // and it can only ever move up by one.
+    match /users/{userId}/counters/{counterId} {
+      allow get: if isSignedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isEmailVerified()
+        && request.auth.uid == userId
+        && counterId == 'invoice'
+        && incoming().keys().hasOnly(['value', 'updatedAt'])
+        && incoming().value is int
+        && incoming().value >= 1
+        && incoming().value <= 10000000
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && request.auth.uid == userId
+        && counterId == 'invoice'
+        && incoming().keys().hasOnly(['value', 'updatedAt'])
+        && incoming().value is int
+        && incoming().value == existing().value + 1
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Invoice request keys: a retried submission returns its original invoice
+    // instead of allocating a second number.
+    match /users/{userId}/invoiceKeys/{key} {
+      allow get: if isSignedIn() && request.auth.uid == userId;
+      allow create: if isEmailVerified()
+        && request.auth.uid == userId
+        && incoming().keys().hasOnly(['invoiceId'])
+        && isValidId(incoming().invoiceId)
+        && !exists(/databases/$(database)/documents/invoices/$(incoming().invoiceId))
+        && getAfter(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data.ownerId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
     // Inventory Items
     match /items/{itemId} {
       allow get: if isSignedIn() && isValidId(itemId) && isOwner(existing().ownerId);

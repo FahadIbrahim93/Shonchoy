@@ -71,6 +71,54 @@ function nextInvoiceSequence(invoices: Invoice[]): number {
   return maxSeq + 1;
 }
 
+// Invoice numbers are allocated from a per-shop counter inside the same
+// transaction as the invoice write, so two concurrent sales cannot mint the
+// same number. The caller's invoice snapshot is only used to seed a ledger that
+// predates the counter; it is never authoritative.
+const INVOICE_SEQUENCE_BASE = 1000;
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(value)
+  );
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('');
+}
+
+function invoiceFromRecord(id: string, data: Record<string, unknown>): Invoice {
+  const method = String(data.paymentMethod || '');
+  return {
+    id,
+    invoiceNumber: String(data.invoiceNumber || ''),
+    customerId: data.customerId ? String(data.customerId) : undefined,
+    customerName: String(data.customerName || ''),
+    customerPhone: data.customerPhone ? String(data.customerPhone) : undefined,
+    customerAddress: data.customerAddress ? String(data.customerAddress) : undefined,
+    items: Array.isArray(data.items)
+      ? (data.items as Record<string, unknown>[]).map((line) => ({
+          itemId: String(line.itemId || ''),
+          name: String(line.name || ''),
+          sku: String(line.sku || ''),
+          quantity: Number(line.quantity || 0),
+          price: Number(line.price || 0),
+        }))
+      : [],
+    subtotal: Number(data.subtotal || 0),
+    vatRate: Number(data.vatRate || 0),
+    vat: Number(data.vat || 0),
+    total: Number(data.total || 0),
+    paid: Boolean(data.paid),
+    amountPaid: typeof data.amountPaid === 'number' ? data.amountPaid : undefined,
+    paymentMethod:
+      method === 'bkash' || method === 'nagad' || method === 'cash'
+        ? method
+        : undefined,
+    createdAt: toIsoString(data.createdAt),
+  };
+}
+
 function safeInt(val: number, min: number, max: number): number {
   const n = Math.trunc(Number(val));
   if (!Number.isFinite(n)) return min;
@@ -982,6 +1030,7 @@ export async function createInvoiceAtomic(
     paid: boolean;
     paymentMethod?: PaymentMethod;
     transactionId?: string;
+    requestId?: string;
   }
 ): Promise<Invoice> {
   const cleanName = body.customerName.trim().slice(0, 160);
@@ -1008,8 +1057,25 @@ export async function createInvoiceAtomic(
   const cleanEmail = normalizeCustomerEmail(body.customerEmail, true);
   const cleanAddress = (body.customerAddress || '').trim().slice(0, 300);
   const nowIso = new Date().toISOString();
+  // A retried submission keeps its invoice instead of consuming a second number.
+  const retryKey = body.requestId?.trim()
+    ? await sha256Hex(body.requestId.trim().slice(0, 128))
+    : '';
 
   return runTransaction(db, async (tx) => {
+    if (retryKey) {
+      const marker = await tx.get(doc(db, 'users', uid, 'invoiceKeys', retryKey));
+      if (marker.exists()) {
+        const prior = await tx.get(
+          doc(db, 'invoices', String(marker.data().invoiceId || ''))
+        );
+        if (!prior.exists()) {
+          throw new Error('This invoice request points at a missing invoice.');
+        }
+        return invoiceFromRecord(prior.id, prior.data());
+      }
+    }
+
     const inventory = new Map<string, Pick<InventoryItem, 'id' | 'quantity' | 'name' | 'sku' | 'price'>>();
     for (const [id, requested] of requestedTotals) {
       const snap = await tx.get(doc(db, 'items', id));
@@ -1020,6 +1086,9 @@ export async function createInvoiceAtomic(
       }
       inventory.set(id, { id, quantity, name, sku, price });
     }
+    const counterRef = doc(db, 'users', uid, 'counters', 'invoice');
+    const counterSnap = await tx.get(counterRef);
+
     // Firestore requires every transaction read to precede its first write.
     for (const [id, requested] of requestedTotals) {
       tx.update(doc(db, 'items', id), {
@@ -1119,7 +1188,14 @@ export async function createInvoiceAtomic(
     const vat = Math.round(subtotal * (safeVatRate / 100) * 100) / 100;
     const total = Math.round((subtotal + vat) * 100) / 100;
     const prefix = sanitizeInvoicePrefix(state.invoicePrefix);
-    const invoiceNumber = `${prefix}-${nextInvoiceSequence(state.invoices)}`;
+    const storedSequence = counterSnap.exists()
+      ? safeInt(Number(counterSnap.data().value), 0, 10_000_000)
+      : 0;
+    const sequence =
+      (storedSequence > 0
+        ? storedSequence
+        : Math.max(0, nextInvoiceSequence(state.invoices) - INVOICE_SEQUENCE_BASE - 1)) + 1;
+    const invoiceNumber = `${prefix}-${INVOICE_SEQUENCE_BASE + sequence}`;
     const invoiceId = makeId('inv');
 
     const isPaid = Boolean(body.paid);
@@ -1127,6 +1203,7 @@ export async function createInvoiceAtomic(
       ? body.paymentMethod || 'cash'
       : '';
 
+    tx.set(counterRef, { value: sequence, updatedAt: serverTimestamp() });
     tx.set(doc(db, 'invoices', invoiceId), {
       ownerId: uid,
       invoiceNumber,
@@ -1144,6 +1221,9 @@ export async function createInvoiceAtomic(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    if (retryKey) {
+      tx.set(doc(db, 'users', uid, 'invoiceKeys', retryKey), { invoiceId });
+    }
 
     // 4. Optional immediate Payment
     if (isPaid && paymentMethod) {

@@ -228,6 +228,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     paid: boolean;
     paymentMethod?: PaymentMethod;
     transactionId?: string;
+    requestId?: string;
   }): Promise<Invoice> => {
     return createInvoiceAtomic(
       user.uid,
