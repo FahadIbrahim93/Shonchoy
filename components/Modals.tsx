@@ -1,4 +1,9 @@
 import { due } from '../services/invoiceBalance';
+import {
+  invoiceFormAfterCreate,
+  openInvoiceForm,
+  type InvoiceFormSession,
+} from '../services/invoiceRequestId';
 import React, { useEffect, useState } from 'react';
 import {
   Calendar,
@@ -103,9 +108,10 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('bkash');
   const [transactionId, setTransactionId] = useState('');
   const [openAfterSave, setOpenAfterSave] = useState(true);
-  // Stable across retries of this form: a repeated submission reuses the invoice
-  // it already created instead of allocating a second number.
-  const [requestId] = useState(() => crypto.randomUUID());
+  // Retries of this submission reuses the invoice it already created instead of
+  // allocating a second number. A created invoice consumes the id, so the next
+  // sale from this form is a new sale and not a replay of the previous one.
+  const [session, setSession] = useState<InvoiceFormSession>(openInvoiceForm);
   const [lines, setLines] = useState<InvoiceLineItem[]>(
     firstItem
       ? [
@@ -210,8 +216,9 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
         paid,
         paymentMethod: paid ? paymentMethod : undefined,
         transactionId: paid ? transactionId.trim() || undefined : undefined,
-        requestId,
+        requestId: session.requestId,
       });
+      setSession(invoiceFormAfterCreate());
       onClose();
       if (openAfterSave && created && onCreatedAndOpen) {
         onCreatedAndOpen(created);

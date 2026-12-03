@@ -84,3 +84,13 @@ Hosted CI for this revision had not been recorded when this note was written.
 - Fix: after a transaction permission denial, confirm the owner-scoped retry marker with a fresh server read. Only an exact invoice, amount and method match is accepted as a successful replay. A missing or unreadable marker preserves the original error. No rules changes.
 - Local checks: clean `npm ci`; `npm run verify` (type check, rules lint, 13 tests, build and production-entry smoke); three passes of `npm run test:emulator` on Firestore emulator v1.19.8 using synthetic records. Both initial retries succeeded with one BDT 400 receipt and BDT 600 due. Reusing the key for BDT 450 was rejected. Both retries on the separate BDT 600 payment succeeded with only one new receipt and the invoice settled.
 - Remaining: review this patch and verify CI on the exact PR head, then check the payment dialog in two browser sessions. Hosted Google sign-in and protected staging remain unverified. Do not use real shop records yet.
+
+## Invoice form request-id rotation, 4 December 2026 (Asia/Dhaka)
+
+Follow-up on branch `fix/invoice-number-and-inventory-render` (PR #9) after `d0b19eb`.
+
+- Defect: the invoice form created one request id per mount. The store answers a repeated id with the invoice it already holds, so a second sale submitted from a form that had already saved an invoice would return the first invoice and the new sale would be lost.
+- Fix: `services/invoiceRequestId.ts` owns the id. `openInvoiceForm()` starts a session with a fresh UUID, the form rotates it with `invoiceFormAfterCreate()` immediately after a create succeeds and before it closes, and a reopened form mounts a new session. A retry of one submission still reuses that submission's id.
+- Regression: `tests/invoice-form-sequence.integration.mjs`, part of `npm run test:emulator`, drives two sequential sales through one form session against the loopback Firestore emulator under `firestore.rules` and asserts two invoices with consecutive numbers, a retry that replays only the second invoice, and a counter left at 2.
+- Local checks: `npm run verify` passed (TypeScript, rules lint, 13 regression tests, Vite build, production-entry smoke). `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run test:emulator` passed 3/3 on Firestore emulator v1.22.0. These are local results, not a CI claim; hosted CI is reported on the PR head.
+- Remaining: the form was not re-driven in a browser for this follow-up, so the rotation rests on the form-session test and the service-level retry test. Gate 5 (hosted instance) is still open.
