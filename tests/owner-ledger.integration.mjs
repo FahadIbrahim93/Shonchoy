@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { registerHooks } from 'node:module';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { initializeApp as adminApp, deleteApp as deleteAdmin } from 'firebase-admin/app';
+import { getFirestore as adminStore } from 'firebase-admin/firestore';
+import { getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, query, where, updateDoc, terminate } from 'firebase/firestore';
+import { restoreLedger } from '../server/restoreLedger.ts';
+
+const host = process.env.FIRESTORE_EMULATOR_HOST;
+assert.match(host ?? '', /^127\.0\.0\.1:\d+$/, 'A disposable loopback emulator is required.');
+const projectId = 'demo-shonchoy';
+test('empty onboarding, separate owners, full ledger recovery and safe repeat', async () => {
+  const suffix = crypto.randomUUID();
+  const clients = ['a','b'].map(prefix => {
+    const uid = prefix + suffix;
+    const app = initializeApp({projectId, apiKey:'demo', appId:'demo'}, uid);
+    const db = getFirestore(app);
+    connectFirestoreEmulator(db, '127.0.0.1', Number(host.split(':')[1]), {mockUserToken:{sub:uid,email_verified:true}});
+    return { uid, app, db };
+  });
+  const [a,b] = clients;
+  const admin = adminApp({projectId}, suffix);
+  try {
+    globalThis.ownerFixture = {db:a.db, auth:{}, OperationType:{}, handleFirestoreError(e){throw e;}};
+    registerHooks({resolve(spec, ctx, next) {
+      if (spec === './firebase' && ctx.parentURL?.endsWith('firestoreStore.ts')) return {
+        url: 'data:text/javascript,export const {db,auth,OperationType,handleFirestoreError}=globalThis.ownerFixture', shortCircuit:true };
+      return next(spec, ctx);
+    }});
+    const store = await import('../services/firestoreStore.ts');
+    await store.ensureUserProfile({uid:a.uid,email:'fixture@example.invalid'});
+    assert.equal((await getDoc(doc(a.db,'users',a.uid))).data().onboardingCompleted,false);
+    const own = (client, name) => getDocs(query(collection(client.db,name),where('ownerId','==',client.uid)));
+    for (const group of ['items','customers','invoices','payments']) assert.equal((await own(a,group)).size,0);
+    const date = new Date().toISOString();
+    const itemId='i'+suffix, customerId='c'+suffix, invoiceId='v'+suffix;
+    const raw = { businessProfile:{uid:a.uid},exportedAt:date,
+      items:[{id:itemId,name:'Rice',sku:'R',category:'Grocery',quantity:1,price:250,lowStockThreshold:1,updatedAt:date}],
+      customers:[{id:customerId,name:'Fixture',phone:'',currentAddress:'',addressHistory:[],createdAt:date,updatedAt:date}],
+      invoices:[{id:invoiceId,invoiceNumber:'INV-1',customerId,customerName:'Fixture',
+        items:[{itemId,name:'Rice',sku:'R',quantity:4,price:250}],subtotal:1000,vatRate:0,vat:0,total:1000,amountPaid:400,paid:false,createdAt:date}],
+      payments:[{id:'p'+suffix,invoiceId,invoiceNumber:'INV-1',customerName:'Fixture',method:'cash',transactionId:'FIRST',amount:400,status:'completed',createdAt:date}] };
+    const db = adminStore(admin);
+    await assert.rejects(restoreLedger(db,b.uid,raw), /belonging to this shop/);
+    assert.deepEqual(await restoreLedger(db,a.uid,raw),{restored:true});
+    assert.deepEqual(await restoreLedger(db,a.uid,raw),{restored:false});
+    const changed = structuredClone(raw);
+    changed.items[0].quantity++;
+    await assert.rejects(restoreLedger(db,a.uid,changed), /empty shop/);
+    for (const group of ['items','customers','invoices','payments']) {
+      const docs=await own(a,group);
+      assert.equal(docs.size,1);
+      assert.equal((await own(b,group)).size,0);
+      const ref=doc(b.db,group,docs.docs[0].id);
+      const denied=e=>e.code==='permission-denied';
+      await assert.rejects(getDoc(ref),denied);
+      await assert.rejects(updateDoc(ref,{ownerId:b.uid}),denied);
+    }
+    const inv=(await getDoc(doc(a.db,'invoices',invoiceId))).data();
+    assert.equal(inv.total-inv.amountPaid,600);
+    assert.equal(inv.createdAt.toDate().toISOString(),date);
+    assert.equal((await own(a,'items')).docs[0].data().quantity,1);
+    assert.equal((await own(a,'payments')).docs[0].data().amount,400);
+    const pay=(transactionId,amount)=>store.recordPaymentAtomic(a.uid,{invoices:[],payments:[]},{invoiceId,method:'cash',transactionId,amount});
+    await pay('FIRST',400);
+    await pay('SECOND',600);
+    assert.equal((await own(a,'payments')).size,2);
+    assert.equal((await getDoc(doc(a.db,'invoices',invoiceId))).data().paid,true);
+  } finally {
+    for (const client of clients) { await terminate(client.db); await deleteApp(client.app); }
+    await deleteAdmin(admin);
+  }
+});

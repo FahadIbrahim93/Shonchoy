@@ -1,3 +1,4 @@
+import { collected, due } from './invoiceBalance';
 import type {
   Customer,
   InventoryItem,
@@ -126,12 +127,8 @@ export async function backupInvoicesToDrive(
   const dateStamp = new Date().toISOString().slice(0, 10);
   const fileName = `shonchoy-invoices-backup-${dateStamp}.json`;
 
-  const paidTotal = input.invoices
-    .filter((inv) => inv.paid)
-    .reduce((sum, inv) => sum + inv.total, 0);
-  const unpaidTotal = input.invoices
-    .filter((inv) => !inv.paid)
-    .reduce((sum, inv) => sum + inv.total, 0);
+  const paidTotal = input.invoices.reduce((sum, inv) => sum + collected(inv), 0);
+  const unpaidTotal = input.invoices.reduce((sum, inv) => sum + due(inv), 0);
 
   const driveBackupFile = await uploadJsonBackupToDrive(
     safeToken,

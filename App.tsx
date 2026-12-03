@@ -1,3 +1,4 @@
+import { collected, due } from './services/invoiceBalance';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
@@ -42,7 +43,7 @@ import {
   deleteCustomerRecord,
   deleteInventoryItem,
   deleteInvoiceAndPayments,
-  ensureUserProfileAndSeed,
+  ensureUserProfile,
   importCustomersBatch,
   importInventoryItemsBatch,
   recordPaymentAtomic,
@@ -90,12 +91,27 @@ const App: React.FC = () => {
     const saved = localStorage.getItem('shonchoy_locale');
     return saved === 'bn' ? 'bn' : 'en';
   });
-  const [activeView, setActiveView] = useState<ActiveView>('overview');
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
-
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  useEffect(() => initAuth((next) => {
+    setUser(next);
+    setAuthReady(true);
+  }), []);
 
+  const handleToggleLocale = (next: Locale) => {
+    setLocale(next);
+    localStorage.setItem('shonchoy_locale', next);
+  };
+  if (!authReady) return <div aria-busy="true" />;
+  if (!user) return <AuthGate locale={locale} onChangeLocale={handleToggleLocale} />;
+  return <OwnerStore key={user.uid} user={user} locale={locale} handleToggleLocale={handleToggleLocale} />;
+};
+
+function OwnerStore({ user, locale, handleToggleLocale }: {
+  user: User; locale: Locale; handleToggleLocale: (next: Locale) => void;
+}) {
+  const [activeView, setActiveView] = useState<ActiveView>('overview');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [profile, setProfile] = useState<UserBusinessProfile | null>(null);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -121,53 +137,29 @@ const App: React.FC = () => {
   const t = TRANSLATIONS[locale];
 
   useEffect(() => {
-    const unsubscribeAuth = initAuth((nextUser) => {
-      setUser(nextUser);
-      setAuthReady(true);
-      if (!nextUser) {
-        setProfile(null);
-        setItems([]);
-        setCustomers([]);
-        setInvoices([]);
-        setPayments([]);
-        setLoading(false);
-      }
-    });
-    return () => unsubscribeAuth();
-  }, []);
-
-  useEffect(() => {
-    if (!authReady || !user) return;
-
     let active = true;
     let unsubscribeStore: (() => void) | undefined;
     setLoading(true);
     setBannerError('');
 
-    ensureUserProfileAndSeed(user)
+    ensureUserProfile(user)
       .then(() => {
         if (!active) return;
-        let resolvedFirst = false;
+        const pending = new Set(['profile', 'items', 'customers', 'invoices', 'payments']);
+        function receive<T>(name: string, setter: (value: T) => void) {
+          return (value: T) => {
+            if (!active) return;
+            setter(value);
+            pending.delete(name);
+            if (!pending.size) setLoading(false);
+          };
+        }
         unsubscribeStore = subscribeOwnerStore(user.uid, {
-          onProfile: (nextProfile) => {
-            setProfile(nextProfile);
-          },
-          onItems: (next) => {
-            setItems(next);
-            if (!resolvedFirst) {
-              resolvedFirst = true;
-              setLoading(false);
-            }
-          },
-          onCustomers: (next) => {
-            setCustomers(next);
-          },
-          onInvoices: (next) => {
-            setInvoices(next);
-          },
-          onPayments: (next) => {
-            setPayments(next);
-          },
+          onProfile: receive('profile', setProfile),
+          onItems: receive('items', setItems),
+          onCustomers: receive('customers', setCustomers),
+          onInvoices: receive('invoices', setInvoices),
+          onPayments: receive('payments', setPayments),
           onError: (err) => {
             setBannerError(
               formatReadableError(err, 'Unable to load Shonchoy store data.')
@@ -188,7 +180,7 @@ const App: React.FC = () => {
       active = false;
       if (unsubscribeStore) unsubscribeStore();
     };
-  }, [authReady, user]);
+  }, [user]);
 
   useEffect(() => {
     setSelectedInvoice((prev) => {
@@ -197,11 +189,6 @@ const App: React.FC = () => {
       return latest || prev;
     });
   }, [invoices]);
-
-  const handleToggleLocale = (next: Locale) => {
-    setLocale(next);
-    localStorage.setItem('shonchoy_locale', next);
-  };
 
   const handleSignOut = async () => {
     try {
@@ -219,8 +206,8 @@ const App: React.FC = () => {
     const lowStock = items.filter((it) => it.quantity <= it.lowStockThreshold);
 
     return {
-      totalRevenue: paidInvoices.reduce((s, i) => s + i.total, 0),
-      unpaidAmount: unpaidInvoices.reduce((s, i) => s + i.total, 0),
+      totalRevenue: invoices.reduce((s, i) => s + collected(i), 0),
+      unpaidAmount: unpaidInvoices.reduce((s, i) => s + due(i), 0),
       unpaidCount: unpaidInvoices.length,
       inventoryValue: items.reduce((s, it) => s + it.quantity * it.price, 0),
       totalItems: items.length,
@@ -229,18 +216,6 @@ const App: React.FC = () => {
       totalInvoicesCount: invoices.length,
     };
   }, [invoices, items]);
-
-  if (!authReady) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="h-8 w-40 bg-slate-200 rounded animate-pulse" />
-      </div>
-    );
-  }
-
-  if (!user) {
-    return <AuthGate locale={locale} onChangeLocale={handleToggleLocale} />;
-  }
 
   const handleCreateInvoice = async (payload: {
     customerId?: string;
@@ -839,7 +814,7 @@ const App: React.FC = () => {
       {selectedInvoice && (
         <InvoiceDetailModal
           locale={locale}
-          invoice={selectedInvoice}
+          invoice={invoices.find((inv) => inv.id === selectedInvoice.id) ?? selectedInvoice}
           customerEmail={resolvedSelectedCustomerEmail}
           businessProfile={profile}
           onUpdateProfile={handleUpdateProfile}
@@ -877,7 +852,7 @@ const App: React.FC = () => {
           onSettledOpenInvoice={(invId) => {
             const target = invoices.find((i) => i.id === invId);
             if (target) {
-              setSelectedInvoice({ ...target, paid: true });
+              setSelectedInvoice(target);
             }
           }}
         />

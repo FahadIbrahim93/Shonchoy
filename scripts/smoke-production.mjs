@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { setTimeout } from 'node:timers/promises';
+
+const port = process.env.SMOKE_PORT ?? '18724';
+const child = spawn(process.execPath, ['server.ts'], {
+  env: { ...process.env, PORT: port, NODE_ENV: 'production' }, stdio: 'inherit',
+});
+const stopped = once(child, 'exit');
+try {
+  let ready = false;
+  for (let attempt = 0; attempt < 100 && child.exitCode === null; attempt++) {
+    const response = await fetch('http://127.0.0.1:' + port).catch(() => null);
+    if (response?.ok) { ready = true; break; }
+    await setTimeout(100);
+  }
+  assert.ok(ready && child.exitCode === null, 'Production server failed to start');
+  for (const route of ['/', '/invoices']) {
+    const response = await fetch('http://127.0.0.1:' + port + route);
+    assert.equal(response.status, 200);
+    assert.match(await response.text(), /id="root"/);
+  }
+  const denied = await fetch('http://127.0.0.1:' + port + '/api/v1/restore', { method: 'POST' });
+  assert.equal(denied.status, 401);
+  console.log('Production home, deep link and restore authentication passed.');
+} finally {
+  child.kill();
+  await stopped;
+}

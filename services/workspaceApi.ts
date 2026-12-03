@@ -1,3 +1,4 @@
+import { collected, due } from './invoiceBalance';
 import type {
   Customer,
   InventoryItem,
@@ -549,9 +550,9 @@ export async function syncLedgerToSpreadsheet(
   const paidInvoices = data.invoices.filter((i) => i.paid);
   const unpaidInvoices = data.invoices.filter((i) => !i.paid);
   const collectedRevenue =
-    Math.round(paidInvoices.reduce((s, i) => s + i.total, 0) * 100) / 100;
+    Math.round(data.invoices.reduce((s, i) => s + collected(i), 0) * 100) / 100;
   const unpaidReceivables =
-    Math.round(unpaidInvoices.reduce((s, i) => s + i.total, 0) * 100) / 100;
+    Math.round(unpaidInvoices.reduce((s, i) => s + due(i), 0) * 100) / 100;
   const inventoryValue =
     Math.round(
       data.items.reduce((s, it) => s + it.quantity * it.price, 0) * 100
@@ -569,7 +570,7 @@ export async function syncLedgerToSpreadsheet(
     categoryMap.set(cat, cur);
   }
 
-  const summaryRows: (string | number)[][] = [
+  const summaryRows: (string | number | boolean)[][] = [
     ['Metric', 'Value', 'Notes'],
     [
       'Business Name',
@@ -999,7 +1000,7 @@ export async function createBusinessReportDoc(
     ...(unpaidInvoices.length > 0
       ? unpaidInvoices.slice(0, 20).map(
           (inv) =>
-            `- ${inv.invoiceNumber} | ${inv.customerName} | BDT ${inv.total.toLocaleString('en-BD')} | Issued ${inv.createdAt.slice(0, 10)}\n`
+            `- ${inv.invoiceNumber} | ${inv.customerName} | BDT ${due(inv).toLocaleString('en-BD')} | Issued ${inv.createdAt.slice(0, 10)}\n`
         )
       : ['- No unpaid invoices outstanding.\n']),
     `\nLOW STOCK REPLENISHMENT LIST (${lowStockItems.length})\n`,

@@ -4,11 +4,9 @@
 
 ## Evidence snapshot
 
-**3 December 2026.** The inspected GitHub baseline was [`fab9384`](https://github.com/FahadIbrahim93/Shonchoy/commit/fab9384931a14947c861bcd6dd123472209a3ea9). The audit reproduced a clean npm install failure and an Express production startup failure even though a frontend build was possible. The project-wide type check had six existing errors. No current hosted workflow result was verified for that revision.
+**3 December 2026.** [Engineering PR #4](https://github.com/FahadIbrahim93/Shonchoy/pull/4) merged as [`dd6dbab`](https://github.com/FahadIbrahim93/Shonchoy/commit/dd6dbab1aa14ca5f7e7b7dcbdb4d14d7fb99ce8e). [Engineering checks](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47141111488) passed on PR head `ec2177f`. That result covers clean npm install, type checks, rules lint, regression tests, production build and startup smoke test, plus a synthetic Firestore integration run. This is PR-head evidence, not independently checked CI evidence for the merge SHA or a deployment.
 
-Local engineering verified payment balances and retry behavior, as well as concurrent stock sales, in Chromium with disposable Firestore. A separate local change also passed Google connection tests and a build; real Google sign-in and consent have not been verified on a deployed build. These changes were **not on the audited GitHub baseline**. Recheck them on the actual release candidate before treating them as shipped.
-
-**Later local candidate (`fix/engineering-readiness`):** A clean checkout passed npm installation and type checking, and Express served the home page and an app route. Local browser and emulator checks also passed for empty onboarding, two-shop data isolation, cleanup after switching accounts, and duplicate-safe backup restore. The candidate adds a GitHub Actions workflow, but it has not been pushed and no hosted run was verified. These results do not change the release status or replace checks against a deployed candidate.
+Local browser checks also covered partial payments and retries, concurrent stock sales, and clearing the old view after switching test shops. Emulator checks covered empty onboarding, shop separation, and duplicate-safe recovery. Hosted Google consent, actual deployed rules and a Drive-to-hosted restore are not verified. Keep the first release synthetic until those checks are run in an approved test environment.
 
 ## Release gates in order
 

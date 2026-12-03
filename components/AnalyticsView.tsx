@@ -1,3 +1,4 @@
+import { collected, due } from '../services/invoiceBalance';
 import React, { useState } from 'react';
 import { Mic, Send, MessageSquare } from 'lucide-react';
 import {
@@ -96,18 +97,16 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     try {
       const lowStockItems = items.filter((it) => it.quantity <= it.lowStockThreshold);
       const unpaidInvoices = invoices.filter((inv) => !inv.paid);
-      const totalRevenue = invoices
-        .filter((inv) => inv.paid)
-        .reduce((sum, inv) => sum + inv.total, 0);
+      const totalRevenue = invoices.reduce((sum, inv) => sum + collected(inv), 0);
 
       const res = await api.askAssistant(q, locale, {
         totalRevenue,
         unpaidCount: unpaidInvoices.length,
-        unpaidTotal: unpaidInvoices.reduce((s, i) => s + i.total, 0),
+        unpaidTotal: unpaidInvoices.reduce((s, i) => s + due(i), 0),
         unpaidCustomers: unpaidInvoices.slice(0, 20).map((i) => ({
           invoiceNumber: i.invoiceNumber,
           customerName: i.customerName,
-          total: i.total,
+          total: due(i),
         })),
         lowStockItems: lowStockItems.slice(0, 25).map((i) => ({
           name: i.name,

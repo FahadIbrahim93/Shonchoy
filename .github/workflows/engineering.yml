@@ -1,0 +1,31 @@
+name: Engineering checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run verify
+      - name: Test Firestore rules and ledger recovery
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8713
+        run: |
+          jar="$RUNNER_TEMP/firestore-emulator.jar"
+          curl --fail --retry 3 -o "$jar" https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar
+          echo "9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d  $jar" | sha256sum --check
+          java -jar "$jar" --host 127.0.0.1 --port 8713 --rules firestore.rules --project_id demo-shonchoy > "$RUNNER_TEMP/firestore.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" || true' EXIT
+          curl --fail --retry 20 --retry-delay 1 --retry-connrefused "http://$FIRESTORE_EMULATOR_HOST/"
+          npm run test:emulator

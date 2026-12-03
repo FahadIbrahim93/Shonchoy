@@ -13,6 +13,8 @@ A Hope Theory Labs app for small shops that need Bangla and English invoices, st
 
 The first pilot is for **one owner, one shop, and one stock pool**. Do not assume cashier roles, independent branches, or automatic sync from an online store. The AI advisor is optional and not required for the core invoicing flow.
 
+The core engineering changes are on `main` in [PR #4](https://github.com/FahadIbrahim93/Shonchoy/pull/4). This is not a hosted release or approval to use live records.
+
 ## Local development
 
 See [development and verification](docs/DEVELOPMENT.md) for prerequisites, npm commands, disposable Firebase setup, and known startup blockers. Never point test work at a live shop or use customer records as fixtures.
