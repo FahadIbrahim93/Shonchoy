@@ -57,18 +57,20 @@ function sortByIsoDesc<T>(rows: T[], pickIso: (row: T) => string): T[] {
   return [...rows].sort((a, b) => pickIso(b).localeCompare(pickIso(a)));
 }
 
-function nextInvoiceSequence(invoices: Invoice[]): number {
-  let maxSeq = 1000 + invoices.length;
+// Highest number already present in a ledger that predates the counter. Used
+// once per shop to seed the counter, so numbering continues where the ledger
+// stopped instead of skipping ahead. A ledger whose numbers do not parse falls
+// back to its record count, which keeps the next number ahead of it.
+function maxInvoiceSequence(invoices: Invoice[]): number {
+  let maxSeq = 0;
   for (const inv of invoices) {
-    const match = /(\d+)$/.exec(inv.invoiceNumber);
-    if (match) {
-      const parsed = Number(match[1]);
-      if (Number.isFinite(parsed) && parsed > maxSeq) {
-        maxSeq = parsed;
-      }
+    const match = /(\d+)$/.exec(String(inv.invoiceNumber || ''));
+    const parsed = match ? Number(match[1]) : 0;
+    if (Number.isFinite(parsed) && parsed > maxSeq) {
+      maxSeq = parsed;
     }
   }
-  return maxSeq + 1;
+  return maxSeq || (invoices.length ? INVOICE_SEQUENCE_BASE + invoices.length : 0);
 }
 
 // Invoice numbers are allocated from a per-shop counter inside the same
@@ -1194,7 +1196,7 @@ export async function createInvoiceAtomic(
     const sequence =
       (storedSequence > 0
         ? storedSequence
-        : Math.max(0, nextInvoiceSequence(state.invoices) - INVOICE_SEQUENCE_BASE - 1)) + 1;
+        : Math.max(0, maxInvoiceSequence(state.invoices) - INVOICE_SEQUENCE_BASE)) + 1;
     const invoiceNumber = `${prefix}-${INVOICE_SEQUENCE_BASE + sequence}`;
     const invoiceId = makeId('inv');
 
