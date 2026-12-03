@@ -233,7 +233,16 @@ service cloud.firestore {
     match /users/{userId}/paymentKeys/{key} {
       allow get: if isSignedIn() && request.auth.uid == userId;
       allow create: if isEmailVerified() && request.auth.uid == userId
-        && incoming().keys().hasOnly(['invoiceId', 'method', 'amount']);
+        && incoming().keys().hasOnly(['invoiceId', 'method', 'amount', 'paymentId'])
+        && isValidId(incoming().paymentId)
+        && !exists(/databases/$(database)/documents/payments/$(incoming().paymentId))
+        && matchesNewReceipt(incoming());
+    }
+
+    function matchesNewReceipt(marker) {
+      let receipt = getAfter(/databases/$(database)/documents/payments/$(marker.paymentId)).data;
+      return receipt.ownerId == request.auth.uid && receipt.invoiceId == marker.invoiceId
+        && receipt.amount == marker.amount && receipt.method == marker.method;
     }
 
     // Inventory Items
@@ -292,6 +301,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
       allow create: if isEmailVerified()
         && isValidId(invoiceId)
+        && !incoming().keys().hasAny(['amountPaid', 'lastPaymentId'])
         && isValidInvoice(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time

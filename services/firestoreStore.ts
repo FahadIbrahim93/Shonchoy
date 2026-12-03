@@ -1578,7 +1578,7 @@ export async function recordPaymentAtomic(
       paymentMethod: paid ? body.method : '', updatedAt: serverTimestamp(),
     });
     const receipt = { invoiceId: body.invoiceId, method: body.method, amount };
-    tx.set(marker, receipt);
+    tx.set(marker, { ...receipt, paymentId });
     tx.set(doc(db, 'payments', paymentId), {
       ...receipt, ownerId: uid, invoiceNumber: invoice.invoiceNumber,
       customerName: invoice.customerName, transactionId: cleanTxn,

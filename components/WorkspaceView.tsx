@@ -1,3 +1,4 @@
+import { due } from '../services/invoiceBalance';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -1055,7 +1056,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const handleQuickCollectionTask = (inv: Invoice) => {
     void runWithWorkspaceToken((token) => {
       const title = `Collect ${inv.invoiceNumber} from ${inv.customerName}`;
-      const notes = `Amount due: ${formatBDT(inv.total)}${
+      const notes = `Amount due: ${formatBDT(due(inv))}${
         inv.customerPhone ? ` · Phone: ${inv.customerPhone}` : ''
       }`;
       setConfirmRequest({
@@ -1926,7 +1927,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
                             <span className="font-mono font-semibold text-slate-900 tabular-nums mr-1">
-                              {formatBDT(inv.total)}
+                              {formatBDT(due(inv))}
                             </span>
                             <button
                               type="button"
@@ -1944,7 +1945,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                   `Follow up: ${inv.invoiceNumber} (${inv.customerName})`
                                 );
                                 setEventNotes(
-                                  `Unpaid balance: ${formatBDT(inv.total)}`
+                                  `Unpaid balance: ${formatBDT(due(inv))}`
                                 );
                               }}
                               className="px-2.5 py-1 text-[11px] font-medium text-slate-700 border border-slate-200 rounded-md hover:bg-slate-50"
@@ -2133,7 +2134,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                             `Follow up: ${inv.invoiceNumber} (${inv.customerName})`
                           );
                           setEventNotes(
-                            `Unpaid balance: ${formatBDT(inv.total)}`
+                            `Unpaid balance: ${formatBDT(due(inv))}`
                           );
                         }}
                         className="px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-slate-100 rounded-md hover:bg-slate-200"
