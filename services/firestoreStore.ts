@@ -6,6 +6,7 @@ import {
   getDoc,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -777,6 +778,7 @@ export function subscribeOwnerStore(
           vat: Number(data.vat || 0),
           total: Number(data.total || 0),
           paid: Boolean(data.paid),
+          amountPaid: data.amountPaid,
           paymentMethod:
             method === 'bkash' || method === 'nagad' || method === 'cash'
               ? method
@@ -1546,41 +1548,47 @@ export async function recordPaymentAtomic(
     amount: number;
   }
 ): Promise<void> {
-  const invoice = state.invoices.find((inv) => inv.id === body.invoiceId);
-  if (!invoice) throw new Error('Invoice not found.');
-  if (invoice.paid) throw new Error('This invoice is already marked as paid.');
-
   const cleanTxn = body.transactionId.trim().slice(0, 64).toUpperCase();
   if (!cleanTxn) throw new Error('Transaction ID is required.');
-  if (state.payments.some((p) => p.transactionId === cleanTxn)) {
-    throw new Error('A payment with this Transaction ID already exists.');
+  const amount = Math.round(body.amount * 100) / 100;
+  if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter a positive payment amount.');
+
+  function checkReplay(prior: { invoiceId: string; amount: number; method: string }) {
+    if (prior.invoiceId !== body.invoiceId || prior.amount !== amount || prior.method !== body.method) {
+      throw new Error('A different payment already uses this Transaction ID.');
+    }
   }
 
-  const amount = safeMoney(body.amount);
+  const historic = state.payments.find((payment) => payment.transactionId === cleanTxn);
+  if (historic) return checkReplay(historic);
+
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(cleanTxn));
+  const key = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const marker = doc(db, 'users', uid, 'paymentKeys', key);
+  const invoiceRef = doc(db, 'invoices', body.invoiceId);
   const paymentId = makeId('pay');
-  const batch = writeBatch(db);
-
-  batch.update(doc(db, 'invoices', invoice.id), {
-    paid: true,
-    paymentMethod: body.method,
-    updatedAt: serverTimestamp(),
+  await runTransaction(db, async (tx) => {
+    const prior = await tx.get(marker);
+    if (prior.exists()) {
+      const receipt = prior.data();
+      return checkReplay({ invoiceId: receipt.invoiceId, amount: receipt.amount, method: receipt.method });
+    }
+    const snap = await tx.get(invoiceRef);
+    if (!snap.exists()) throw new Error('Invoice not found.');
+    const invoice = snap.data();
+    if (invoice.paid) throw new Error('This invoice is already marked as paid.');
+    const amountPaid = (Math.round((invoice.amountPaid ?? 0) * 100) + Math.round(amount * 100)) / 100;
+    const paid = amountPaid >= invoice.total;
+    tx.update(invoiceRef, {
+      amountPaid, paid, lastPaymentId: paymentId,
+      paymentMethod: paid ? body.method : '', updatedAt: serverTimestamp(),
+    });
+    const receipt = { invoiceId: body.invoiceId, method: body.method, amount };
+    tx.set(marker, receipt);
+    tx.set(doc(db, 'payments', paymentId), {
+      ...receipt, ownerId: uid, invoiceNumber: invoice.invoiceNumber,
+      customerName: invoice.customerName, transactionId: cleanTxn,
+      status: 'completed', createdAt: serverTimestamp(),
+    });
   });
-
-  batch.set(doc(db, 'payments', paymentId), {
-    ownerId: uid,
-    invoiceId: invoice.id,
-    invoiceNumber: invoice.invoiceNumber,
-    customerName: invoice.customerName,
-    method: body.method,
-    transactionId: cleanTxn,
-    amount,
-    status: 'completed',
-    createdAt: serverTimestamp(),
-  });
-
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `payments/${paymentId}`);
-  }
 }

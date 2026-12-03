@@ -55,6 +55,7 @@ export interface InvoiceLineItem {
 }
 
 export interface Invoice {
+  amountPaid?: number;
   id: string;
   invoiceNumber: string;
   customerId?: string;

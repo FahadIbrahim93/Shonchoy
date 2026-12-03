@@ -1,3 +1,4 @@
+import { collected, due } from './services/invoiceBalance';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
@@ -219,8 +220,8 @@ const App: React.FC = () => {
     const lowStock = items.filter((it) => it.quantity <= it.lowStockThreshold);
 
     return {
-      totalRevenue: paidInvoices.reduce((s, i) => s + i.total, 0),
-      unpaidAmount: unpaidInvoices.reduce((s, i) => s + i.total, 0),
+      totalRevenue: invoices.reduce((s, i) => s + collected(i), 0),
+      unpaidAmount: unpaidInvoices.reduce((s, i) => s + due(i), 0),
       unpaidCount: unpaidInvoices.length,
       inventoryValue: items.reduce((s, it) => s + it.quantity * it.price, 0),
       totalItems: items.length,
@@ -839,7 +840,7 @@ const App: React.FC = () => {
       {selectedInvoice && (
         <InvoiceDetailModal
           locale={locale}
-          invoice={selectedInvoice}
+          invoice={invoices.find((inv) => inv.id === selectedInvoice.id) ?? selectedInvoice}
           customerEmail={resolvedSelectedCustomerEmail}
           businessProfile={profile}
           onUpdateProfile={handleUpdateProfile}
@@ -877,7 +878,7 @@ const App: React.FC = () => {
           onSettledOpenInvoice={(invId) => {
             const target = invoices.find((i) => i.id === invId);
             if (target) {
-              setSelectedInvoice({ ...target, paid: true });
+              setSelectedInvoice(target);
             }
           }}
         />

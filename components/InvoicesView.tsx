@@ -1,3 +1,4 @@
+import { due } from '../services/invoiceBalance';
 import React, { useMemo, useState } from 'react';
 import {
   Calendar,
@@ -425,6 +426,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-slate-900">
                       {formatBDT(inv.total)}
+                      {!!inv.amountPaid && !inv.paid && <div>{t.unpaid} · {formatBDT(due(inv))}</div>}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       {inv.paid ? (
