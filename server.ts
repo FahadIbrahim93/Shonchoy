@@ -1,4 +1,7 @@
 import path from 'path';
+import { getFirestore } from 'firebase-admin/firestore';
+import { ZodError } from 'zod';
+import { restoreLedger, RestoreConflict } from './server/restoreLedger.ts';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
@@ -110,6 +113,17 @@ async function startServer() {
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
   });
+  app.post('/api/v1/restore', requireAuth, express.json({ limit: '4mb' }), async (req: AuthRequest, res) => {
+    if (!req.user?.email_verified) return res.status(403).json({error: 'A verified owner account is required.'});
+    try {
+      const database = getFirestore(adminApp, firebaseConfig.firestoreDatabaseId);
+      return res.json(await restoreLedger(database, req.user.uid, req.body));
+    } catch (error) {
+      if (error instanceof ZodError) return res.status(400).json({error: 'Invalid backup at ' + error.issues[0].path.join('.')});
+      if (error instanceof RestoreConflict) return res.status(409).json({error: error.message});
+      return res.status(409).json({error: 'Restore could not commit. Check database access, backup size and record conflicts.'});
+    }
+  });
   app.use(express.json({ limit: '100kb' }));
 
   // Authenticated Server-Side Gemini AI Assistant Endpoint
@@ -171,7 +185,7 @@ async function startServer() {
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
+    app.get('/{*path}', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

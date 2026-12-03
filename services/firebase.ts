@@ -28,32 +28,35 @@ export const auth = getAuth(app);
 
 export { WORKSPACE_SCOPES };
 
-export const googleAuthProvider = applyWorkspaceScopesToProvider(
+const signInProvider = new GoogleAuthProvider();
+const workspaceProvider = applyWorkspaceScopesToProvider(
   new GoogleAuthProvider()
 );
 
 // Strict in-memory token cache (never stored in localStorage or sessionStorage).
 let cachedWorkspaceAccessToken: string | null = null;
-let isWorkspacePopupActive = false;
+let tokenOwner: string | null = null;
 const tokenListeners = new Set<(token: string | null) => void>();
 
 function notifyTokenListeners() {
   for (const listener of tokenListeners) {
-    listener(cachedWorkspaceAccessToken);
+    listener(getWorkspaceAccessToken());
   }
 }
 
-export function setWorkspaceAccessToken(token: string | null): void {
+function setWorkspaceAccessToken(token: string, uid: string): void {
+  tokenOwner = uid;
   cachedWorkspaceAccessToken = token;
   notifyTokenListeners();
 }
 
 export function getWorkspaceAccessToken(): string | null {
-  return cachedWorkspaceAccessToken;
+  return tokenOwner === auth.currentUser?.uid ? cachedWorkspaceAccessToken : null;
 }
 
 export function clearWorkspaceAccessToken(): void {
   if (cachedWorkspaceAccessToken !== null) {
+    tokenOwner = null;
     cachedWorkspaceAccessToken = null;
     notifyTokenListeners();
   }
@@ -63,7 +66,7 @@ export function subscribeWorkspaceToken(
   listener: (token: string | null) => void
 ): () => void {
   tokenListeners.add(listener);
-  listener(cachedWorkspaceAccessToken);
+  listener(getWorkspaceAccessToken());
   return () => {
     tokenListeners.delete(listener);
   };
@@ -73,7 +76,7 @@ export function initAuth(
   onUserChange: (user: User | null) => void
 ): () => void {
   return onAuthStateChanged(auth, (user) => {
-    if (!user && !isWorkspacePopupActive) {
+    if (tokenOwner !== user?.uid) {
       clearWorkspaceAccessToken();
     }
     onUserChange(user);
@@ -84,43 +87,25 @@ export async function signInWithGoogleWorkspace(): Promise<{
   user: User;
   accessToken: string | null;
 }> {
-  isWorkspacePopupActive = true;
-  try {
-    const result = await signInWithPopup(auth, googleAuthProvider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    const token = credential?.accessToken ?? null;
-    setWorkspaceAccessToken(token);
-    return { user: result.user, accessToken: token };
-  } finally {
-    isWorkspacePopupActive = false;
-  }
+  const result = await signInWithPopup(auth, signInProvider);
+  return { user: result.user, accessToken: null };
 }
 
 export async function connectWorkspaceSession(): Promise<string> {
-  isWorkspacePopupActive = true;
-  try {
-    const result = auth.currentUser
-      ? await reauthenticateWithPopup(auth.currentUser, googleAuthProvider)
-      : await signInWithPopup(auth, googleAuthProvider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    const token = credential?.accessToken;
-    if (!token) {
-      throw new Error(
-        'Google Workspace permissions were not granted. Please accept the requested permissions to connect.'
-      );
-    }
-    setWorkspaceAccessToken(token);
-    return token;
-  } finally {
-    isWorkspacePopupActive = false;
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sign in before connecting Google Workspace.');
+  const result = await reauthenticateWithPopup(user, workspaceProvider);
+  if (auth.currentUser?.uid !== user.uid || result.user.uid !== user.uid) {
+    throw new Error('The signed-in account changed. Please reconnect Google Workspace.');
   }
+  const token = GoogleAuthProvider.credentialFromResult(result)?.accessToken;
+  if (!token) throw new Error('Reconnect Google Workspace and grant the requested permissions.');
+  setWorkspaceAccessToken(token, user.uid);
+  return token;
 }
 
 export async function ensureWorkspaceSessionToken(): Promise<string> {
-  if (cachedWorkspaceAccessToken) {
-    return cachedWorkspaceAccessToken;
-  }
-  return connectWorkspaceSession();
+  return getWorkspaceAccessToken() ?? connectWorkspaceSession();
 }
 
 export async function signOutWorkspace(): Promise<void> {

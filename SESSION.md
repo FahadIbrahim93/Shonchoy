@@ -1,0 +1,61 @@
+# Invoice payments and concurrent stock sales
+
+Local branch `fix/payment-and-stock` uses the isolated checkout of `https://github.com/FahadIbrahim93/Shonchoy.git`. Base main SHA is `fab9384931a14947c861bcd6dd123472209a3ea9`. Final tested code SHA is `740b2eb758c923cb783ffff8e73e4ba8aef12685`. This session note follows the code commit.
+
+## Starting state
+
+Checked `git remote -v`, `git branch -av`, `git worktree list`, `git status --short`, `git log --all --oneline` and the public open PR list. Main was clean. The historical cursor branches predate the Firebase persistence code. The only open PR was #3, a documentation change. Neither AGENTS.md nor SESSION.md was present.
+
+## Regression evidence
+
+Ran `node --test tests/store.test.mjs` against disposable synthetic records before each fix.
+
+- The payment test first failed at the invoice status assertion with `true !== false` after submitting BDT 400 against BDT 1,000. Payment commit `2fd749019db66660d0a5546ecd3a2eea77ece5c2` passed that regression. The test submits concurrent copies of the first payment and repeats it again after settlement.
+- After adding the stock test, two sales fulfilled where one was expected (`2 !== 1`). With stock commit `d5bd2cbb12fbd9e39081da83890380a7b9c744c4`, both tests passed. The stock fixture includes immediate payment so the losing sale also exercises customer and receipt rollback.
+- Final code binds each owner-scoped retry key to the new receipt and uses installment balances in the reporting paths. No migration ran. Legacy invoices retain their recorded status and existing receipts. The existing form permits an amount above the balance. No new overpayment restriction or historical correction was introduced.
+
+## Browser and Firestore
+
+Tested the real App, modals, Firestore SDK, snapshot listeners and repository rules in Chromium with two independent browser contexts. A test-only build substituted a synthetic signed-in user and the loopback Firestore connection. Used Firestore emulator v1.19.8, synthetic merchant and a five-unit item at BDT 250. No hosted services or live records were needed.
+
+- Two New Invoice forms each submitted four units. One saved. The other displayed “Insufficient stock for Fixture widget (available: 1).”
+- On the saved invoice, Record Payment submitted FIRST for BDT 400, replayed FIRST for BDT 400, then submitted SECOND for BDT 600. Invoice detail showed BDT 600, 600 and 0 due. Overview showed BDT 400, 400 and 1,000 collected. Customer unpaid balance matched invoice detail at each stage. Payments contained one, one and two rows respectively.
+- A final loopback REST read found one inventory record at quantity one, one customer, one paid invoice with amountPaid 1000, and exactly two payment rows with amounts 400 and 600.
+
+The browser harness, seed, final output, build log and baseline/final type-check output are saved in `/workspace/scratch/shonchoy-verification/`. Commands used for the final browser run, from the repository with those harness files copied to /tmp, were:
+
+```sh
+java -jar /tmp/shon-firestore.jar --host 127.0.0.1 --port 8713 --rules firestore.rules --project_id demo-shonchoy
+# In a second shell, with a fresh emulator:
+mkdir -p /tmp/shon-ui
+cp /workspace/scratch/shonchoy-verification/index.html /tmp/shon-ui/
+node /tmp/shon-browser.cjs
+python /tmp/shon-seed.py
+python -m http.server 8712 --bind 127.0.0.1 -d /tmp/shon-ui
+# In a third shell:
+python -u /tmp/shon-flow.py
+```
+
+## Build and remaining checks
+
+`npm ci --cache /tmp/shon-npm` failed because main's npm lockfile lacks declared dependencies. Used `npm install --package-lock=false --cache /tmp/shon-npm --no-audit --no-fund` without changing either lockfile. `npm run build`, `npm run lint:rules`, `node --test tests/store.test.mjs` and `git diff --check` passed. `npm run lint` still reports the same six TypeScript diagnostics seen in a detached checkout of base main with the same dependencies: three in WorkspaceView and three in workspaceApi. Hosted auth, hosted integrations and deployment were outside this local verification. Existing discrepant historical receipts would need a separate decision before repair.
+
+## Google Workspace connection follow-up
+
+On local branch `fix/google-workspace-connection`, ordinary Google login now requests identity access and Workspace Connect requests the configured scopes for the current Firebase user. Switching accounts invalidates cached access, including a switch during the consent popup. README documents the matching Firebase and Google Cloud settings. Ran `node --test tests/*.test.mjs` with a disposable Google provider and `npm run build`. Hosted console state and real Google consent/API calls remain unverified under the local-only scope.
+
+## Engineering and pilot checklist, 3 December 2026
+
+Checked the GitHub issue and PR lists. Only the documentation PR #3 was open, the current main had no Actions workflows, and the two prior PRs were merged on older revisions. Branch `fix/engineering-readiness` contains the payment, stock and Google connection changes above. Verified code commit `c00d81e` in an independent detached worktree against the original base `fab9384931a14947c861bcd6dd123472209a3ea9`.
+
+| Check | Actual result |
+| --- | --- |
+| Clean install | `npm ci --cache /tmp/shon-npm --no-audit --no-fund` installed 515 packages in the clean checkout. |
+| Types and runtime | `npm run verify` passed TypeScript with zero errors, rules lint, all three regression tests, Vite production build and Node production smoke test. Home and a deep link returned the SPA. Unauthenticated restore returned HTTP 401. Previously production startup threw a wildcard route error. |
+| CI | Local workflow file runs the checks on push and PR, plus a checksum-verified loopback Firestore emulator and integration test. Hosted Actions has not run this local branch. |
+| First shop | The emulator test created an owner profile with onboarding pending and zero items, customers, invoices and payments. Existing merchant data was not migrated. |
+| Shop isolation | Two test users used the production rules on a disposable Firestore emulator. Owner B saw zero rows and got permission-denied on reads and writes targeting A's items, customers, invoices and receipts. In Chromium switching directly from A's open invoice to a fresh B removed the invoice and customer, showed setup and zero revenue. |
+| Recovery | `FIRESTORE_EMULATOR_HOST=127.0.0.1:8713 npm run test:emulator` passed. A synthetic partial invoice, customer, stock and receipt restored into the original owner's empty ledger. Repeat restore made no duplicate. A different owner and a conflicting nonempty restore were rejected. One unit, BDT 400 paid and BDT 600 due reconciled. Retrying the restored payment and then paying BDT 600 produced two receipts and a paid invoice. |
+| Payment and stock | Prior two-session UI/emulator evidence above; both persistence regressions passed again at the verified code commit. |
+
+Restore accepts exported ledger JSON up to 4 MB, preserves original record IDs and invoice/payment dates, and commits atomically. Product exports contain an updated date only, so restore uses that date for item creation. Recovery is scoped to the original owner's ledger and leaves business settings alone. Live OAuth grants, hosted Firestore rules, deployed server credentials, a Google Drive-to-production restore and hosted CI remain unverified. No remote write, merge or deployment was performed.

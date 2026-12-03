@@ -1,3 +1,4 @@
+import { due } from '../services/invoiceBalance';
 import React, { useEffect, useState } from 'react';
 import {
   Calendar,
@@ -1193,6 +1194,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                 <span>{t.total}</span>
                 <span className="font-mono tabular-nums">{formatBDT(invoice.total)}</span>
               </div>
+              <div className="flex justify-between"><span>{locale === 'bn' ? 'বকেয়া' : 'Balance due'}</span><span>{formatBDT(due(invoice))}</span></div>
             </div>
           </div>
 
@@ -1458,7 +1460,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   const [invoiceId, setInvoiceId] = useState(initialInv?.id || '');
   const [method, setMethod] = useState<PaymentMethod>('bkash');
   const [transactionId, setTransactionId] = useState('');
-  const [amount, setAmount] = useState(initialInv?.total || 0);
+  const [amount, setAmount] = useState(initialInv ? due(initialInv) : 0);
   const [openReceiptAfter, setOpenReceiptAfter] = useState(true);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -1466,7 +1468,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   const handleInvoiceChange = (nextId: string) => {
     setInvoiceId(nextId);
     const inv = unpaidInvoices.find((i) => i.id === nextId);
-    if (inv) setAmount(inv.total);
+    if (inv) setAmount(due(inv));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -1532,7 +1534,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                 >
                   {unpaidInvoices.map((inv) => (
                     <option key={inv.id} value={inv.id}>
-                      {inv.invoiceNumber} — {inv.customerName} ({formatBDT(inv.total)})
+                      {inv.invoiceNumber} — {inv.customerName} ({formatBDT(due(inv))})
                     </option>
                   ))}
                 </select>

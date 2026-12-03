@@ -1,3 +1,4 @@
+import { due } from '../services/invoiceBalance';
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -161,8 +162,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                   const linked = invoicesByCustomer.get(c.id) || [];
                   const totalBilled = linked.reduce((s, inv) => s + inv.total, 0);
                   const unpaidBalance = linked
-                    .filter((inv) => !inv.paid)
-                    .reduce((s, inv) => s + inv.total, 0);
+                    .reduce((s, inv) => s + due(inv), 0);
 
                   return (
                     <tr

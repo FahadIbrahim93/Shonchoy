@@ -40,7 +40,7 @@ An invoice, inventory, customer ledger, bKash/Nagad/Cash payment tracking, Googl
 ├── services/
 │   ├── googleWorkspaceAuth.ts            # Canonical Google Workspace OAuth2 scope catalog & workflow helpers
 │   ├── firebase.ts                       # Firebase Auth/Firestore init, in-memory Workspace token cache & error wrapper
-│   ├── firestoreStore.ts                 # Firestore seeding, realtime listeners, atomic batch mutations & deduped imports
+│   ├── firestoreStore.ts                 # Empty-shop initialization, realtime listeners, transactional sales and payments & deduped imports
 │   ├── invoicePdf.ts                     # Pure-TypeScript multi-page PDF 1.4 generator, Unicode detector & downloader
 │   ├── gmailInvoiceService.ts            # Gmail API multipart/mixed MIME builder (bilingual drafts, Reply-To, bulk reminders)
 │   ├── workspaceInvoiceSync.ts           # Unified 5-tab Google Sheets sync, Drive JSON upsert & snapshot parser
@@ -126,3 +126,21 @@ git branch -M main
 git remote add origin <your-github-repo-url>
 git push -u origin main --force-with-lease
 ```
+
+### Connecting Google Workspace
+
+Sign in to Shonchoy with Google, open **Google Workspace**, and use the connect button with the same account. Basic sign-in requests identity access. Connecting Workspace requests the six scopes listed in `services/googleWorkspaceAuth.ts`. After a reload, reconnect when using a Workspace action. The Google access token stays in memory.
+
+For the project identified by `projectId` in `firebase-applet-config.json`, the project administrator can verify the following settings:
+
+1. In Firebase Authentication, enable the Google sign-in provider and check that the app hostname is in Authorized domains. Match the web OAuth client to this Firebase project. For the checked-in Firebase auth domain, the OAuth redirect URI is `https://gen-lang-client-0316658005.firebaseapp.com/__/auth/handler`.
+2. In Google Cloud, enable the Drive, Sheets, Docs, Gmail, Calendar and Tasks APIs used by the Workspace hub. In Google Auth Platform, configure Branding, Audience and Data Access for the matching OAuth client. For an external app in Testing, add the intended test account to Test users.
+3. In the app, connect with the test account and open Sheets/Drive to list app files. An empty list on a new account is expected. Verify Calendar and Tasks through the communications tab. Sending an email or creating a file requires a separate user action.
+
+[Firebase Google sign-in setup](https://firebase.google.com/docs/auth/web/google-signin) · [Workspace OAuth consent setup](https://developers.google.com/workspace/guides/configure-oauth-consent)
+
+### Local release checks and ledger recovery
+
+Use Node 24 and npm. Run `npm ci` and `npm run verify` for type checks, rules lint, regression tests, production build and startup smoke tests. The Engineering checks workflow also runs `npm run test:emulator` with Firestore rules loaded into a disposable loopback emulator.
+
+New merchant accounts start with empty books. In Google Workspace, inspect the original shop's JSON backup and choose **Restore full ledger** to recover stock, customers, invoices and receipts together. The server verifies the Firebase user and backup owner and requires an empty destination. It preserves record IDs and historical invoice/payment dates. A repeated successful request returns the previous result. The restore endpoint accepts JSON up to 4 MB and requires the server's Firebase Admin identity to have access to the configured named Firestore database.

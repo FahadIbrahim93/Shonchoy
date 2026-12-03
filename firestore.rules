@@ -150,7 +150,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'invoiceNumber', 'customerId', 'customerName', 'customerPhone',
           'customerAddress', 'items', 'subtotal', 'vatRate', 'vat', 'total',
-          'paid', 'paymentMethod', 'createdAt', 'updatedAt'
+          'paid', 'paymentMethod', 'amountPaid', 'lastPaymentId', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
@@ -230,6 +230,21 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /users/{userId}/paymentKeys/{key} {
+      allow get: if isSignedIn() && request.auth.uid == userId;
+      allow create: if isEmailVerified() && request.auth.uid == userId
+        && incoming().keys().hasOnly(['invoiceId', 'method', 'amount', 'paymentId'])
+        && isValidId(incoming().paymentId)
+        && !exists(/databases/$(database)/documents/payments/$(incoming().paymentId))
+        && matchesNewReceipt(incoming());
+    }
+
+    function matchesNewReceipt(marker) {
+      let receipt = getAfter(/databases/$(database)/documents/payments/$(marker.paymentId)).data;
+      return receipt.ownerId == request.auth.uid && receipt.invoiceId == marker.invoiceId
+        && receipt.amount == marker.amount && receipt.method == marker.method;
+    }
+
     // Inventory Items
     match /items/{itemId} {
       allow get: if isSignedIn() && isValidId(itemId) && isOwner(existing().ownerId);
@@ -286,6 +301,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
       allow create: if isEmailVerified()
         && isValidId(invoiceId)
+        && !incoming().keys().hasAny(['amountPaid', 'lastPaymentId'])
         && isValidInvoice(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
@@ -299,9 +315,19 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && existing().paid == false
-        && incoming().paid == true
-        && incoming().diff(existing()).affectedKeys().hasOnly(['paid', 'paymentMethod', 'updatedAt']);
+        && isValidId(incoming().lastPaymentId)
+        && !exists(/databases/$(database)/documents/payments/$(incoming().lastPaymentId))
+        && installmentMatches(invoiceId, incoming().lastPaymentId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['paid', 'paymentMethod', 'amountPaid', 'lastPaymentId', 'updatedAt']);
       allow delete: if isEmailVerified() && isValidId(invoiceId) && isOwner(existing().ownerId);
+    }
+
+    function installmentMatches(invoiceId, paymentId) {
+      let receipt = getAfter(/databases/$(database)/documents/payments/$(paymentId)).data;
+      return receipt.invoiceId == invoiceId && receipt.ownerId == request.auth.uid
+        && receipt.status == 'completed'
+        && math.round(incoming().amountPaid * 100) == math.round(existing().get('amountPaid', 0) * 100) + math.round(receipt.amount * 100)
+        && incoming().paid == (incoming().amountPaid >= incoming().total);
     }
 
     // Payments (linked atomically to owner-owned paid invoice; immutable once completed)
@@ -314,7 +340,9 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && existsAfter(/databases/$(database)/documents/invoices/$(incoming().invoiceId))
         && getAfter(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data.ownerId == request.auth.uid
-        && getAfter(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data.paid == true;
+        && (getAfter(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data.get('lastPaymentId', '') == paymentId
+          || (!exists(/databases/$(database)/documents/invoices/$(incoming().invoiceId))
+            && getAfter(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data.paid == true));
       allow update: if false;
       allow delete: if isEmailVerified() && isValidId(paymentId) && isOwner(existing().ownerId);
     }

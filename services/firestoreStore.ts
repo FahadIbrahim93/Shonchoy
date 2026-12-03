@@ -6,6 +6,7 @@ import {
   getDoc,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -226,7 +227,7 @@ function mapUserProfileDoc(
   };
 }
 
-export async function ensureUserProfileAndSeed(user: User): Promise<void> {
+export async function ensureUserProfile(user: User): Promise<void> {
   const userPath = `users/${user.uid}`;
   const userRef = doc(db, 'users', user.uid);
   const email = (user.email || 'owner@shonchoy.local').slice(0, 254);
@@ -327,342 +328,18 @@ export async function ensureUserProfileAndSeed(user: User): Promise<void> {
     return;
   }
 
-  const nowIso = new Date().toISOString();
-  const day = 86_400_000;
-  const isoOffset = (daysAgo: number) =>
-    new Date(Date.now() - daysAgo * day).toISOString();
-
-  const itemIds = [
-    makeId('itm'),
-    makeId('itm'),
-    makeId('itm'),
-    makeId('itm'),
-    makeId('itm'),
-    makeId('itm'),
-  ];
-  const custIds = [
-    makeId('cust'),
-    makeId('cust'),
-    makeId('cust'),
-    makeId('cust'),
-    makeId('cust'),
-  ];
-  const invIds = [
-    makeId('inv'),
-    makeId('inv'),
-    makeId('inv'),
-    makeId('inv'),
-    makeId('inv'),
-  ];
-
-  const batch = writeBatch(db);
-
-  batch.set(userRef, {
-    uid: user.uid,
-    email,
-    displayName: authDisplayName,
-    role: 'owner',
-    ...defaults,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
+  await runTransaction(db, async (tx) => {
+    if ((await tx.get(userRef)).exists()) return;
+    tx.set(userRef, {
+      uid: user.uid,
+      email,
+      displayName: authDisplayName,
+      role: 'owner',
+      ...defaults,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
   });
-
-  const seedItems = [
-    {
-      id: itemIds[0],
-      name: 'Miniket Premium Rice (50kg)',
-      sku: 'SHN-RICE-050',
-      category: 'Staples',
-      quantity: 42,
-      price: 3450,
-      lowStockThreshold: 12,
-    },
-    {
-      id: itemIds[1],
-      name: 'Soybean Cooking Oil (5L)',
-      sku: 'SHN-OIL-005',
-      category: 'Cooking Essentials',
-      quantity: 8,
-      price: 880,
-      lowStockThreshold: 15,
-    },
-    {
-      id: itemIds[2],
-      name: 'Sylhet Loose Leaf Tea (1kg)',
-      sku: 'SHN-TEA-001',
-      category: 'Beverages',
-      quantity: 64,
-      price: 520,
-      lowStockThreshold: 10,
-    },
-    {
-      id: itemIds[3],
-      name: 'Deshi Red Lentils (25kg)',
-      sku: 'SHN-DAL-025',
-      category: 'Staples',
-      quantity: 6,
-      price: 3100,
-      lowStockThreshold: 10,
-    },
-    {
-      id: itemIds[4],
-      name: 'Pure Mustard Oil (1L)',
-      sku: 'SHN-OIL-001',
-      category: 'Cooking Essentials',
-      quantity: 35,
-      price: 320,
-      lowStockThreshold: 12,
-    },
-    {
-      id: itemIds[5],
-      name: 'Thermal POS Receipt Rolls (20pk)',
-      sku: 'SHN-SUP-020',
-      category: 'Store Supplies',
-      quantity: 19,
-      price: 750,
-      lowStockThreshold: 8,
-    },
-  ];
-
-  for (const item of seedItems) {
-    batch.set(doc(db, 'items', item.id), {
-      ownerId: user.uid,
-      name: item.name,
-      sku: item.sku,
-      category: item.category,
-      quantity: item.quantity,
-      price: item.price,
-      lowStockThreshold: item.lowStockThreshold,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  }
-
-  const seedCustomers = [
-    {
-      id: custIds[0],
-      name: 'Rahman General Store',
-      phone: '+880 1711-482910',
-      currentAddress: 'House 14, Road 7, Banani Bazar, Dhaka 1213',
-      addressHistory: [
-        {
-          address: 'Shop 9, Gulshan-1 DCC Market, Dhaka 1212',
-          recordedAt: isoOffset(90),
-          note: 'Original shop location',
-        },
-        {
-          address: 'House 14, Road 7, Banani Bazar, Dhaka 1213',
-          recordedAt: isoOffset(18),
-          note: 'Expanded main warehouse',
-        },
-      ],
-    },
-    {
-      id: custIds[1],
-      name: 'Nadia Traders, Mirpur',
-      phone: '+880 1819-304112',
-      currentAddress: 'Plot 22, Section 10, Mirpur, Dhaka 1216',
-      addressHistory: [
-        {
-          address: 'Plot 22, Section 10, Mirpur, Dhaka 1216',
-          recordedAt: isoOffset(60),
-          note: 'Primary storefront',
-        },
-      ],
-    },
-    {
-      id: custIds[2],
-      name: 'Green Mart Dhanmondi',
-      phone: '+880 1912-774520',
-      currentAddress: 'House 48, Satmasjid Road, Dhanmondi, Dhaka 1209',
-      addressHistory: [
-        {
-          address: 'Road 27, Dhanmondi, Dhaka 1209',
-          recordedAt: isoOffset(120),
-          note: 'Initial branch',
-        },
-        {
-          address: 'House 48, Satmasjid Road, Dhanmondi, Dhaka 1209',
-          recordedAt: isoOffset(25),
-          note: 'Relocated showroom',
-        },
-      ],
-    },
-    {
-      id: custIds[3],
-      name: 'Bismillah Super Shop',
-      phone: '+880 1670-991244',
-      currentAddress: '108 Elephant Road, New Market, Dhaka 1205',
-      addressHistory: [
-        {
-          address: '108 Elephant Road, New Market, Dhaka 1205',
-          recordedAt: isoOffset(45),
-          note: 'Primary delivery address',
-        },
-      ],
-    },
-    {
-      id: custIds[4],
-      name: 'Uttara Fresh Corner',
-      phone: '+880 1755-612098',
-      currentAddress: 'Sector 7, Lake Drive Road, Uttara, Dhaka 1230',
-      addressHistory: [
-        {
-          address: 'Sector 7, Lake Drive Road, Uttara, Dhaka 1230',
-          recordedAt: isoOffset(30),
-          note: 'Primary storefront',
-        },
-      ],
-    },
-  ];
-
-  for (const cust of seedCustomers) {
-    batch.set(doc(db, 'customers', cust.id), {
-      ownerId: user.uid,
-      name: cust.name,
-      phone: cust.phone,
-      currentAddress: cust.currentAddress,
-      addressHistory: cust.addressHistory,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  }
-
-  const seedInvoices = [
-    {
-      id: invIds[0],
-      invoiceNumber: 'INV-2026-1001',
-      customerId: custIds[0],
-      customerName: seedCustomers[0].name,
-      customerPhone: seedCustomers[0].phone,
-      customerAddress: seedCustomers[0].currentAddress,
-      items: [
-        { itemId: itemIds[0], name: seedItems[0].name, sku: seedItems[0].sku, quantity: 5, price: 3450 },
-        { itemId: itemIds[1], name: seedItems[1].name, sku: seedItems[1].sku, quantity: 10, price: 880 },
-      ],
-      subtotal: 26050,
-      vatRate: 5,
-      vat: 1302.5,
-      total: 27352.5,
-      paid: true,
-      paymentMethod: 'bkash' as const,
-      txnId: 'BKS9F28K41M',
-    },
-    {
-      id: invIds[1],
-      invoiceNumber: 'INV-2026-1002',
-      customerId: custIds[1],
-      customerName: seedCustomers[1].name,
-      customerPhone: seedCustomers[1].phone,
-      customerAddress: seedCustomers[1].currentAddress,
-      items: [
-        { itemId: itemIds[2], name: seedItems[2].name, sku: seedItems[2].sku, quantity: 14, price: 520 },
-        { itemId: itemIds[4], name: seedItems[4].name, sku: seedItems[4].sku, quantity: 12, price: 320 },
-      ],
-      subtotal: 11120,
-      vatRate: 5,
-      vat: 556,
-      total: 11676,
-      paid: true,
-      paymentMethod: 'nagad' as const,
-      txnId: 'NGD44109822',
-    },
-    {
-      id: invIds[2],
-      invoiceNumber: 'INV-2026-1003',
-      customerId: custIds[2],
-      customerName: seedCustomers[2].name,
-      customerPhone: seedCustomers[2].phone,
-      customerAddress: seedCustomers[2].currentAddress,
-      items: [
-        { itemId: itemIds[3], name: seedItems[3].name, sku: seedItems[3].sku, quantity: 6, price: 3100 },
-        { itemId: itemIds[5], name: seedItems[5].name, sku: seedItems[5].sku, quantity: 4, price: 750 },
-      ],
-      subtotal: 21600,
-      vatRate: 5,
-      vat: 1080,
-      total: 22680,
-      paid: false,
-      paymentMethod: '' as const,
-    },
-    {
-      id: invIds[3],
-      invoiceNumber: 'INV-2026-1004',
-      customerId: custIds[3],
-      customerName: seedCustomers[3].name,
-      customerPhone: seedCustomers[3].phone,
-      customerAddress: seedCustomers[3].currentAddress,
-      items: [
-        { itemId: itemIds[0], name: seedItems[0].name, sku: seedItems[0].sku, quantity: 4, price: 3450 },
-        { itemId: itemIds[2], name: seedItems[2].name, sku: seedItems[2].sku, quantity: 8, price: 520 },
-      ],
-      subtotal: 17960,
-      vatRate: 5,
-      vat: 898,
-      total: 18858,
-      paid: true,
-      paymentMethod: 'cash' as const,
-      txnId: 'CSH-20261115-01',
-    },
-    {
-      id: invIds[4],
-      invoiceNumber: 'INV-2026-1005',
-      customerId: custIds[4],
-      customerName: seedCustomers[4].name,
-      customerPhone: seedCustomers[4].phone,
-      customerAddress: seedCustomers[4].currentAddress,
-      items: [
-        { itemId: itemIds[1], name: seedItems[1].name, sku: seedItems[1].sku, quantity: 6, price: 880 },
-        { itemId: itemIds[4], name: seedItems[4].name, sku: seedItems[4].sku, quantity: 10, price: 320 },
-      ],
-      subtotal: 8480,
-      vatRate: 5,
-      vat: 424,
-      total: 8904,
-      paid: false,
-      paymentMethod: '' as const,
-    },
-  ];
-
-  for (const inv of seedInvoices) {
-    batch.set(doc(db, 'invoices', inv.id), {
-      ownerId: user.uid,
-      invoiceNumber: inv.invoiceNumber,
-      customerId: inv.customerId,
-      customerName: inv.customerName,
-      customerPhone: inv.customerPhone,
-      customerAddress: inv.customerAddress,
-      items: inv.items,
-      subtotal: inv.subtotal,
-      vatRate: inv.vatRate,
-      vat: inv.vat,
-      total: inv.total,
-      paid: inv.paid,
-      paymentMethod: inv.paymentMethod,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    if (inv.paid && inv.paymentMethod && inv.txnId) {
-      batch.set(doc(db, 'payments', makeId('pay')), {
-        ownerId: user.uid,
-        invoiceId: inv.id,
-        invoiceNumber: inv.invoiceNumber,
-        customerName: inv.customerName,
-        method: inv.paymentMethod,
-        transactionId: inv.txnId,
-        amount: inv.total,
-        status: 'completed',
-        createdAt: serverTimestamp(),
-      });
-    }
-  }
-
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `users/${user.uid} (seed batch ${nowIso})`);
-  }
 }
 
 export function subscribeOwnerStore(
@@ -777,6 +454,7 @@ export function subscribeOwnerStore(
           vat: Number(data.vat || 0),
           total: Number(data.total || 0),
           paid: Boolean(data.paid),
+          amountPaid: data.amountPaid,
           paymentMethod:
             method === 'bkash' || method === 'nagad' || method === 'cash'
               ? method
@@ -1325,197 +1003,191 @@ export async function createInvoiceAtomic(
     requestedTotals.set(invItem.id, (requestedTotals.get(invItem.id) || 0) + qty);
   }
 
-  for (const [itemId, totalQty] of requestedTotals.entries()) {
-    const invItem = state.items.find((it) => it.id === itemId)!;
-    if (invItem.quantity < totalQty) {
-      throw new Error(
-        `Insufficient stock for ${invItem.name} (available: ${invItem.quantity}).`
-      );
-    }
-  }
-
   const cleanPhone = (body.customerPhone || '').trim().slice(0, 40);
   const cleanEmail = normalizeCustomerEmail(body.customerEmail, true);
   const cleanAddress = (body.customerAddress || '').trim().slice(0, 300);
   const nowIso = new Date().toISOString();
 
-  const batch = writeBatch(db);
-
-  // 1. Update stock quantities
-  for (const [itemId, totalQty] of requestedTotals.entries()) {
-    const invItem = state.items.find((it) => it.id === itemId)!;
-    batch.update(doc(db, 'items', itemId), {
-      quantity: invItem.quantity - totalQty,
-      updatedAt: serverTimestamp(),
-    });
-  }
-
-  // Authoritative unit prices from inventory
-  const resolvedLines: InvoiceLineItem[] = body.items.map((line) => {
-    const invItem = state.items.find((it) => it.id === line.itemId)!;
-    return {
-      itemId: invItem.id,
-      name: invItem.name,
-      sku: invItem.sku,
-      quantity: Math.trunc(Number(line.quantity)),
-      price: invItem.price,
-    };
-  });
-
-  // 2. Link or create Customer atomically
-  const matchedCustomer = body.customerId
-    ? state.customers.find((c) => c.id === body.customerId)
-    : state.customers.find(
-        (c) =>
-          c.name.toLowerCase() === cleanName.toLowerCase() ||
-          (cleanPhone && c.phone === cleanPhone) ||
-          (cleanEmail && (c.email || '').toLowerCase() === cleanEmail.toLowerCase())
-      );
-
-  let resolvedCustomerId: string;
-  let resolvedPhone = cleanPhone;
-  let resolvedEmail = cleanEmail;
-  let resolvedAddress = cleanAddress;
-
-  if (matchedCustomer) {
-    resolvedCustomerId = matchedCustomer.id;
-    resolvedPhone = cleanPhone || matchedCustomer.phone;
-    resolvedEmail = cleanEmail || normalizeCustomerEmail(matchedCustomer.email, false);
-    resolvedAddress = cleanAddress || matchedCustomer.currentAddress;
-
-    const needsAddressUpdate =
-      Boolean(cleanAddress) &&
-      cleanAddress.toLowerCase() !==
-        matchedCustomer.currentAddress.trim().toLowerCase();
-    const needsPhoneUpdate = Boolean(cleanPhone) && !matchedCustomer.phone;
-    const needsEmailUpdate =
-      Boolean(cleanEmail) &&
-      cleanEmail.toLowerCase() !== (matchedCustomer.email || '').trim().toLowerCase();
-
-    if (needsAddressUpdate || needsPhoneUpdate || needsEmailUpdate) {
-      const nextHistory = [...matchedCustomer.addressHistory];
-      if (needsAddressUpdate) {
-        nextHistory.push({
-          address: cleanAddress,
-          recordedAt: nowIso,
-          note: 'Updated via invoice',
-        });
+  return runTransaction(db, async (tx) => {
+    const inventory = new Map<string, Pick<InventoryItem, 'id' | 'quantity' | 'name' | 'sku' | 'price'>>();
+    for (const [id, requested] of requestedTotals) {
+      const snap = await tx.get(doc(db, 'items', id));
+      if (!snap.exists()) throw new Error('Inventory item no longer exists.');
+      const { quantity, name, sku, price } = snap.data();
+      if (quantity < requested) {
+        throw new Error(`Insufficient stock for ${name} (available: ${quantity}).`);
       }
-      batch.update(doc(db, 'customers', matchedCustomer.id), {
-        phone: resolvedPhone,
-        email: resolvedEmail,
-        currentAddress: resolvedAddress,
-        addressHistory: nextHistory.slice(-50),
+      inventory.set(id, { id, quantity, name, sku, price });
+    }
+    // Firestore requires every transaction read to precede its first write.
+    for (const [id, requested] of requestedTotals) {
+      tx.update(doc(db, 'items', id), {
+        quantity: inventory.get(id)!.quantity - requested,
         updatedAt: serverTimestamp(),
       });
     }
-  } else {
-    resolvedCustomerId = makeId('cust');
-    const history: CustomerAddressEntry[] = cleanAddress
-      ? [
-          {
+
+    // Authoritative unit prices from inventory
+    const resolvedLines: InvoiceLineItem[] = body.items.map((line) => {
+      const invItem = inventory.get(line.itemId)!;
+      return {
+        itemId: invItem.id,
+        name: invItem.name,
+        sku: invItem.sku,
+        quantity: Math.trunc(Number(line.quantity)),
+        price: invItem.price,
+      };
+    });
+
+    // 2. Link or create Customer atomically
+    const matchedCustomer = body.customerId
+      ? state.customers.find((c) => c.id === body.customerId)
+      : state.customers.find(
+          (c) =>
+            c.name.toLowerCase() === cleanName.toLowerCase() ||
+            (cleanPhone && c.phone === cleanPhone) ||
+            (cleanEmail && (c.email || '').toLowerCase() === cleanEmail.toLowerCase())
+        );
+
+    let resolvedCustomerId: string;
+    let resolvedPhone = cleanPhone;
+    let resolvedEmail = cleanEmail;
+    let resolvedAddress = cleanAddress;
+
+    if (matchedCustomer) {
+      resolvedCustomerId = matchedCustomer.id;
+      resolvedPhone = cleanPhone || matchedCustomer.phone;
+      resolvedEmail = cleanEmail || normalizeCustomerEmail(matchedCustomer.email, false);
+      resolvedAddress = cleanAddress || matchedCustomer.currentAddress;
+
+      const needsAddressUpdate =
+        Boolean(cleanAddress) &&
+        cleanAddress.toLowerCase() !==
+          matchedCustomer.currentAddress.trim().toLowerCase();
+      const needsPhoneUpdate = Boolean(cleanPhone) && !matchedCustomer.phone;
+      const needsEmailUpdate =
+        Boolean(cleanEmail) &&
+        cleanEmail.toLowerCase() !== (matchedCustomer.email || '').trim().toLowerCase();
+
+      if (needsAddressUpdate || needsPhoneUpdate || needsEmailUpdate) {
+        const nextHistory = [...matchedCustomer.addressHistory];
+        if (needsAddressUpdate) {
+          nextHistory.push({
             address: cleanAddress,
             recordedAt: nowIso,
-            note: 'Recorded on first invoice',
-          },
-        ]
-      : [];
-    batch.set(doc(db, 'customers', resolvedCustomerId), {
+            note: 'Updated via invoice',
+          });
+        }
+        tx.update(doc(db, 'customers', matchedCustomer.id), {
+          phone: resolvedPhone,
+          email: resolvedEmail,
+          currentAddress: resolvedAddress,
+          addressHistory: nextHistory.slice(-50),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } else {
+      resolvedCustomerId = makeId('cust');
+      const history: CustomerAddressEntry[] = cleanAddress
+        ? [
+            {
+              address: cleanAddress,
+              recordedAt: nowIso,
+              note: 'Recorded on first invoice',
+            },
+          ]
+        : [];
+      tx.set(doc(db, 'customers', resolvedCustomerId), {
+        ownerId: uid,
+        name: cleanName,
+        phone: cleanPhone,
+        email: cleanEmail,
+        currentAddress: cleanAddress,
+        addressHistory: history,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    // 3. Create Invoice
+    const subtotal =
+      Math.round(
+        resolvedLines.reduce((sum, l) => sum + l.quantity * l.price, 0) * 100
+      ) / 100;
+    const safeVatRate = Math.round(vatRate * 100) / 100;
+    const vat = Math.round(subtotal * (safeVatRate / 100) * 100) / 100;
+    const total = Math.round((subtotal + vat) * 100) / 100;
+    const prefix = sanitizeInvoicePrefix(state.invoicePrefix);
+    const invoiceNumber = `${prefix}-${nextInvoiceSequence(state.invoices)}`;
+    const invoiceId = makeId('inv');
+
+    const isPaid = Boolean(body.paid);
+    const paymentMethod: PaymentMethod | '' = isPaid
+      ? body.paymentMethod || 'cash'
+      : '';
+
+    tx.set(doc(db, 'invoices', invoiceId), {
       ownerId: uid,
-      name: cleanName,
-      phone: cleanPhone,
-      email: cleanEmail,
-      currentAddress: cleanAddress,
-      addressHistory: history,
+      invoiceNumber,
+      customerId: resolvedCustomerId,
+      customerName: cleanName,
+      customerPhone: resolvedPhone,
+      customerAddress: resolvedAddress,
+      items: resolvedLines,
+      subtotal,
+      vatRate: safeVatRate,
+      vat,
+      total,
+      paid: isPaid,
+      paymentMethod,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-  }
 
-  // 3. Create Invoice
-  const subtotal =
-    Math.round(
-      resolvedLines.reduce((sum, l) => sum + l.quantity * l.price, 0) * 100
-    ) / 100;
-  const safeVatRate = Math.round(vatRate * 100) / 100;
-  const vat = Math.round(subtotal * (safeVatRate / 100) * 100) / 100;
-  const total = Math.round((subtotal + vat) * 100) / 100;
-  const prefix = sanitizeInvoicePrefix(state.invoicePrefix);
-  const invoiceNumber = `${prefix}-${nextInvoiceSequence(state.invoices)}`;
-  const invoiceId = makeId('inv');
+    // 4. Optional immediate Payment
+    if (isPaid && paymentMethod) {
+      const txnId = body.transactionId?.trim()
+        ? body.transactionId.trim().slice(0, 64).toUpperCase()
+        : `${paymentMethod.slice(0, 3).toUpperCase()}-${crypto
+            .randomUUID()
+            .slice(0, 8)
+            .toUpperCase()}`;
 
-  const isPaid = Boolean(body.paid);
-  const paymentMethod: PaymentMethod | '' = isPaid
-    ? body.paymentMethod || 'cash'
-    : '';
+      if (state.payments.some((p) => p.transactionId === txnId)) {
+        throw new Error('A payment with this Transaction ID already exists.');
+      }
 
-  batch.set(doc(db, 'invoices', invoiceId), {
-    ownerId: uid,
-    invoiceNumber,
-    customerId: resolvedCustomerId,
-    customerName: cleanName,
-    customerPhone: resolvedPhone,
-    customerAddress: resolvedAddress,
-    items: resolvedLines,
-    subtotal,
-    vatRate: safeVatRate,
-    vat,
-    total,
-    paid: isPaid,
-    paymentMethod,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-
-  // 4. Optional immediate Payment
-  if (isPaid && paymentMethod) {
-    const txnId = body.transactionId?.trim()
-      ? body.transactionId.trim().slice(0, 64).toUpperCase()
-      : `${paymentMethod.slice(0, 3).toUpperCase()}-${crypto
-          .randomUUID()
-          .slice(0, 8)
-          .toUpperCase()}`;
-
-    if (state.payments.some((p) => p.transactionId === txnId)) {
-      throw new Error('A payment with this Transaction ID already exists.');
+      tx.set(doc(db, 'payments', makeId('pay')), {
+        ownerId: uid,
+        invoiceId,
+        invoiceNumber,
+        customerName: cleanName,
+        method: paymentMethod,
+        transactionId: txnId,
+        amount: total,
+        status: 'completed',
+        createdAt: serverTimestamp(),
+      });
     }
 
-    batch.set(doc(db, 'payments', makeId('pay')), {
-      ownerId: uid,
-      invoiceId,
+    return {
+      id: invoiceId,
       invoiceNumber,
+      customerId: resolvedCustomerId,
       customerName: cleanName,
-      method: paymentMethod,
-      transactionId: txnId,
-      amount: total,
-      status: 'completed',
-      createdAt: serverTimestamp(),
-    });
-  }
-
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `invoices/${invoiceId}`);
-  }
-
-  return {
-    id: invoiceId,
-    invoiceNumber,
-    customerId: resolvedCustomerId,
-    customerName: cleanName,
-    customerPhone: resolvedPhone || undefined,
-    customerEmail: resolvedEmail || undefined,
-    customerAddress: resolvedAddress || undefined,
-    items: resolvedLines,
-    subtotal,
-    vatRate: safeVatRate,
-    vat,
-    total,
-    paid: isPaid,
-    paymentMethod: paymentMethod || undefined,
-    createdAt: nowIso,
-  };
+      customerPhone: resolvedPhone || undefined,
+      customerEmail: resolvedEmail || undefined,
+      customerAddress: resolvedAddress || undefined,
+      items: resolvedLines,
+      subtotal,
+      vatRate: safeVatRate,
+      vat,
+      total,
+      paid: isPaid,
+      paymentMethod: paymentMethod || undefined,
+      createdAt: nowIso,
+    };
+  });
 }
 
 export async function deleteInvoiceAndPayments(
@@ -1546,41 +1218,47 @@ export async function recordPaymentAtomic(
     amount: number;
   }
 ): Promise<void> {
-  const invoice = state.invoices.find((inv) => inv.id === body.invoiceId);
-  if (!invoice) throw new Error('Invoice not found.');
-  if (invoice.paid) throw new Error('This invoice is already marked as paid.');
-
   const cleanTxn = body.transactionId.trim().slice(0, 64).toUpperCase();
   if (!cleanTxn) throw new Error('Transaction ID is required.');
-  if (state.payments.some((p) => p.transactionId === cleanTxn)) {
-    throw new Error('A payment with this Transaction ID already exists.');
+  const amount = Math.round(body.amount * 100) / 100;
+  if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter a positive payment amount.');
+
+  function checkReplay(prior: { invoiceId: string; amount: number; method: string }) {
+    if (prior.invoiceId !== body.invoiceId || prior.amount !== amount || prior.method !== body.method) {
+      throw new Error('A different payment already uses this Transaction ID.');
+    }
   }
 
-  const amount = safeMoney(body.amount);
+  const historic = state.payments.find((payment) => payment.transactionId === cleanTxn);
+  if (historic) return checkReplay(historic);
+
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(cleanTxn));
+  const key = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const marker = doc(db, 'users', uid, 'paymentKeys', key);
+  const invoiceRef = doc(db, 'invoices', body.invoiceId);
   const paymentId = makeId('pay');
-  const batch = writeBatch(db);
-
-  batch.update(doc(db, 'invoices', invoice.id), {
-    paid: true,
-    paymentMethod: body.method,
-    updatedAt: serverTimestamp(),
+  await runTransaction(db, async (tx) => {
+    const prior = await tx.get(marker);
+    if (prior.exists()) {
+      const receipt = prior.data();
+      return checkReplay({ invoiceId: receipt.invoiceId, amount: receipt.amount, method: receipt.method });
+    }
+    const snap = await tx.get(invoiceRef);
+    if (!snap.exists()) throw new Error('Invoice not found.');
+    const invoice = snap.data();
+    if (invoice.paid) throw new Error('This invoice is already marked as paid.');
+    const amountPaid = (Math.round((invoice.amountPaid ?? 0) * 100) + Math.round(amount * 100)) / 100;
+    const paid = amountPaid >= invoice.total;
+    tx.update(invoiceRef, {
+      amountPaid, paid, lastPaymentId: paymentId,
+      paymentMethod: paid ? body.method : '', updatedAt: serverTimestamp(),
+    });
+    const receipt = { invoiceId: body.invoiceId, method: body.method, amount };
+    tx.set(marker, { ...receipt, paymentId });
+    tx.set(doc(db, 'payments', paymentId), {
+      ...receipt, ownerId: uid, invoiceNumber: invoice.invoiceNumber,
+      customerName: invoice.customerName, transactionId: cleanTxn,
+      status: 'completed', createdAt: serverTimestamp(),
+    });
   });
-
-  batch.set(doc(db, 'payments', paymentId), {
-    ownerId: uid,
-    invoiceId: invoice.id,
-    invoiceNumber: invoice.invoiceNumber,
-    customerName: invoice.customerName,
-    method: body.method,
-    transactionId: cleanTxn,
-    amount,
-    status: 'completed',
-    createdAt: serverTimestamp(),
-  });
-
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `payments/${paymentId}`);
-  }
 }
