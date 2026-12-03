@@ -59,3 +59,20 @@ Checked the GitHub issue and PR lists. Only the documentation PR #3 was open, th
 | Payment and stock | Prior two-session UI/emulator evidence above; both persistence regressions passed again at the verified code commit. |
 
 Restore accepts exported ledger JSON up to 4 MB, preserves original record IDs and invoice/payment dates, and commits atomically. Product exports contain an updated date only, so restore uses that date for item creation. Recovery is scoped to the original owner's ledger and leaves business settings alone. Live OAuth grants, hosted Firestore rules, deployed server credentials, a Google Drive-to-production restore and hosted CI remain unverified. No remote write, merge or deployment was performed.
+
+## Local emulator default, 3 December 2026
+
+Branch `cursor/untrack-data-emulator-default-931e` from main `c7be76c7b64bda9102617a85fed82a2b05a88d50`. No other open pull requests were listed. `docs/PILOT_READINESS.md` was left unchanged.
+
+`data/shonchoy-db.json` was tracked even though `.gitignore` already lists `data/*.json`. Nothing in the app or tests reads it. `git rm --cached` untracks it. No example seed was added. A development server start with that file moved aside still reached `Shonchoy server running`.
+
+Outside `NODE_ENV=production`, the browser client and Express Admin SDK now select project `demo-shonchoy` and the Auth and Firestore emulators. The hosted project is used from a non-production process only when `SHONCHOY_ALLOW_HOSTED_FIREBASE` is exactly `1` and the emulator host variables are unset. Production still reads `firebase-applet-config.json`, including its named Firestore database.
+
+Local checks used Node `v24.23.0` and Java `21.0.13`. They are local results, not a CI claim.
+
+| Check | Result |
+| --- | --- |
+| `npm run verify` | Pass. Typecheck, rules lint, 13 tests, production build, and `node scripts/smoke-production.mjs` passed. The smoke log did not mention the emulator project. |
+| `FIRESTORE_EMULATOR_HOST=127.0.0.1:8713 npm run test:emulator` | Pass against Firestore emulator `cloud-firestore-emulator-v1.19.8` on `127.0.0.1:8713`, rules file `firestore.rules`, project `demo-shonchoy`. The run printed the expected permission-denied rule failures and an Admin SDK metadata lookup timeout. The test still passed. |
+
+Hosted CI for this revision had not been recorded when this note was written.

@@ -1,30 +1,96 @@
 import { initializeApp } from 'firebase/app';
 import {
+  connectAuthEmulator,
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
   reauthenticateWithPopup,
   signInWithPopup,
   signOut,
+  type Auth,
   type User,
 } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import { connectFirestoreEmulator, getFirestore, type Firestore } from 'firebase/firestore';
+import {
+  firebaseEnvFromInjection,
+  resolveFirebaseTarget,
+  splitEmulatorHost,
+  type FirebaseEnv,
+  type FirebaseTarget,
+} from './firebaseTarget';
 
 import {
   applyWorkspaceScopesToProvider,
   WORKSPACE_SCOPES,
 } from './googleWorkspaceAuth';
 
-const app = initializeApp(firebaseConfig);
-const typedFirebaseConfig = firebaseConfig as typeof firebaseConfig & {
-  firestoreDatabaseId?: string;
-};
-const firestoreDatabaseId =
-  typedFirebaseConfig.firestoreDatabaseId ||
+const HOSTED_FIRESTORE_DATABASE_FALLBACK =
   'ai-studio-shonchoyinvoicem-18188bda-30f1-4b0c-bb42-3736728ee62f';
-export const db = getFirestore(app, firestoreDatabaseId);
+
+const firebaseTarget = resolveFirebaseTarget(readClientFirebaseEnv());
+const app = initializeApp(firebaseTarget.clientConfig);
 export const auth = getAuth(app);
+export const db =
+  firebaseTarget.mode === 'hosted'
+    ? getFirestore(
+        app,
+        firebaseTarget.firestoreDatabaseId || HOSTED_FIRESTORE_DATABASE_FALLBACK
+      )
+    : getFirestore(app);
+connectConfiguredEmulators(auth, db, firebaseTarget);
+logFirebaseTarget(firebaseTarget);
+
+function readClientFirebaseEnv(): FirebaseEnv {
+  return firebaseEnvFromInjection(
+    {
+      nodeEnv: typeof __SHONCHOY_NODE_ENV__ === 'string' ? __SHONCHOY_NODE_ENV__ : undefined,
+      allowHosted:
+        typeof __SHONCHOY_ALLOW_HOSTED_FIREBASE__ === 'string'
+          ? __SHONCHOY_ALLOW_HOSTED_FIREBASE__
+          : undefined,
+      firestoreEmulatorHost:
+        typeof __SHONCHOY_FIRESTORE_EMULATOR_HOST__ === 'string'
+          ? __SHONCHOY_FIRESTORE_EMULATOR_HOST__
+          : undefined,
+      authEmulatorHost:
+        typeof __SHONCHOY_AUTH_EMULATOR_HOST__ === 'string'
+          ? __SHONCHOY_AUTH_EMULATOR_HOST__
+          : undefined,
+    },
+    typeof process === 'undefined'
+      ? {}
+      : {
+          NODE_ENV: process.env.NODE_ENV,
+          SHONCHOY_ALLOW_HOSTED_FIREBASE: process.env.SHONCHOY_ALLOW_HOSTED_FIREBASE,
+          FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST,
+          FIREBASE_AUTH_EMULATOR_HOST: process.env.FIREBASE_AUTH_EMULATOR_HOST,
+        }
+  );
+}
+
+function connectConfiguredEmulators(auth: Auth, db: Firestore, target: FirebaseTarget): void {
+  if (target.mode !== 'emulator') return;
+  const firestore = splitEmulatorHost(target.firestoreEmulatorHost);
+  const authHost = splitEmulatorHost(target.authEmulatorHost);
+  connectFirestoreEmulator(db, firestore.host, firestore.port);
+  connectAuthEmulator(auth, `http://${authHost.host}:${authHost.port}`, {
+    disableWarnings: true,
+  });
+}
+
+function logFirebaseTarget(target: FirebaseTarget): void {
+  if (target.mode === 'emulator') {
+    console.info(
+      `Shonchoy local Firebase: emulator project ${target.projectId}, Firestore ${target.firestoreEmulatorHost}, Auth ${target.authEmulatorHost}.`
+    );
+    return;
+  }
+  if (target.explicitHostedOptIn) {
+    console.warn(
+      `Shonchoy local Firebase: using hosted project ${target.projectId} because SHONCHOY_ALLOW_HOSTED_FIREBASE=1.`
+    );
+  }
+}
 
 export { WORKSPACE_SCOPES };
 

@@ -8,13 +8,26 @@ import { GoogleGenAI } from '@google/genai';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
+import { applyEmulatorEnvironment, resolveFirebaseTarget } from './services/firebaseTarget.ts';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
 dotenv.config();
 
+const firebaseTarget = resolveFirebaseTarget(process.env);
+if (firebaseTarget.mode === 'emulator') {
+  applyEmulatorEnvironment(process.env, firebaseTarget);
+  console.log(
+    `Shonchoy local Firebase: emulator project ${firebaseTarget.projectId}, Firestore ${firebaseTarget.firestoreEmulatorHost}, Auth ${firebaseTarget.authEmulatorHost}. Set SHONCHOY_ALLOW_HOSTED_FIREBASE=1 to use the hosted project instead.`
+  );
+} else if (process.env.NODE_ENV !== 'production') {
+  console.warn(
+    `Shonchoy local Firebase: using hosted project ${firebaseTarget.projectId} because SHONCHOY_ALLOW_HOSTED_FIREBASE=1.`
+  );
+}
+
 const adminApp = getApps().length
   ? getApp()
-  : initializeApp({ projectId: firebaseConfig.projectId });
+  : initializeApp({ projectId: firebaseTarget.projectId });
 const adminAuth = getAuth(adminApp);
 
 interface AuthRequest extends Request {
@@ -116,7 +129,10 @@ async function startServer() {
   app.post('/api/v1/restore', requireAuth, express.json({ limit: '4mb' }), async (req: AuthRequest, res) => {
     if (!req.user?.email_verified) return res.status(403).json({error: 'A verified owner account is required.'});
     try {
-      const database = getFirestore(adminApp, firebaseConfig.firestoreDatabaseId);
+      const database =
+        firebaseTarget.mode === 'hosted'
+          ? getFirestore(adminApp, firebaseConfig.firestoreDatabaseId)
+          : getFirestore(adminApp);
       return res.json(await restoreLedger(database, req.user.uid, req.body));
     } catch (error) {
       if (error instanceof ZodError) return res.status(400).json({error: 'Invalid backup at ' + error.issues[0].path.join('.')});
