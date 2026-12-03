@@ -18,6 +18,8 @@ test('login, explicit Workspace consent, reuse and account switching', async () 
   globalThis.shonchoyFixture = {
     initializeApp() {}, getFirestore() {}, getAuth: () => auth, GoogleAuthProvider: Provider,
     onAuthStateChanged(_, callback) { observe = callback; return () => {}; },
+    connectAuthEmulator() {},
+    connectFirestoreEmulator() {},
     signInWithPopup(_, provider) {
       scopes.push(provider.scopes);
       return { user, credential: { accessToken: 'identity-only' } };
@@ -34,9 +36,8 @@ test('login, explicit Workspace consent, reuse and account switching', async () 
   registerHooks({
     resolve(spec, ctx, next) {
       if (spec.startsWith('firebase/')) return { url: mock, shortCircuit: true };
-      if (spec.endsWith('googleWorkspaceAuth')) return next(spec + '.ts', ctx);
-      if (spec.endsWith('firebase-applet-config.json'))
-        return { url: 'data:text/javascript,export default {}', shortCircuit: true };
+      if (spec.startsWith('.') && !spec.endsWith('.ts') && !spec.endsWith('.json'))
+        return next(spec + '.ts', ctx);
       return next(spec, ctx);
     },
     load(url, ctx, next) {
