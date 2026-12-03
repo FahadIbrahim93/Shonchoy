@@ -39,3 +39,7 @@ python -u /tmp/shon-flow.py
 ## Build and remaining checks
 
 `npm ci --cache /tmp/shon-npm` failed because main's npm lockfile lacks declared dependencies. Used `npm install --package-lock=false --cache /tmp/shon-npm --no-audit --no-fund` without changing either lockfile. `npm run build`, `npm run lint:rules`, `node --test tests/store.test.mjs` and `git diff --check` passed. `npm run lint` still reports the same six TypeScript diagnostics seen in a detached checkout of base main with the same dependencies: three in WorkspaceView and three in workspaceApi. Hosted auth, hosted integrations and deployment were outside this local verification. Existing discrepant historical receipts would need a separate decision before repair.
+
+## Google Workspace connection follow-up
+
+On local branch `fix/google-workspace-connection`, ordinary Google login now requests identity access and Workspace Connect requests the configured scopes for the current Firebase user. Switching accounts invalidates cached access, including a switch during the consent popup. README documents the matching Firebase and Google Cloud settings. Ran `node --test tests/*.test.mjs` with a disposable Google provider and `npm run build`. Hosted console state and real Google consent/API calls remain unverified under the local-only scope.

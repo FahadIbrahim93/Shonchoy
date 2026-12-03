@@ -126,3 +126,15 @@ git branch -M main
 git remote add origin <your-github-repo-url>
 git push -u origin main --force-with-lease
 ```
+
+### Connecting Google Workspace
+
+Sign in to Shonchoy with Google, open **Google Workspace**, and use the connect button with the same account. Basic sign-in requests identity access. Connecting Workspace requests the six scopes listed in `services/googleWorkspaceAuth.ts`. After a reload, reconnect when using a Workspace action. The Google access token stays in memory.
+
+For the project identified by `projectId` in `firebase-applet-config.json`, the project administrator can verify the following settings:
+
+1. In Firebase Authentication, enable the Google sign-in provider and check that the app hostname is in Authorized domains. Match the web OAuth client to this Firebase project. For the checked-in Firebase auth domain, the OAuth redirect URI is `https://gen-lang-client-0316658005.firebaseapp.com/__/auth/handler`.
+2. In Google Cloud, enable the Drive, Sheets, Docs, Gmail, Calendar and Tasks APIs used by the Workspace hub. In Google Auth Platform, configure Branding, Audience and Data Access for the matching OAuth client. For an external app in Testing, add the intended test account to Test users.
+3. In the app, connect with the test account and open Sheets/Drive to list app files. An empty list on a new account is expected. Verify Calendar and Tasks through the communications tab. Sending an email or creating a file requires a separate user action.
+
+[Firebase Google sign-in setup](https://firebase.google.com/docs/auth/web/google-signin) · [Workspace OAuth consent setup](https://developers.google.com/workspace/guides/configure-oauth-consent)
