@@ -43,3 +43,19 @@ python -u /tmp/shon-flow.py
 ## Google Workspace connection follow-up
 
 On local branch `fix/google-workspace-connection`, ordinary Google login now requests identity access and Workspace Connect requests the configured scopes for the current Firebase user. Switching accounts invalidates cached access, including a switch during the consent popup. README documents the matching Firebase and Google Cloud settings. Ran `node --test tests/*.test.mjs` with a disposable Google provider and `npm run build`. Hosted console state and real Google consent/API calls remain unverified under the local-only scope.
+
+## Engineering and pilot checklist, 3 December 2026
+
+Checked the GitHub issue and PR lists. Only the documentation PR #3 was open, the current main had no Actions workflows, and the two prior PRs were merged on older revisions. Branch `fix/engineering-readiness` contains the payment, stock and Google connection changes above. Verified code commit `c00d81e` in an independent detached worktree against the original base `fab9384931a14947c861bcd6dd123472209a3ea9`.
+
+| Check | Actual result |
+| --- | --- |
+| Clean install | `npm ci --cache /tmp/shon-npm --no-audit --no-fund` installed 515 packages in the clean checkout. |
+| Types and runtime | `npm run verify` passed TypeScript with zero errors, rules lint, all three regression tests, Vite production build and Node production smoke test. Home and a deep link returned the SPA. Unauthenticated restore returned HTTP 401. Previously production startup threw a wildcard route error. |
+| CI | Local workflow file runs the checks on push and PR, plus a checksum-verified loopback Firestore emulator and integration test. Hosted Actions has not run this local branch. |
+| First shop | The emulator test created an owner profile with onboarding pending and zero items, customers, invoices and payments. Existing merchant data was not migrated. |
+| Shop isolation | Two test users used the production rules on a disposable Firestore emulator. Owner B saw zero rows and got permission-denied on reads and writes targeting A's items, customers, invoices and receipts. In Chromium switching directly from A's open invoice to a fresh B removed the invoice and customer, showed setup and zero revenue. |
+| Recovery | `FIRESTORE_EMULATOR_HOST=127.0.0.1:8713 npm run test:emulator` passed. A synthetic partial invoice, customer, stock and receipt restored into the original owner's empty ledger. Repeat restore made no duplicate. A different owner and a conflicting nonempty restore were rejected. One unit, BDT 400 paid and BDT 600 due reconciled. Retrying the restored payment and then paying BDT 600 produced two receipts and a paid invoice. |
+| Payment and stock | Prior two-session UI/emulator evidence above; both persistence regressions passed again at the verified code commit. |
+
+Restore accepts exported ledger JSON up to 4 MB, preserves original record IDs and invoice/payment dates, and commits atomically. Product exports contain an updated date only, so restore uses that date for item creation. Recovery is scoped to the original owner's ledger and leaves business settings alone. Live OAuth grants, hosted Firestore rules, deployed server credentials, a Google Drive-to-production restore and hosted CI remain unverified. No remote write, merge or deployment was performed.
