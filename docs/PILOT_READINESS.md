@@ -8,6 +8,8 @@
 
 Local engineering verified payment balances and retry behavior, as well as concurrent stock sales, in Chromium with disposable Firestore. A separate local change also passed Google connection tests and a build; real Google sign-in and consent have not been verified on a deployed build. These changes were **not on the audited GitHub baseline**. Recheck them on the actual release candidate before treating them as shipped.
 
+**Later local candidate (`fix/engineering-readiness`):** A clean checkout passed npm installation and type checking, and Express served the home page and an app route. Local browser and emulator checks also passed for empty onboarding, two-shop data isolation, cleanup after switching accounts, and duplicate-safe backup restore. The candidate adds a GitHub Actions workflow, but it has not been pushed and no hosted run was verified. These results do not change the release status or replace checks against a deployed candidate.
+
 ## Release gates in order
 
 | Gate | Evidence to record |
