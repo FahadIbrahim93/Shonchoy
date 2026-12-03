@@ -25,3 +25,18 @@ test('two installments and concurrent retries against a stale UI snapshot', asyn
   assert.equal(rows.get('invoices/inv').amountPaid, 1000);
   assert.deepEqual(receipts(), [400, 600]);
 });
+
+test('two sessions selling four of five units commit exactly one complete sale', async () => {
+  rows.clear();
+  const item = { id: 'item', name: 'Fixture', sku: 'F', quantity: 5, price: 250, ownerId: 'merchant' };
+  rows.set('items/item', item);
+  const state = { items: [item], invoices: [], customers: [], payments: [] };
+  const sell = () => createInvoiceAtomic('merchant', state, { customerName: 'Synthetic',
+    items: [{ itemId: 'item', quantity: 4 }], paid: true, vatRate: 0, paymentMethod: 'cash' });
+  const attempts = await Promise.allSettled([sell(), sell()]);
+  assert.equal(attempts.filter((a) => a.status === 'fulfilled').length, 1);
+  assert.match(attempts.find((a) => a.status === 'rejected').reason.message, /Insufficient stock.*available: 1/);
+  assert.equal(rows.get('items/item').quantity, 1);
+  for (const collection of ['customers', 'invoices', 'payments'])
+    assert.equal([...rows.keys()].filter((key) => key.startsWith(collection + '/')).length, 1);
+});
