@@ -1,3 +1,4 @@
+import { auth } from '../services/firebase';
 import { due } from '../services/invoiceBalance';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -195,6 +196,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const [inspectedBackup, setInspectedBackup] = useState<{
     fileName: string;
     snapshot: ParsedDriveBackupSnapshot;
+    raw: unknown;
   } | null>(null);
 
   // Docs state
@@ -480,10 +482,32 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           setError(`"${file.name}" is not a recognized Shonchoy backup JSON.`);
           return;
         }
-        setInspectedBackup({ fileName: file.name, snapshot: parsed });
+        setInspectedBackup({ fileName: file.name, snapshot: parsed, raw });
       } finally {
         setInspectingFileId(null);
       }
+    });
+  };
+
+  const restoreFullLedger = () => {
+    if (!inspectedBackup) return;
+    const title = locale === 'bn' ? 'সম্পূর্ণ হিসাব ফেরান' : 'Restore full ledger';
+    setConfirmRequest({
+      title, confirmLabel: title, cancelLabel: t.cancel,
+      description: locale === 'bn' ? 'এই দোকানের খালি খাতায় ব্যাকআপের সব হিসাব ফেরাবেন?' : 'Restore this backup to the empty ledger of its original shop?',
+      items: [inspectedBackup.fileName],
+      onConfirm: async () => {
+        const user = auth.currentUser;
+        if (!user) throw new Error('Please sign in again.');
+        const response = await fetch('/api/v1/restore', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await user.getIdToken() },
+          body: JSON.stringify(inspectedBackup.raw),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Restore failed.');
+        setInspectedBackup(null);
+        setFeedback({ text: result.restored ? 'Ledger restored.' : 'This backup was already restored.' });
+      },
     });
   };
 
@@ -1038,7 +1062,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           );
           setSelectedReminderIds([]);
           if (result.failed.length > 0 && result.sent.length === 0) {
-            throw new WorkspaceApiError(
+            throw new Error(
               result.failed[0].error || 'Failed to send bulk reminders.'
             );
           }
@@ -2416,7 +2440,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 <div>
                   <span className="text-slate-500 block">{t.invoices}</span>
                   <span className="font-mono font-semibold text-slate-900">
-                    {inspectedBackup.snapshot.invoices.length}
+                    {inspectedBackup.snapshot.invoicesCount}
                   </span>
                 </div>
                 <div>
@@ -2434,12 +2458,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 <div>
                   <span className="text-slate-500 block">{t.payments}</span>
                   <span className="font-mono font-semibold text-slate-900">
-                    {inspectedBackup.snapshot.payments.length}
+                    {inspectedBackup.snapshot.paymentsCount}
                   </span>
                 </div>
               </div>
 
               <div className="flex flex-wrap gap-2.5 pt-2">
+                <button type="button" onClick={restoreFullLedger} className="px-3 py-2 border rounded-lg">
+                  {locale === 'bn' ? 'সম্পূর্ণ হিসাব ফেরান' : 'Restore full ledger'}
+                </button>
                 {inspectedBackup.snapshot.customers.length > 0 &&
                   onImportCustomerRows && (
                     <button

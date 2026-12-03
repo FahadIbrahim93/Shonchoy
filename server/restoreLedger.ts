@@ -1,0 +1,94 @@
+import { createHash } from 'node:crypto';
+import { Timestamp, type Firestore } from 'firebase-admin/firestore';
+import { z } from 'zod';
+
+const id = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
+const text = (max: number) => z.string().min(1).max(max);
+const date = z.iso.datetime({ offset: true }).transform(value => Timestamp.fromDate(new Date(value)));
+const method = z.enum(['cash', 'bkash', 'nagad']);
+const amount = z.number().min(0).max(2_000_000_000);
+const item = z.object({
+  id, name: text(160), sku: text(64), category: text(80),
+  quantity: z.int().min(0).max(10_000_000), price: amount.positive(),
+  lowStockThreshold: z.int().min(1).max(1_000_000), updatedAt: date,
+});
+const customer = z.object({
+  id, name: text(160), phone: z.string().max(40), email: z.string().max(254).optional(),
+  currentAddress: z.string().max(300), addressHistory: z.array(z.object({
+    address: z.string().max(300), recordedAt: z.iso.datetime({ offset: true }), note: z.string().optional(),
+  })).max(50), createdAt: date, updatedAt: date,
+});
+const invoice = z.object({
+  id, invoiceNumber: text(64), customerId: id, customerName: text(160),
+  customerPhone: z.string().max(40).default(''), customerAddress: z.string().max(300).default(''),
+  items: z.array(z.object({itemId: id, name: text(160), sku: text(64), quantity: z.int().positive(), price: amount})).min(1).max(50),
+  subtotal: amount, vatRate: z.number().min(0).max(100), vat: amount, total: amount,
+  paid: z.boolean(), amountPaid: amount.optional(), paymentMethod: z.union([method, z.literal('')]).default(''), createdAt: date,
+});
+const payment = z.object({
+  id, invoiceId: id, invoiceNumber: text(64), customerName: text(160), method,
+  transactionId: text(64), amount: amount.positive(), status: z.enum(['completed', 'pending', 'failed']), createdAt: date,
+});
+const backup = z.object({
+  businessProfile: z.object({ uid: id }), exportedAt: date, items: z.array(item),
+  customers: z.array(customer), invoices: z.array(invoice), payments: z.array(payment),
+});
+
+export class RestoreConflict extends Error {}
+
+export async function restoreLedger(db: Firestore, uid: string, raw: unknown) {
+  const data = backup.parse(raw);
+  if (data.businessProfile.uid !== uid) throw new RestoreConflict('Choose a backup belonging to this shop.');
+  const writes: { path: string; fields: Record<string, unknown> }[] = [];
+  const add = (collection: string, row: {id: string}, extra: object = {}) => {
+    const {id, ...fields} = row;
+    writes.push({path: collection + '/' + id, fields: { ...fields, ...extra, ownerId: uid }});
+  };
+  for (const row of data.items) add('items', row, {createdAt: row.updatedAt});
+  for (const row of data.customers) add('customers', row);
+  for (const row of data.invoices) add('invoices', row, {updatedAt: row.createdAt});
+  const invoices = new Set(data.invoices.map(row => row.id));
+  for (const row of data.payments) {
+    if (!invoices.has(row.invoiceId)) throw new RestoreConflict('A receipt refers to a missing invoice.');
+    add('payments', row);
+    if (row.status === 'completed') {
+      const key = createHash('sha256').update(row.transactionId.trim().toUpperCase()).digest('hex');
+      writes.push({path: `users/${uid}/paymentKeys/${key}`, fields: {
+        invoiceId: row.invoiceId, amount: row.amount, method: row.method, paymentId: row.id,
+      }});
+    }
+  }
+  if (new Set(writes.map(w => w.path)).size !== writes.length)
+    throw new RestoreConflict('The backup contains duplicate record or payment identifiers.');
+  // Only the verified owner's empty ledger may be populated. Retrying after a
+  // lost response uses the receipt from the same transaction.
+  const fingerprint = createHash('sha256').update(JSON.stringify(writes)).digest('hex');
+  const receipt = db.doc(`users/${uid}/restores/${fingerprint}`);
+  return db.runTransaction(async tx => {
+    if ((await tx.get(receipt)).exists) return { restored: false };
+    for (const collection of ['items', 'customers', 'invoices', 'payments']) {
+      const records = await tx.get(db.collection(collection).where('ownerId', '==', uid).limit(1));
+      if (!records.empty) throw new RestoreConflict('Full restore requires an empty shop ledger.');
+    }
+    // A ledger deletion can leave immutable retry keys. Reuse identical keys
+    // and abort before writing if an existing key represents a different receipt.
+    const keyWrites = writes.filter(write => write.path.startsWith('users/'));
+    const existingKeys = new Set<string>();
+    if (keyWrites.length) {
+      const snapshots = await tx.getAll(...keyWrites.map(write => db.doc(write.path)));
+      for (const [index, snap] of snapshots.entries()) {
+        if (!snap.exists) continue;
+        const write = keyWrites[index];
+        if (Object.entries(write.fields).some(([field, value]) => snap.get(field) !== value)) {
+          throw new RestoreConflict('A payment retry key conflicts with this backup.');
+        }
+        existingKeys.add(write.path);
+      }
+    }
+    for (const write of writes) {
+      if (!existingKeys.has(write.path)) tx.create(db.doc(write.path), write.fields);
+    }
+    tx.create(receipt, {restoredAt: Timestamp.now()});
+    return { restored: true };
+  });
+}

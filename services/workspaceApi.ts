@@ -570,7 +570,7 @@ export async function syncLedgerToSpreadsheet(
     categoryMap.set(cat, cur);
   }
 
-  const summaryRows: (string | number)[][] = [
+  const summaryRows: (string | number | boolean)[][] = [
     ['Metric', 'Value', 'Notes'],
     [
       'Business Name',
