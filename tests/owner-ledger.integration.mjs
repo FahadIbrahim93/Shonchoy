@@ -10,7 +10,7 @@ import { restoreLedger } from '../server/restoreLedger.ts';
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 assert.match(host ?? '', /^127\.0\.0\.1:\d+$/, 'A disposable loopback emulator is required.');
 const projectId = 'demo-shonchoy';
-test('empty onboarding, separate owners, full ledger recovery and safe repeat', async () => {
+test('shop isolation, ledger recovery and concurrent payment retries', async () => {
   const suffix = crypto.randomUUID();
   const clients = ['a','b'].map(prefix => {
     const uid = prefix + suffix;
@@ -67,6 +67,29 @@ test('empty onboarding, separate owners, full ledger recovery and safe repeat', 
     await pay('SECOND',600);
     assert.equal((await own(a,'payments')).size,2);
     assert.equal((await getDoc(doc(a.db,'invoices',invoiceId))).data().paid,true);
+
+    await store.createInventoryItem(a.uid,[],{name:'Retry fixture',sku:'RETRY',category:'Test',quantity:1,price:1000,lowStockThreshold:1});
+    const item = (await own(a,'items')).docs.find(row => row.data().sku === 'RETRY');
+    const pristine = await store.createInvoiceAtomic(a.uid, {
+      items:[{id:item.id,...item.data()}], customers:[], invoices:[], payments:[],
+    }, {customerName:'Payment retry fixture', items:[{itemId:item.id,quantity:1}], vatRate:0, paid:false});
+    assert.equal(pristine.total,1000);
+    const retry = (transactionId,amount) => store.recordPaymentAtomic(
+      a.uid,{invoices:[],payments:[]},{invoiceId:pristine.id,method:'cash',transactionId,amount});
+    const receipts = async () => (await own(a,'payments')).docs
+      .map(row => row.data()).filter(row => row.invoiceId === pristine.id).map(row => row.amount).sort((x,y) => x-y);
+    const readInvoice = async () => (await getDoc(doc(a.db,'invoices',pristine.id))).data();
+    await Promise.all([retry('RACE',400),retry('RACE',400)]);
+    assert.deepEqual(await receipts(),[400]);
+    const partial = await readInvoice();
+    assert.equal(partial.paid,false);
+    assert.equal(partial.total-partial.amountPaid,600);
+    await assert.rejects(retry('RACE',450), /different payment/);
+    await Promise.all([retry('SETTLE',600),retry('SETTLE',600)]);
+    const settled = await readInvoice();
+    assert.equal(settled.paid,true);
+    assert.equal(settled.amountPaid,1000);
+    assert.deepEqual(await receipts(),[400,600]);
   } finally {
     for (const client of clients) { await terminate(client.db); await deleteApp(client.app); }
     await deleteAdmin(admin);

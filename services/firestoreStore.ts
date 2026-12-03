@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   onSnapshot,
   query,
   runTransaction,
@@ -1237,28 +1238,38 @@ export async function recordPaymentAtomic(
   const marker = doc(db, 'users', uid, 'paymentKeys', key);
   const invoiceRef = doc(db, 'invoices', body.invoiceId);
   const paymentId = makeId('pay');
-  await runTransaction(db, async (tx) => {
-    const prior = await tx.get(marker);
-    if (prior.exists()) {
-      const receipt = prior.data();
-      return checkReplay({ invoiceId: receipt.invoiceId, amount: receipt.amount, method: receipt.method });
-    }
-    const snap = await tx.get(invoiceRef);
-    if (!snap.exists()) throw new Error('Invoice not found.');
-    const invoice = snap.data();
-    if (invoice.paid) throw new Error('This invoice is already marked as paid.');
-    const amountPaid = (Math.round((invoice.amountPaid ?? 0) * 100) + Math.round(amount * 100)) / 100;
-    const paid = amountPaid >= invoice.total;
-    tx.update(invoiceRef, {
-      amountPaid, paid, lastPaymentId: paymentId,
-      paymentMethod: paid ? body.method : '', updatedAt: serverTimestamp(),
+  try {
+    await runTransaction(db, async (tx) => {
+      const prior = await tx.get(marker);
+      if (prior.exists()) {
+        const receipt = prior.data();
+        return checkReplay({ invoiceId: receipt.invoiceId, amount: receipt.amount, method: receipt.method });
+      }
+      const snap = await tx.get(invoiceRef);
+      if (!snap.exists()) throw new Error('Invoice not found.');
+      const invoice = snap.data();
+      if (invoice.paid) throw new Error('This invoice is already marked as paid.');
+      const amountPaid = (Math.round((invoice.amountPaid ?? 0) * 100) + Math.round(amount * 100)) / 100;
+      const paid = amountPaid >= invoice.total;
+      tx.update(invoiceRef, {
+        amountPaid, paid, lastPaymentId: paymentId,
+        paymentMethod: paid ? body.method : '', updatedAt: serverTimestamp(),
+      });
+      const receipt = { invoiceId: body.invoiceId, method: body.method, amount };
+      tx.set(marker, { ...receipt, paymentId });
+      tx.set(doc(db, 'payments', paymentId), {
+        ...receipt, ownerId: uid, invoiceNumber: invoice.invoiceNumber,
+        customerName: invoice.customerName, transactionId: cleanTxn,
+        status: 'completed', createdAt: serverTimestamp(),
+      });
     });
-    const receipt = { invoiceId: body.invoiceId, method: body.method, amount };
-    tx.set(marker, { ...receipt, paymentId });
-    tx.set(doc(db, 'payments', paymentId), {
-      ...receipt, ownerId: uid, invoiceNumber: invoice.invoiceNumber,
-      customerName: invoice.customerName, transactionId: cleanTxn,
-      status: 'completed', createdAt: serverTimestamp(),
-    });
-  });
+  } catch (error) {
+    // A concurrent commit can create the marker before this transaction reaches
+    // its create-only write. Confirm the winner from the server, not the cache.
+    if ((error as { code?: string } | null)?.code !== 'permission-denied') throw error;
+    const committed = await getDocFromServer(marker).catch(() => undefined);
+    if (!committed?.exists()) throw error;
+    const receipt = committed.data();
+    checkReplay({ invoiceId: receipt.invoiceId, amount: receipt.amount, method: receipt.method });
+  }
 }

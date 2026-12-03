@@ -76,3 +76,11 @@ Local checks used Node `v24.23.0` and Java `21.0.13`. They are local results, no
 | `FIRESTORE_EMULATOR_HOST=127.0.0.1:8713 npm run test:emulator` | Pass against Firestore emulator `cloud-firestore-emulator-v1.19.8` on `127.0.0.1:8713`, rules file `firestore.rules`, project `demo-shonchoy`. The run printed the expected permission-denied rule failures and an Admin SDK metadata lookup timeout. The test still passed. |
 
 Hosted CI for this revision had not been recorded when this note was written.
+
+## Firebase payment retry verification, 4 December 2026 (Asia/Dhaka)
+
+- Task: retain Firebase for development and fix the error on simultaneous retries of a recorded invoice payment. Base: main `1320a9327bd8460625802307ed99ed2aa5a9dcdd`. No Supabase, deployment or hosting changes.
+- Baseline: with a new regression through the payment store and the unchanged Firestore rules, two simultaneous copies of a BDT 400 payment resulted in a `permission-denied` error for one caller. The in-memory store test alone did not catch this behavior.
+- Fix: after a transaction permission denial, confirm the owner-scoped retry marker with a fresh server read. Only an exact invoice, amount and method match is accepted as a successful replay. A missing or unreadable marker preserves the original error. No rules changes.
+- Local checks: clean `npm ci`; `npm run verify` (type check, rules lint, 13 tests, build and production-entry smoke); three passes of `npm run test:emulator` on Firestore emulator v1.19.8 using synthetic records. Both initial retries succeeded with one BDT 400 receipt and BDT 600 due. Reusing the key for BDT 450 was rejected. Both retries on the separate BDT 600 payment succeeded with only one new receipt and the invoice settled.
+- Remaining: review this patch and verify CI on the exact PR head, then check the payment dialog in two browser sessions. Hosted Google sign-in and protected staging remain unverified. Do not use real shop records yet.
