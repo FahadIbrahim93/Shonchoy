@@ -28,5 +28,5 @@ export async function runTransaction(_, callback) {
     return result;
   }
 }
-export const collection = null, deleteDoc = null, getDoc = null, onSnapshot = null,
+export const collection = null, deleteDoc = null, getDoc = null, getDocFromServer = null, onSnapshot = null,
   query = null, setDoc = null, Timestamp = null, updateDoc = null, where = null, updateProfile = null;
