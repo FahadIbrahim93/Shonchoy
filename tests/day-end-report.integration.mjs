@@ -1,0 +1,91 @@
+// The day-end report built from each shop's own listener data (the app's real
+// subscribeOwnerStore) under the production rules: shop B never appears in A's.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { registerHooks } from 'node:module';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { initializeApp as adminApp, deleteApp as deleteAdmin } from 'firebase-admin/app';
+import { getFirestore as adminStore, Timestamp } from 'firebase-admin/firestore';
+import { getFirestore, connectFirestoreEmulator, collection, getDocs, query, where, terminate } from 'firebase/firestore';
+import { buildDayEndReport } from '../services/dayEndReport.ts';
+
+const host = process.env.FIRESTORE_EMULATOR_HOST;
+assert.match(host ?? '', /^127\.0\.0\.1:\d+$/, 'A disposable loopback emulator is required.');
+const projectId = 'demo-shonchoy';
+const at = (iso) => Timestamp.fromDate(new Date(iso));
+
+test('two shops: each day-end report shows only its own shop', async () => {
+  const suffix = crypto.randomUUID();
+  const clients = Object.fromEntries(['a', 'b'].map((shop) => {
+    const uid = shop + suffix;
+    const app = initializeApp({ projectId, apiKey: 'demo', appId: 'demo' }, uid);
+    const db = getFirestore(app);
+    connectFirestoreEmulator(db, '127.0.0.1', Number(host.split(':')[1]), { mockUserToken: { sub: uid, email_verified: true } });
+    return [shop, { uid, app, db }];
+  }));
+  const admin = adminApp({ projectId }, 'day-end-' + suffix);
+  globalThis.dayEndShops = Object.fromEntries(Object.entries(clients).map(([shop, c]) => [shop,
+    { db: c.db, auth: {}, OperationType: {}, handleFirestoreError(e) { throw e; } }]));
+  registerHooks({ resolve(spec, ctx, next) {
+    const shop = ctx.parentURL?.match(/firestoreStore\.ts\?shop=(\w)/)?.[1];
+    if (spec === './firebase' && shop) return { shortCircuit: true, url:
+      `data:text/javascript,export const {db,auth,OperationType,handleFirestoreError}=globalThis.dayEndShops.${shop}` };
+    return next(spec, ctx);
+  } });
+  try {
+    const db = adminStore(admin);
+    const seed = (path, data) => db.doc(path).set(data);
+    const inv = (shop, id, total, amountPaid, iso) => seed(`invoices/${id}${suffix}`, {
+      ownerId: clients[shop].uid, invoiceNumber: `INV-2026-${id}`, customerName: 'Synthetic Buyer',
+      items: [], subtotal: total, vatRate: 0, vat: 0, total, amountPaid, paid: amountPaid >= total,
+      paymentMethod: '', createdAt: at(iso), updatedAt: at(iso) });
+    const pay = (shop, id, invoiceId, amount, method, iso, status = 'completed') => seed(`payments/${id}${suffix}`, {
+      ownerId: clients[shop].uid, invoiceId: invoiceId + suffix, invoiceNumber: `INV-2026-${invoiceId}`,
+      customerName: 'Synthetic Buyer', method, transactionId: `TXN-${id}`, amount, status, createdAt: at(iso) });
+    // Shop A: yesterday's ৳500 invoice (4 Dec 15:00 Dhaka) and today's ৳1,000 (5 Dec 10:00).
+    await inv('a', '1001', 500, 300, '2026-12-04T09:00:00.000Z');
+    await inv('a', '1002', 1000, 400, '2026-12-05T04:00:00.000Z');
+    await pay('a', 'pa1', '1002', 400, 'cash', '2026-12-05T05:00:00.000Z');
+    await pay('a', 'pa2', '1001', 300, 'bkash', '2026-12-05T06:00:00.000Z');
+    await pay('a', 'pa3', '1002', 200, 'nagad', '2026-12-05T07:00:00.000Z', 'pending');
+    // Shop B, same day, including the 02:00 Dhaka edge.
+    await inv('b', '1001', 9000, 9000, '2026-12-04T20:00:00.000Z');
+    await pay('b', 'pb1', '1001', 9000, 'nagad', '2026-12-04T20:00:00.000Z');
+
+    const reportFor = async (shop) => {
+      const store = await import(`../services/firestoreStore.ts?shop=${shop}`);
+      const seen = {};
+      await new Promise((resolve, reject) => {
+        const done = () => seen.invoices && seen.payments && resolve();
+        const unsub = store.subscribeOwnerStore(clients[shop].uid, {
+          onProfile() {}, onItems() {}, onCustomers() {},
+          onInvoices(list) { seen.invoices = list; done(); },
+          onPayments(list) { seen.payments = list; done(); },
+          onError: reject,
+        });
+        seen.unsub = unsub;
+      });
+      seen.unsub();
+      return buildDayEndReport('2026-12-05', seen.invoices, seen.payments);
+    };
+    const a = await reportFor('a');
+    assert.equal(a.salesTotal, 1000);
+    assert.equal(a.collectedTotal, 700);
+    assert.deepEqual(a.collectedByMethod, { cash: 400, bkash: 300, nagad: 0 });
+    assert.equal(a.remainingOnDayInvoices, 600);
+    assert.ok(a.payments.every((p) => p.transactionId !== 'TXN-pb1'));
+    const b = await reportFor('b');
+    assert.equal(b.salesTotal, 9000);
+    assert.equal(b.collectedTotal, 9000);
+    assert.deepEqual(b.collectedByMethod, { cash: 0, bkash: 0, nagad: 9000 });
+    assert.equal(b.remainingOnDayInvoices, 0);
+
+    // A cannot list B's ledger even when asking for it by owner.
+    const denied = (e) => e.code === 'permission-denied';
+    for (const group of ['invoices', 'payments'])
+      await assert.rejects(getDocs(query(collection(clients.a.db, group), where('ownerId', '==', clients.b.uid))), denied);
+  } finally {
+    for (const c of Object.values(clients)) { await terminate(c.db); await deleteApp(c.app); }
+    await deleteAdmin(admin);
+  }
+});

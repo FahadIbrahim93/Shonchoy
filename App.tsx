@@ -722,6 +722,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
               {activeView === 'payments' && (
                 <PaymentsView
                   locale={locale}
+                  invoices={invoices}
                   payments={payments}
                   onOpenRecordPayment={() => {
                     setPaymentInvoiceId(undefined);

@@ -1,16 +1,19 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Plus, Search, Smartphone, Banknote } from 'lucide-react';
-import type { Locale, Payment, PaymentMethod } from '../types';
+import type { Invoice, Locale, Payment, PaymentMethod } from '../types';
+import { DayEndReport } from './DayEndReport';
 import { formatBDT, TRANSLATIONS } from '../i18n';
 
 interface PaymentsViewProps {
   locale: Locale;
+  invoices: Invoice[];
   payments: Payment[];
   onOpenRecordPayment: () => void;
 }
 
 export const PaymentsView: React.FC<PaymentsViewProps> = ({
   locale,
+  invoices,
   payments,
   onOpenRecordPayment,
 }) => {
@@ -43,6 +46,8 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
 
   return (
     <div className="space-y-6">
+      <DayEndReport locale={locale} invoices={invoices} payments={payments} />
+
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
