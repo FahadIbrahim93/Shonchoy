@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   synthetic-browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
       FIRESTORE_EMULATOR_HOST: 127.0.0.1:8713
