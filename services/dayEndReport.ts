@@ -2,10 +2,11 @@
 // day, computed only from the ledger the app already loads (the shop's own
 // invoices and payment receipts). No second ledger, no writes.
 import type { Invoice, Payment, PaymentMethod } from '../types';
+import { completedReceipts, PAYMENT_METHODS, sumCollectedByMethod } from './paymentCollections.ts';
 import { due } from './invoiceBalance.ts';
 
 export const REPORT_TIME_ZONE = 'Asia/Dhaka';
-export const PAYMENT_METHODS: PaymentMethod[] = ['cash', 'bkash', 'nagad'];
+export { PAYMENT_METHODS } from './paymentCollections.ts';
 
 const dhakaParts = new Intl.DateTimeFormat('en-CA', {
   timeZone: REPORT_TIME_ZONE,
@@ -61,23 +62,9 @@ export function buildDayEndReport(
     .filter((inv) => dhakaDay(inv.createdAt) === day)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
-  // Only completed receipts are money in hand (rules and restore also accept
-  // 'pending' and 'failed'). A retried payment never writes a second receipt
-  // (recordPaymentAtomic keys receipts by Transaction ID); a repeated receipt
-  // id is skipped defensively so nothing is counted twice.
-  const seen = new Set<string>();
-  const dayPayments = payments
-    .filter((p) => {
-      if (p.status !== 'completed' || dhakaDay(p.createdAt) !== day) return false;
-      if (seen.has(p.id)) return false;
-      seen.add(p.id);
-      return true;
-    })
+  const dayPayments = completedReceipts(payments.filter((p) => !p.needsReview && p.status === 'completed' && dhakaDay(p.createdAt) === day))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-
-  const collectedByMethod = Object.fromEntries(
-    PAYMENT_METHODS.map((m) => [m, sum(dayPayments.filter((p) => p.method === m), (p) => p.amount)])
-  ) as Record<PaymentMethod, number>;
+  const collectedByMethod = sumCollectedByMethod(dayPayments);
 
   return {
     day,
