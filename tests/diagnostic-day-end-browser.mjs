@@ -69,7 +69,28 @@ try {
   const amountText = (actual, amount) => assert.match(actual, new RegExp('৳\\s*' + amount + '(?!\\d)'));
   const overview = page.getByText('Collected Revenue', { exact: true });
   await overview.waitFor();
-  await page.waitForFunction(() => [...document.querySelectorAll('span')].some(e => e.textContent === 'Collected Revenue' && /৳900(?!\d)/.test(e.parentElement.parentElement.innerText)));
+  try {
+    await page.waitForFunction(() => [...document.querySelectorAll('span')].some(e => e.textContent === 'Collected Revenue' && /৳900(?!\d)/.test(e.parentElement.parentElement.innerText)));
+  } catch (error) {
+    console.log('Rendered Overview after auth:', await overview.evaluate(e => e.parentElement.parentElement.innerText));
+    console.log('Browser diagnostics:', JSON.stringify({ messages, errors }));
+    await page.screenshot({ path: process.env.BROWSER_EVIDENCE + '/payments-overview-failure.png', fullPage: true });
+    const firestoreModule = transformed.match(/["']([^"']*firebase_firestore\.js[^"']*)["']/)?.[1];
+    if (firestoreModule) {
+      try {
+        const counts = await page.evaluate(async (modulePath) => {
+          const [{ auth, db }, { collection, getDocsFromServer, query, where }] = await Promise.all([import('/services/firebase.ts'), import(modulePath)]);
+          const check = async group => {
+            try { return (await getDocsFromServer(query(collection(db, group), where('ownerId', '==', auth.currentUser.uid)))).size; }
+            catch (e) { return [e.code, e.message]; }
+          };
+          return { emailVerified: auth.currentUser?.emailVerified, invoices: await check('invoices'), payments: await check('payments') };
+        }, firestoreModule);
+        console.log('Authenticated server read:', JSON.stringify(counts));
+      } catch (probeError) { console.log('Authenticated server read failed:', probeError.message); }
+    }
+    throw error;
+  }
   const overviewText = await overview.evaluate(e => e.parentElement.parentElement.innerText);
   amountText(overviewText, 900);
 
