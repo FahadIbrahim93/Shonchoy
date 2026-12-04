@@ -7,6 +7,7 @@ import { initializeApp, deleteApp } from 'firebase/app';
 import { initializeApp as adminApp, deleteApp as deleteAdmin } from 'firebase-admin/app';
 import { getFirestore as adminStore, Timestamp } from 'firebase-admin/firestore';
 import { getFirestore, connectFirestoreEmulator, collection, getDocs, query, where, terminate } from 'firebase/firestore';
+import { sumCollectedByMethod } from '../services/paymentCollections.ts';
 import { buildDayEndReport } from '../services/dayEndReport.ts';
 
 const host = process.env.FIRESTORE_EMULATOR_HOST;
@@ -48,6 +49,10 @@ test('two shops: each day-end report shows only its own shop', async () => {
     await pay('a', 'pa1', '1002', 400, 'cash', '2026-12-05T05:00:00.000Z');
     await pay('a', 'pa2', '1001', 300, 'bkash', '2026-12-05T06:00:00.000Z');
     await pay('a', 'pa3', '1002', 200, 'nagad', '2026-12-05T07:00:00.000Z', 'pending');
+    await pay('a', 'pa4', '1002', 225, 'bkash', '2026-12-05T07:30:00.000Z', 'failed');
+    // Admin seeding simulates malformed historical data which current client rules reject.
+    await pay('a', 'pa5', '1002', 330, 'other', '2026-12-05T08:00:00.000Z');
+    await pay('a', 'pa6', '1002', 440, 'cash', '2026-12-05T09:00:00.000Z', 'unknown');
     // Shop B, same day, including the 02:00 Dhaka edge.
     await inv('b', '1001', 9000, 9000, '2026-12-04T20:00:00.000Z');
     await pay('b', 'pb1', '1001', 9000, 'nagad', '2026-12-04T20:00:00.000Z');
@@ -66,6 +71,11 @@ test('two shops: each day-end report shows only its own shop', async () => {
         seen.unsub = unsub;
       });
       seen.unsub();
+      if (shop === 'a') {
+        assert.deepEqual(seen.payments.filter((p) => p.needsReview).map((p) => p.transactionId).sort(),
+          ['TXN-pa5', 'TXN-pa6']);
+        assert.deepEqual(sumCollectedByMethod(seen.payments), { cash: 400, bkash: 300, nagad: 0 });
+      }
       return buildDayEndReport('2026-12-05', seen.invoices, seen.payments);
     };
     const a = await reportFor('a');
