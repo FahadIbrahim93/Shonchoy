@@ -59,17 +59,23 @@ export async function restoreLedger(db: Firestore, uid: string, raw: unknown) {
     }
   }
   // Keep the shop's invoice counter ahead of the restored numbers so the next
-  // sale cannot reuse one of them.
+  // sale cannot reuse one of them. It stays in the fingerprint, but is written
+  // separately below: a deleted ledger can leave its counter behind (clients may
+  // not delete it), so restore reuses that counter and never moves it back.
   const maxSequence = data.invoices.reduce((max, row) => {
     const match = /(\d+)$/.exec(row.invoiceNumber);
     const sequence = match ? Number(match[1]) - 1000 : 0;
     return Number.isFinite(sequence) && sequence > max ? sequence : max;
   }, 0);
+  const counterPath = `users/${uid}/counters/invoice`;
   writes.push({
-    path: `users/${uid}/counters/invoice`,
+    path: counterPath,
     // Deterministic so an identical backup keeps the same restore fingerprint.
     fields: { value: maxSequence, updatedAt: data.exportedAt },
   });
+  // Invoice retry keys (users/{uid}/invoiceKeys) are not restored: they are
+  // hashes of client request ids that the export does not carry. A form retry
+  // that spans a restore is therefore treated as a new sale.
   if (new Set(writes.map(w => w.path)).size !== writes.length)
     throw new RestoreConflict('The backup contains duplicate record or payment identifiers.');
   // Only the verified owner's empty ledger may be populated. Retrying after a
@@ -97,8 +103,18 @@ export async function restoreLedger(db: Firestore, uid: string, raw: unknown) {
         existingKeys.add(write.path);
       }
     }
+    const counterRef = db.doc(counterPath);
+    const leftover = await tx.get(counterRef);
     for (const write of writes) {
-      if (!existingKeys.has(write.path)) tx.create(db.doc(write.path), write.fields);
+      if (existingKeys.has(write.path) || write.path === counterPath) continue;
+      tx.create(db.doc(write.path), write.fields);
+    }
+    const leftoverValue = Number(leftover.get('value'));
+    const counter = writes.find(write => write.path === counterPath)!.fields;
+    if (!leftover.exists) {
+      tx.create(counterRef, counter);
+    } else if (!(Number.isInteger(leftoverValue) && leftoverValue >= Number(counter.value))) {
+      tx.set(counterRef, counter);
     }
     tx.create(receipt, {restoredAt: Timestamp.now()});
     return { restored: true };

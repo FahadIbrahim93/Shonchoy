@@ -28,5 +28,19 @@ export async function runTransaction(_, callback) {
     return result;
   }
 }
-export const collection = null, deleteDoc = null, getDoc = null, getDocFromServer = null, onSnapshot = null,
-  query = null, setDoc = null, Timestamp = null, updateDoc = null, where = null, updateProfile = null;
+// Equality-only collection queries over the same disposable records.
+export const collection = (_, name) => name;
+export const where = (field, op, value) => ({ field, op, value });
+export const limit = (count) => ({ limit: count });
+export const query = (name, ...clauses) => ({ name, clauses });
+export async function getDocsFromServer({ name, clauses }) {
+  const max = clauses.find((c) => 'limit' in c)?.limit ?? Infinity;
+  const docs = [...rows]
+    .filter(([key, value]) => key.startsWith(name + '/') && key.split('/').length === 2
+      && clauses.every((c) => !('field' in c) || (c.op === '==' && value?.[c.field] === c.value)))
+    .slice(0, max)
+    .map(([key, value]) => ({ id: key.split('/')[1], data: () => value }));
+  return { docs, empty: docs.length === 0, size: docs.length };
+}
+export const deleteDoc = null, getDoc = null, getDocFromServer = null, onSnapshot = null,
+  setDoc = null, Timestamp = null, updateDoc = null, updateProfile = null;
