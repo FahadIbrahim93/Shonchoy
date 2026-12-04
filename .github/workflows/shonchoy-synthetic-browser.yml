@@ -9,8 +9,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
-      BROWSER_TOOLS: ${{ runner.temp }}/browser-tools
-      BROWSER_EVIDENCE: ${{ runner.temp }}/browser-evidence
       FIRESTORE_EMULATOR_HOST: 127.0.0.1:8713
       FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
     steps:
@@ -23,6 +21,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Set isolated runner paths
+        run: |
+          echo "BROWSER_TOOLS=$RUNNER_TEMP/browser-tools" >> "$GITHUB_ENV"
+          echo "BROWSER_EVIDENCE=$RUNNER_TEMP/browser-evidence" >> "$GITHUB_ENV"
       - run: npm ci
       - name: Install isolated fixture tools
         run: |
