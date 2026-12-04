@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Plus, Search, Smartphone, Banknote } from 'lucide-react';
 import type { Invoice, Locale, Payment, PaymentMethod } from '../types';
+import { sumCollectedByMethod } from '../services/paymentCollections';
 import { DayEndReport } from './DayEndReport';
 import { formatBDT, TRANSLATIONS } from '../i18n';
 
@@ -22,7 +23,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
   const [methodFilter, setMethodFilter] = useState<'all' | PaymentMethod>('all');
 
   const filtered = payments.filter((p) => {
-    if (methodFilter !== 'all' && p.method !== methodFilter) return false;
+    if (methodFilter !== 'all' && (p.needsReview || p.method !== methodFilter)) return false;
     if (!search.trim()) return true;
     const q = search.toLowerCase();
     return (
@@ -32,17 +33,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
     );
   });
 
-  const totalsByMethod = {
-    bkash: payments
-      .filter((p) => p.method === 'bkash')
-      .reduce((s, p) => s + p.amount, 0),
-    nagad: payments
-      .filter((p) => p.method === 'nagad')
-      .reduce((s, p) => s + p.amount, 0),
-    cash: payments
-      .filter((p) => p.method === 'cash')
-      .reduce((s, p) => s + p.amount, 0),
-  };
+  const totalsByMethod = sumCollectedByMethod(payments);
 
   return (
     <div className="space-y-6">
@@ -157,7 +148,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
                       {p.customerName}
                     </td>
                     <td className="py-3 px-4 text-xs font-medium text-slate-700">
-                      {p.method === 'bkash' ? 'bKash' : p.method === 'nagad' ? 'Nagad' : 'Cash'}
+                      {p.needsReview ? t.paymentNeedsReview : p.method === 'bkash' ? 'bKash' : p.method === 'nagad' ? 'Nagad' : 'Cash'}
                     </td>
                     <td className="py-3 px-4 font-mono text-xs text-slate-500 tabular-nums">
                       {new Date(p.createdAt).toLocaleDateString('en-GB', {
@@ -170,9 +161,15 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
                       {formatBDT(p.amount)}
                     </td>
                     <td className="py-3 px-5 text-right">
-                      <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
-                        <CheckCircle2 size={13} /> {t.completed}
-                      </span>
+                      {p.needsReview || p.status !== 'completed' ? (
+                        <span className="text-xs font-medium text-slate-700">
+                          {p.needsReview ? t.paymentNeedsReview : p.status === 'pending' ? t.pending : t.failed}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                          <CheckCircle2 size={13} /> {t.completed}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))}
