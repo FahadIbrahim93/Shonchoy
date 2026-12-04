@@ -6,7 +6,8 @@ export function toLocalDateString(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-// Value of the CSV "Date" column for an invoice.
+// Value of the CSV "Date" column for an invoice: the same local day the date
+// filter uses, not the UTC date (which is the day before from 00:00 to 05:59 in Dhaka).
 export function invoiceCsvDate(createdAt: string): string {
-  return new Date(createdAt).toISOString().slice(0, 10);
+  return toLocalDateString(new Date(createdAt));
 }

@@ -174,7 +174,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
     const csvContent = '\uFEFF' + [headers.map(escapeCsvCell).join(','), ...rows].join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = toLocalDateString(new Date());
     const suffix = filter === 'all' ? '' : `-${filter}`;
     const rangeSuffix =
       startDate || endDate ? `-${startDate || 'start'}-to-${endDate || 'today'}` : `-${today}`;
