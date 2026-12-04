@@ -18,7 +18,7 @@ import { getAuth, connectAuthEmulator, signInWithEmailAndPassword, signOut } fro
 import { initializeApp as adminApp, deleteApp as deleteAdmin } from 'firebase-admin/app';
 import { getFirestore as adminStore } from 'firebase-admin/firestore';
 import {
-  getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, query, where, updateDoc,
+  getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, query, where, updateDoc,
   setDoc, serverTimestamp, terminate,
 } from 'firebase/firestore';
 import { restoreLedger } from '../server/restoreLedger.ts';
@@ -78,8 +78,11 @@ async function shop(label, { sessions = 1, project = projectId, uid: fixedUid, e
     const app = initializeApp({ projectId: project, apiKey: 'demo', appId: 'demo' }, name);
     const db = getFirestore(app);
     let auth = {};
+    const client = { name, app, db, auth, uid };
+    opened.push(client);
     if (authHost && !fixedUid) {
       auth = getAuth(app);
+      client.auth = auth;
       connectAuthEmulator(auth, `http://${authHost}`, { disableWarnings: true });
       const cred = await signInWithEmailAndPassword(auth, email, password);
       assert.equal(cred.user.uid, uid);
@@ -90,14 +93,18 @@ async function shop(label, { sessions = 1, project = projectId, uid: fixedUid, e
     }
     globalThis.pilotSessions[name] = { db, auth, OperationType: {}, handleFirestoreError(e) { throw e; } };
     const store = await import(`../services/firestoreStore.ts?session=${name}`);
-    const client = { name, app, db, auth, store, uid };
-    opened.push(client);
+    client.store = store;
     clients.push(client);
   }
   await clients[0].store.ensureUserProfile({ uid, email });
   const own = (name, c = clients[0]) => getDocs(query(collection(c.db, name), where('ownerId', '==', uid)));
-  const snapshot = async (c = clients[0]) => {
-    const rows = async (name) => (await own(name, c)).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const snapshot = async (c = clients[0], { serverOnly = false } = {}) => {
+    const rows = async (name) => {
+      const result = serverOnly
+        ? await getDocsFromServer(query(collection(c.db, name), where('ownerId', '==', uid)))
+        : await own(name, c);
+      return result.docs.map((d) => ({ id: d.id, ...d.data() }));
+    };
     return { items: await rows('items'), customers: await rows('customers'), invoices: await rows('invoices'),
       payments: await rows('payments'), invoicePrefix: 'INV-2026' };
   };
@@ -152,47 +159,99 @@ function subscribed(owner) {
   });
 }
 
+// This is an observation deadline, not a retry. A transport failure cannot
+// become a successful business-logic assertion.
+async function withinGateDeadline(phase, task) {
+  let timeout;
+  try {
+    return await Promise.race([
+      task(),
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('25s observation deadline exceeded')), 25_000);
+      }),
+    ]);
+  } catch (error) {
+    throw new Error(phase + ': ' + (error?.code ? error.code + ' ' : '') + error?.message, { cause: error });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function closeClient(client) {
+  try {
+    if (client.auth.currentUser) await signOut(client.auth).catch(() => {});
+    await terminate(client.db);
+  } finally {
+    await deleteApp(client.app);
+    delete globalThis.pilotSessions[client.name];
+    const index = opened.indexOf(client);
+    if (index >= 0) opened.splice(index, 1);
+  }
+}
+
 test.after(async () => {
   if (process.env.PILOT_GATES_EVIDENCE) writeFileSync(process.env.PILOT_GATES_EVIDENCE, JSON.stringify(evidence, null, 2));
-  for (const c of opened) {
-    if (c.auth.currentUser) await signOut(c.auth).catch(() => {});
-    await terminate(c.db); await deleteApp(c.app);
-  }
+  for (const c of [...opened]) await withinGateDeadline('Global Firestore cleanup', () => closeClient(c));
   for (const a of admins) await deleteAdmin(a);
 });
 
 test('gate 1: two signed-in sessions selling 4 of 5 units commit exactly one sale', async () => {
   const runs = [];
   for (let attempt = 1; attempt <= attempts; attempt++) {
-    const owner = await shop('gate1', { sessions: 2 });
-    const item = await addItem(owner, { name: 'Gate 1 widget', sku: 'G1-WIDGET', quantity: 5, price: 100 });
-    const requestIds = [crypto.randomUUID(), crypto.randomUUID()];
-    // Each session reads its own pre-sale snapshot, then both submit at once.
-    const states = await Promise.all(owner.clients.map((c) => owner.snapshot(c)));
-    const results = await Promise.allSettled(owner.clients.map((c, i) => c.store.createInvoiceAtomic(owner.uid, states[i], {
-      customerName: 'Gate 1 walk-in', items: [{ itemId: item.id, quantity: 4 }], vatRate: 0, paid: false,
-      requestId: requestIds[i],
-    })));
-    const after = await owner.snapshot();
-    const counter = await getDoc(doc(owner.db, 'users', owner.uid, 'counters', 'invoice'));
-    const keys = await Promise.all(requestIds.map((id) => getDoc(doc(owner.db, 'users', owner.uid, 'invoiceKeys', sha(id)))));
-    const won = results.findIndex((r) => r.status === 'fulfilled');
-    const run = {
-      attempt, owner: owner.uid,
-      outcomes: results.map((r) => r.status === 'fulfilled' ? `ok ${r.value.invoiceNumber}` : `rejected: ${r.reason?.code || ''} ${r.reason?.message}`.trim()),
-      invoices: after.invoices.map((i) => i.invoiceNumber), stock: after.items[0]?.quantity,
-      customers: after.customers.length, payments: after.payments.length,
-      counter: counter.exists() ? counter.data().value : null, invoiceKeys: keys.map((k) => k.exists()),
-    };
-    const ok = results.filter((r) => r.status === 'fulfilled').length === 1
-      && /^Insufficient stock for Gate 1 widget \(available: 1\)\.$/.test(results.find((r) => r.status === 'rejected')?.reason?.message || '')
-      && run.invoices.length === 1 && run.invoices[0] === 'INV-2026-1001' && run.stock === 1
-      && run.customers === 1 && run.payments === 0 && run.counter === 1
-      && keys[won]?.exists() && keys[won].data().invoiceId === after.invoices[0].id
-      && keys.filter((k) => k.exists()).length === 1
-      && after.invoices[0].items[0].quantity === 4 && after.invoices[0].total === 400;
-    run.pass = Boolean(ok);
-    runs.push(run);
+    const previousClients = new Set(opened);
+    try {
+      const owner = await withinGateDeadline('Gate 1 attempt ' + attempt + ' setup', () => shop('gate1', { sessions: 2 }));
+      const item = await withinGateDeadline('Gate 1 attempt ' + attempt + ' seed fixture', () =>
+        addItem(owner, { name: 'Gate 1 widget', sku: 'G1-WIDGET', quantity: 5, price: 100 }));
+      assert.ok(item?.id, 'Seeded Gate 1 item must be visible before both sessions read');
+      const requestIds = [crypto.randomUUID(), crypto.randomUUID()];
+      // Each session reads its own pre-sale snapshot, then both submit at once.
+      const states = await withinGateDeadline(
+        'Gate 1 attempt ' + attempt + ' server read (Firestore transport)',
+        () => Promise.all(owner.clients.map((c) => owner.snapshot(c, { serverOnly: true }))),
+      );
+      for (const [index, state] of states.entries()) {
+        const observed = state.items.find((row) => row.id === item.id);
+        assert.equal(observed?.quantity, 5, 'Gate 1 attempt ' + attempt + ' session ' + (index + 1) + ' must read 5 units from the server before the sale');
+      }
+      const results = await withinGateDeadline('Gate 1 attempt ' + attempt + ' simultaneous sale', () =>
+        Promise.allSettled(owner.clients.map((c, i) => c.store.createInvoiceAtomic(owner.uid, states[i], {
+          customerName: 'Gate 1 walk-in', items: [{ itemId: item.id, quantity: 4 }], vatRate: 0, paid: false,
+          requestId: requestIds[i],
+        }))));
+      const after = await withinGateDeadline(
+        'Gate 1 attempt ' + attempt + ' post-sale server read (Firestore transport)',
+        () => owner.snapshot(owner.clients[0], { serverOnly: true }),
+      );
+      const [counter, ...keys] = await withinGateDeadline('Gate 1 attempt ' + attempt + ' counter and receipt-key server read', () => Promise.all([
+        getDocFromServer(doc(owner.db, 'users', owner.uid, 'counters', 'invoice')),
+        ...requestIds.map((id) => getDocFromServer(doc(owner.db, 'users', owner.uid, 'invoiceKeys', sha(id)))),
+      ]));
+      const won = results.findIndex((r) => r.status === 'fulfilled');
+      const run = {
+        attempt, owner: owner.uid,
+        outcomes: results.map((r) => r.status === 'fulfilled' ? `ok ${r.value.invoiceNumber}` : `rejected: ${r.reason?.code || ''} ${r.reason?.message}`.trim()),
+        invoices: after.invoices.map((i) => i.invoiceNumber), stock: after.items[0]?.quantity,
+        customers: after.customers.length, payments: after.payments.length,
+        counter: counter.exists() ? counter.data().value : null, invoiceKeys: keys.map((k) => k.exists()),
+      };
+      const ok = results.filter((r) => r.status === 'fulfilled').length === 1
+        && /^Insufficient stock for Gate 1 widget \(available: 1\)\.$/.test(results.find((r) => r.status === 'rejected')?.reason?.message || '')
+        && run.invoices.length === 1 && run.invoices[0] === 'INV-2026-1001' && run.stock === 1
+        && run.customers === 1 && run.payments === 0 && run.counter === 1
+        && keys[won]?.exists() && keys[won].data().invoiceId === after.invoices[0].id
+        && keys.filter((k) => k.exists()).length === 1
+        && after.invoices[0].items[0].quantity === 4 && after.invoices[0].total === 400;
+      run.pass = Boolean(ok);
+      runs.push(run);
+    } finally {
+      const attemptClients = opened.filter((client) => !previousClients.has(client));
+      await withinGateDeadline('Gate 1 attempt ' + attempt + ' Firestore cleanup', async () => {
+        const results = await Promise.allSettled(attemptClients.map(closeClient));
+        const errors = results.filter((result) => result.status === 'rejected').map((result) => result.reason);
+        if (errors.length) throw new AggregateError(errors, 'Could not close all attempt clients');
+      });
+    }
   }
   evidence.gates.gate1 = runs;
   console.log('gate 1 attempts', JSON.stringify(runs, null, 1));
