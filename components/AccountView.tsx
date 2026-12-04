@@ -108,12 +108,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
     useState<InvoiceTemplateStyle>(profile?.invoiceTemplateStyle || 'classic');
   const [showCustomerAddressOnInvoice, setShowCustomerAddressOnInvoice] =
     useState<boolean>(profile?.showCustomerAddressOnInvoice ?? true);
-  const [linkedSpreadsheetId, setLinkedSpreadsheetId] = useState(
-    profile?.linkedSpreadsheetId || ''
-  );
-  const [driveFolderId, setDriveFolderId] = useState(
-    profile?.driveFolderId || ''
-  );
+
 
   // Account settings state
   const [displayName, setDisplayName] = useState(profile?.displayName || '');
@@ -142,8 +137,6 @@ export const AccountView: React.FC<AccountViewProps> = ({
     setBrandAccent(profile.brandAccent);
     setInvoiceTemplateStyle(profile.invoiceTemplateStyle);
     setShowCustomerAddressOnInvoice(profile.showCustomerAddressOnInvoice);
-    setLinkedSpreadsheetId(profile.linkedSpreadsheetId);
-    setDriveFolderId(profile.driveFolderId);
     setDisplayName(profile.displayName);
   }, [profile]);
 
@@ -217,24 +210,12 @@ export const AccountView: React.FC<AccountViewProps> = ({
     e.preventDefault();
     setError('');
     setFeedback('');
-    const cleanSheet = linkedSpreadsheetId.trim();
-    const cleanFolder = driveFolderId.trim();
-    if (cleanSheet && !/^[a-zA-Z0-9_-]+$/.test(cleanSheet)) {
-      setError('Linked Sheet ID may only contain letters, numbers, - and _.');
-      return;
-    }
-    if (cleanFolder && !/^[a-zA-Z0-9_-]+$/.test(cleanFolder)) {
-      setError('Drive Folder ID may only contain letters, numbers, - and _.');
-      return;
-    }
     setSavingSection('customization');
     try {
       await onUpdateProfile({
         brandAccent,
         invoiceTemplateStyle,
         showCustomerAddressOnInvoice,
-        linkedSpreadsheetId: cleanSheet,
-        driveFolderId: cleanFolder,
       });
       showSaved();
     } catch (err) {
@@ -532,45 +513,6 @@ export const AccountView: React.FC<AccountViewProps> = ({
               />
               <span>{t.showCustomerAddress}</span>
             </label>
-          </div>
-
-          <div className="pt-3 border-t border-slate-100 space-y-3">
-            <div>
-              <h3 className="text-xs font-semibold text-slate-800">
-                {t.workspaceLinksTitle}
-              </h3>
-              <p className="text-[11px] text-slate-500">
-                {t.workspaceLinksDesc}
-              </p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  {t.linkedSheetIdLabel}
-                </label>
-                <input
-                  type="text"
-                  maxLength={128}
-                  value={linkedSpreadsheetId}
-                  onChange={(e) => setLinkedSpreadsheetId(e.target.value)}
-                  placeholder="Optional Google Sheet ID"
-                  className={`w-full px-3 py-2 text-xs border border-slate-200 rounded-lg font-mono focus:outline-none ${theme.ringFocus}`}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  {t.driveFolderIdLabel}
-                </label>
-                <input
-                  type="text"
-                  maxLength={128}
-                  value={driveFolderId}
-                  onChange={(e) => setDriveFolderId(e.target.value)}
-                  placeholder="Optional Google Drive Folder ID"
-                  className={`w-full px-3 py-2 text-xs border border-slate-200 rounded-lg font-mono focus:outline-none ${theme.ringFocus}`}
-                />
-              </div>
-            </div>
           </div>
 
           <div className="flex justify-end pt-2">

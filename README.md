@@ -9,7 +9,7 @@ A Hope Theory Labs app for small shops that need Bangla and English invoices, st
 - Create invoices, preview or export them, and keep a customer ledger.
 - Track stock by product and see low-stock alerts.
 - Record cash, bKash, and Nagad payments against invoices. Shonchoy records transactions; it does not process or settle payments.
-- View sales and dues. Optional Google Workspace integrations cover document, email, spreadsheet and backup workflows. Review their release status before relying on them.
+- View sales and dues. Owners can optionally connect Drive and Sheets for backups and spreadsheet reports. The pilot requests per-file access.
 
 The first pilot is for **one owner, one shop, and one stock pool**. Do not assume cashier roles, independent branches, or automatic sync from an online store. The AI advisor is optional and not required for the core invoicing flow.
 

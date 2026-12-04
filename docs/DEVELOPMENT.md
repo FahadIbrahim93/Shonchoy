@@ -61,7 +61,10 @@ Use `npm run dev` for local development. `npm run preview` serves the Vite outpu
 
 ## Google Workspace and recovery
 
-Basic sign-in requests identity access. In **Google Workspace → Connect**, request the enabled Workspace permissions separately with the same test account. The connection is held in memory. Before hosted testing, confirm the Firebase project's Google sign-in provider, authorized domain and matching OAuth client. In Google Cloud, enable only the APIs needed for the features being checked, and configure OAuth consent and test users where required. Use the redirect URI provided by Firebase for that environment. See [Firebase Google sign-in](https://firebase.google.com/docs/auth/web/google-signin) and [Workspace OAuth consent](https://developers.google.com/workspace/guides/configure-oauth-consent).
+Basic Google sign-in requests identity access. The pilot's optional **Google Workspace → Connect Drive and Sheets** action requests only `https://www.googleapis.com/auth/drive.file`. It creates or lists app-created, shop-tagged files. Existing untagged backups and arbitrary spreadsheet IDs are excluded from the pilot picker. Disconnect ends local access and clears session file selections. Owners can revoke the grant in their Google account. Docs, Gmail, Calendar and Tasks are gated.
+
+For a protected staging check, use dedicated test owners, verify the exact authorized domain, redirect URI and OAuth client, enable Drive and Sheets, and inspect the consent screen for per-file access. Test denial, report creation, backup, revocation, reconnect and account switching with synthetic files. [Sheets scopes](https://developers.google.com/workspace/sheets/api/scopes) · [Firebase Google sign-in](https://firebase.google.com/docs/auth/web/google-signin).
+
 
 In an isolated environment, export a synthetic ledger and try **Restore full ledger** as the original owner into an empty ledger. It covers stock, customers, invoices and receipts, preserves IDs and invoice/payment dates, and accepts JSON up to 4 MB. Use the configured test Firestore database and verify the server identity has access. Record reconciliation and repeat-restore behavior. This runbook is not hosted verification.
 

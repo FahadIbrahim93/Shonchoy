@@ -103,3 +103,11 @@ Branch `fix/invoice-counter-seed-restore` from `main` `f45601f`, answering the P
 - Counter update rule now requires a strict increase (was exactly +1) so a lagging counter can catch up. The create rule is unchanged: rules cannot query the ledger to verify a seed, so tightening it would need a schema change.
 - `restoreLedger` reuses a leftover counter and never lowers it; the fingerprint still covers the backup-derived counter value. Invoice retry keys are not restored (exports carry no request ids).
 - `tests/invoice-counter-recovery.integration.mjs`: 4 of 6 failed on `f45601f`, 6 of 6 pass on `2c2f6de`. Local checks: lint, rules lint, 13 unit tests, build, production smoke, 9 emulator tests. Emulator v1.19.8 on `127.0.0.1:8713`, project `demo-shonchoy`, synthetic data only.
+
+## Optional per-shop Drive and Sheets connection, 4 December 2026
+
+Base main b563054009964a1c754b9a6a3ed3e3ee4885a787. The previous Workspace popup requested six scopes and Account accepted arbitrary folder/sheet IDs. The pilot now requests drive.file only after Connect. Identity sign-in, billing and local PDF/print remain available independently. The hub lists app-created files tagged for the active Firebase UID. Session-only selections start empty. Legacy profile IDs are ignored without rewriting old profiles or files. Disconnect ends local access; Google-side revocation is a separate user action.
+
+Local verification: npm ci and npm run verify passed (type and rules checks, 14 tests, production build and smoke). Focused mock tests checked identity-only login, precise consent scope, disconnect and revocation, rejection of stale handles and delayed responses after an owner change, shop-filtered file queries and owner-tagged uploads. In Chromium, the actual Workspace component with mocked Firebase identity/consent and Google responses handled denial, confirmed a backup upload and five-tab report write, and dropped owner A's pending file confirmation and file list when switching to owner B in the same browser. B disconnected and returned to the optional connect screen. Both owners used the same display email.
+
+No hosted Google grant, real Drive/Sheets call, production data, rule changes, migration or deployment. Protected staging checks are documented in docs/DEVELOPMENT.md.

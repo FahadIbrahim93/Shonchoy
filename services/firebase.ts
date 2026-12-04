@@ -100,32 +100,27 @@ const workspaceProvider = applyWorkspaceScopesToProvider(
 );
 
 // Strict in-memory token cache (never stored in localStorage or sessionStorage).
-let cachedWorkspaceAccessToken: string | null = null;
-let tokenOwner: string | null = null;
-const tokenListeners = new Set<(token: string | null) => void>();
-
-function notifyTokenListeners() {
-  for (const listener of tokenListeners) {
-    listener(getWorkspaceAccessToken());
-  }
-}
-
-function setWorkspaceAccessToken(token: string, uid: string): void {
-  tokenOwner = uid;
-  cachedWorkspaceAccessToken = token;
-  notifyTokenListeners();
-}
+let generation = 0;
+let observedOwner: string | null = null;
+let session: { uid: string; key: string; token: string; controller: AbortController } | null = null;
+const tokenListeners = new Set<(key: string | null) => void>();
 
 export function getWorkspaceAccessToken(): string | null {
-  return tokenOwner === auth.currentUser?.uid ? cachedWorkspaceAccessToken : null;
+  return session && session.uid === auth.currentUser?.uid ? session.key : null;
+}
+
+// UI closures carry a unique session handle. Only the HTTP boundary resolves
+// it to a bearer token, even when Google returns the same token on reconnect.
+export function workspaceAuthorization(key: string) {
+  if (!session || key !== getWorkspaceAccessToken()) throw new Error('Reconnect Drive and Sheets.');
+  return { uid: session.uid, token: session.token, signal: session.controller.signal };
 }
 
 export function clearWorkspaceAccessToken(): void {
-  if (cachedWorkspaceAccessToken !== null) {
-    tokenOwner = null;
-    cachedWorkspaceAccessToken = null;
-    notifyTokenListeners();
-  }
+  generation++;
+  session?.controller.abort();
+  session = null;
+  for (const listener of tokenListeners) listener(null);
 }
 
 export function subscribeWorkspaceToken(
@@ -142,7 +137,8 @@ export function initAuth(
   onUserChange: (user: User | null) => void
 ): () => void {
   return onAuthStateChanged(auth, (user) => {
-    if (tokenOwner !== user?.uid) {
+    if (observedOwner !== (user?.uid ?? null)) {
+      observedOwner = user?.uid ?? null;
       clearWorkspaceAccessToken();
     }
     onUserChange(user);
@@ -160,18 +156,23 @@ export async function signInWithGoogleWorkspace(): Promise<{
 export async function connectWorkspaceSession(): Promise<string> {
   const user = auth.currentUser;
   if (!user) throw new Error('Sign in before connecting Google Workspace.');
+  const attempt = ++generation;
   const result = await reauthenticateWithPopup(user, workspaceProvider);
-  if (auth.currentUser?.uid !== user.uid || result.user.uid !== user.uid) {
+  if (attempt !== generation || auth.currentUser?.uid !== user.uid || result.user.uid !== user.uid) {
     throw new Error('The signed-in account changed. Please reconnect Google Workspace.');
   }
   const token = GoogleAuthProvider.credentialFromResult(result)?.accessToken;
   if (!token) throw new Error('Reconnect Google Workspace and grant the requested permissions.');
-  setWorkspaceAccessToken(token, user.uid);
-  return token;
+  session?.controller.abort();
+  session = { uid: user.uid, key: crypto.randomUUID(), token, controller: new AbortController() };
+  for (const listener of tokenListeners) listener(session.key);
+  return session.key;
 }
 
 export async function ensureWorkspaceSessionToken(): Promise<string> {
-  return getWorkspaceAccessToken() ?? connectWorkspaceSession();
+  const key = getWorkspaceAccessToken();
+  if (!key) throw new Error('Connect Drive and Sheets first.');
+  return key;
 }
 
 export async function signOutWorkspace(): Promise<void> {

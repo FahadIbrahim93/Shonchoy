@@ -30,7 +30,6 @@ import type {
 } from './types';
 import { TRANSLATIONS } from './i18n';
 import {
-  ensureWorkspaceSessionToken,
   initAuth,
   signOutWorkspace,
 } from './services/firebase';
@@ -52,7 +51,6 @@ import {
   updateInventoryItem,
   updateUserBusinessProfile,
 } from './services/firestoreStore';
-import { createTask, WorkspaceApiError } from './services/workspaceApi';
 import { AuthGate } from './components/AuthGate';
 import { OverviewView } from './components/OverviewView';
 import { InvoicesView } from './components/InvoicesView';
@@ -63,10 +61,6 @@ import { AnalyticsView } from './components/AnalyticsView';
 import { WorkspaceView } from './components/WorkspaceView';
 import { AccountView } from './components/AccountView';
 import { BusinessOnboardingModal } from './components/BusinessOnboardingModal';
-import {
-  WorkspaceConfirmModal,
-  type WorkspaceConfirmRequest,
-} from './components/WorkspaceConfirmModal';
 import {
   CreateInvoiceModal,
   CustomerFormModal,
@@ -130,10 +124,6 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [paymentInvoiceId, setPaymentInvoiceId] = useState<string | undefined>(undefined);
-  const [appConfirmRequest, setAppConfirmRequest] =
-    useState<WorkspaceConfirmRequest | null>(null);
-  const [appConfirmBusy, setAppConfirmBusy] = useState(false);
-
   const t = TRANSLATIONS[locale];
 
   useEffect(() => {
@@ -329,51 +319,6 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
   }) => {
     await recordPaymentAtomic(user.uid, { invoices, payments }, payload);
     setSelectedInvoice(null);
-  };
-
-  const handleCreateRestockTask = async (item: InventoryItem) => {
-    setBannerError('');
-    setBannerNotice('');
-    try {
-      const token = await ensureWorkspaceSessionToken();
-      const title = `Restock ${item.name} (${item.sku})`;
-      const notes = `Current qty: ${item.quantity} | Alert threshold: ${item.lowStockThreshold}`;
-      setAppConfirmRequest({
-        title: t.wsConfirmCreateTaskTitle,
-        description: t.wsConfirmCreateTaskDesc,
-        items: [title, notes],
-        confirmLabel: t.wsAddTask,
-        cancelLabel: t.cancel,
-        onConfirm: async () => {
-          await createTask(token, { title, notes }, '@default');
-          setBannerNotice(`Added Google Task: "${title}".`);
-        },
-      });
-    } catch (err) {
-      setBannerError(
-        formatReadableError(err, 'Unable to connect Google Workspace.')
-      );
-    }
-  };
-
-  const executeAppConfirm = async () => {
-    if (!appConfirmRequest) return;
-    setAppConfirmBusy(true);
-    try {
-      await appConfirmRequest.onConfirm();
-      setAppConfirmRequest(null);
-    } catch (err) {
-      setAppConfirmRequest(null);
-      if (err instanceof WorkspaceApiError) {
-        setBannerError(err.message);
-      } else {
-        setBannerError(
-          formatReadableError(err, 'Google Workspace request failed.')
-        );
-      }
-    } finally {
-      setAppConfirmBusy(false);
-    }
   };
 
   const resolvedSelectedCustomerEmail = selectedInvoice
@@ -668,7 +613,6 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   onNavigate={setActiveView}
                   onSelectInvoice={setSelectedInvoice}
                   onQuickRestock={(it) => handleAdjustQuantity(it, 10)}
-                  onCreateRestockTask={(it) => void handleCreateRestockTask(it)}
                 />
               )}
 
@@ -715,7 +659,6 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   }}
                   onAdjustQuantity={handleAdjustQuantity}
                   onDeleteItem={handleDeleteItem}
-                  onCreateRestockTask={(it) => void handleCreateRestockTask(it)}
                 />
               )}
 
@@ -745,12 +688,10 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   locale={locale}
                   userEmail={user.email || ''}
                   profile={profile}
-                  summary={summary}
                   items={items}
                   customers={customers}
                   invoices={invoices}
                   payments={payments}
-                  onUpdateProfile={handleUpdateProfile}
                   onImportInventoryRows={(rows) =>
                     importInventoryItemsBatch(user.uid, items, rows)
                   }
@@ -859,16 +800,6 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
         />
       )}
 
-      {appConfirmRequest && (
-        <WorkspaceConfirmModal
-          request={appConfirmRequest}
-          busy={appConfirmBusy}
-          onCancel={() => {
-            if (!appConfirmBusy) setAppConfirmRequest(null);
-          }}
-          onConfirm={() => void executeAppConfirm()}
-        />
-      )}
     </div>
   );
 };
