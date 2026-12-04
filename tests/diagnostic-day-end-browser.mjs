@@ -56,6 +56,11 @@ try {
   const page = await context.newPage();
   page.setDefaultTimeout(20000);
   const errors = [];
+  const messages = [];
+  page.on('console', message => messages.push(message.type() + ': ' + message.text()));
+  page.on('requestfailed', request => {
+    if (new URL(request.url()).hostname === '127.0.0.1') messages.push('loopback request failed: ' + new URL(request.url()).pathname + ' ' + request.failure()?.errorText);
+  });
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => localStorage.setItem('shonchoy_locale', 'en'));
   await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
@@ -73,19 +78,19 @@ try {
     await page.waitForFunction(() => [...document.querySelectorAll('span')].some(e => e.textContent === 'Collected Revenue' && /৳900(?!\d)/.test(e.parentElement.parentElement.innerText)));
   } catch (error) {
     console.log('Rendered Overview after auth:', await overview.evaluate(e => e.parentElement.parentElement.innerText));
-    console.log('Browser diagnostics:', JSON.stringify({ messages, errors }));
+    console.log('Browser diagnostics:', JSON.stringify({ messages: messages.slice(-40), errors }));
     await page.screenshot({ path: process.env.BROWSER_EVIDENCE + '/payments-overview-failure.png', fullPage: true });
     const firestoreModule = transformed.match(/["']([^"']*firebase_firestore\.js[^"']*)["']/)?.[1];
     if (firestoreModule) {
       try {
-        const counts = await page.evaluate(async (modulePath) => {
+        const counts = await Promise.race([page.evaluate(async (modulePath) => {
           const [{ auth, db }, { collection, getDocsFromServer, query, where }] = await Promise.all([import('/services/firebase.ts'), import(modulePath)]);
           const check = async group => {
             try { return (await getDocsFromServer(query(collection(db, group), where('ownerId', '==', auth.currentUser.uid)))).size; }
             catch (e) { return [e.code, e.message]; }
           };
           return { emailVerified: auth.currentUser?.emailVerified, invoices: await check('invoices'), payments: await check('payments') };
-        }, firestoreModule);
+        }, firestoreModule), new Promise(resolve => setTimeout(() => resolve({ boundedProbe: 'timed out' }), 12000))]);
         console.log('Authenticated server read:', JSON.stringify(counts));
       } catch (probeError) { console.log('Authenticated server read failed:', probeError.message); }
     }
