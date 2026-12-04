@@ -1,0 +1,57 @@
+name: Temporary Firestore execution diagnostic
+on:
+  push:
+    branches: [diagnostic/firestore-emulator-execution-matrix]
+permissions:
+  contents: read
+jobs:
+  compare:
+    name: ${{ matrix.mode }} / fresh runner ${{ matrix.replicate }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [standard, serial]
+        replicate: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Run unchanged suite against a fresh pinned emulator
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8713
+          EXECUTION_MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/firestore-emulator.jar"
+          curl --fail --retry 3 -o "$jar" https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar
+          echo "9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d  $jar" | sha256sum --check
+          java -jar "$jar" --host 127.0.0.1 --port 8713 --rules firestore.rules --project_id demo-shonchoy > "$RUNNER_TEMP/firestore.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true; tail -n 60 "$RUNNER_TEMP/firestore.log"' EXIT
+          curl --fail --retry 20 --retry-delay 1 --retry-connrefused "http://$FIRESTORE_EMULATOR_HOST/"
+          if [ "$EXECUTION_MODE" = 'standard' ]; then
+            npm run test:emulator
+          else
+            node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import { spawnSync } from 'node:child_process';
+          const script = JSON.parse(readFileSync('package.json', 'utf8')).scripts['test:emulator'];
+          const fields = script.split(/ +/);
+          if (fields.shift() !== 'node' || fields.shift() !== '--test'
+              || !fields.length || fields.some(x => !/^tests\/[a-z0-9-]+\.integration\.mjs$/.test(x))) {
+            throw new Error('Diagnostic expects the exact standard suite as an explicit Node test command.');
+          }
+          const result = spawnSync(process.execPath, ['--test', '--test-concurrency=1', ...fields], { stdio: 'inherit' });
+          if (result.error) throw result.error;
+          process.exitCode = result.status ?? 1;
+          NODE
+          fi
