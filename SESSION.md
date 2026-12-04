@@ -94,3 +94,12 @@ Follow-up on branch `fix/invoice-number-and-inventory-render` (PR #9) after `d0b
 - Regression: `tests/invoice-form-sequence.integration.mjs`, part of `npm run test:emulator`, drives two sequential sales through one form session against the loopback Firestore emulator under `firestore.rules` and asserts two invoices with consecutive numbers, a retry that replays only the second invoice, and a counter left at 2.
 - Local checks: `npm run verify` passed (TypeScript, rules lint, 13 regression tests, Vite build, production-entry smoke). `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run test:emulator` passed 3/3 on Firestore emulator v1.22.0. These are local results, not a CI claim; hosted CI is reported on the PR head.
 - Remaining: the form was not re-driven in a browser for this follow-up, so the rotation rests on the form-session test and the service-level retry test. Gate 5 (hosted instance) is still open.
+
+## Invoice counter seeding and restore follow-up, 4 December 2026
+
+Branch `fix/invoice-counter-seed-restore` from `main` `f45601f`, answering the PM post-merge review of PR #9. Code commit `2c2f6de`.
+
+- A missing or zero `users/{uid}/counters/invoice` is seeded from a server read of the shop's invoices inside the invoice transaction callback, not from the caller's snapshot. The minted number is checked against stored invoices; if taken, the counter jumps past the highest stored number. Concurrent sellers still serialize on the counter read.
+- Counter update rule now requires a strict increase (was exactly +1) so a lagging counter can catch up. The create rule is unchanged: rules cannot query the ledger to verify a seed, so tightening it would need a schema change.
+- `restoreLedger` reuses a leftover counter and never lowers it; the fingerprint still covers the backup-derived counter value. Invoice retry keys are not restored (exports carry no request ids).
+- `tests/invoice-counter-recovery.integration.mjs`: 4 of 6 failed on `f45601f`, 6 of 6 pass on `2c2f6de`. Local checks: lint, rules lint, 13 unit tests, build, production smoke, 9 emulator tests. Emulator v1.19.8 on `127.0.0.1:8713`, project `demo-shonchoy`, synthetic data only.

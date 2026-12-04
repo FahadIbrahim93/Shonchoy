@@ -247,7 +247,9 @@ service cloud.firestore {
 
     // Invoice sequence: one monotonic counter per shop. The number is allocated
     // in the same transaction as the invoice, so concurrent sales cannot collide,
-    // and it can only ever move up by one.
+    // and it can only ever move up. It normally moves by one; it may jump ahead
+    // when the client finds the next number already used by a stored invoice
+    // (a ledger written before the counter, or a counter left behind it).
     match /users/{userId}/counters/{counterId} {
       allow get: if isSignedIn() && request.auth.uid == userId;
       allow list: if false;
@@ -264,7 +266,8 @@ service cloud.firestore {
         && counterId == 'invoice'
         && incoming().keys().hasOnly(['value', 'updatedAt'])
         && incoming().value is int
-        && incoming().value == existing().value + 1
+        && incoming().value > existing().value
+        && incoming().value <= 10000000
         && incoming().updatedAt == request.time;
       allow delete: if false;
     }

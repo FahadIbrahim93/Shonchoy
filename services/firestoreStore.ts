@@ -5,6 +5,8 @@ import {
   doc,
   getDoc,
   getDocFromServer,
+  getDocsFromServer,
+  limit,
   onSnapshot,
   query,
   runTransaction,
@@ -57,27 +59,49 @@ function sortByIsoDesc<T>(rows: T[], pickIso: (row: T) => string): T[] {
   return [...rows].sort((a, b) => pickIso(b).localeCompare(pickIso(a)));
 }
 
-// Highest number already present in a ledger that predates the counter. Used
-// once per shop to seed the counter, so numbering continues where the ledger
-// stopped instead of skipping ahead. A ledger whose numbers do not parse falls
-// back to its record count, which keeps the next number ahead of it.
-function maxInvoiceSequence(invoices: Invoice[]): number {
+// Invoice numbers are allocated from a per-shop counter inside the same
+// transaction as the invoice write, so two concurrent sales cannot mint the
+// same number. A ledger that predates the counter (or a counter left behind the
+// ledger) is reconciled against the shop's stored invoices read from the
+// server, never against the caller's possibly stale or empty snapshot.
+const INVOICE_SEQUENCE_BASE = 1000;
+const INVOICE_SEQUENCE_MAX = 10_000_000;
+
+// Highest number present in a list of invoice numbers. Numbers that do not
+// parse fall back to the record count, which keeps the next number ahead.
+function maxInvoiceSequence(invoiceNumbers: string[]): number {
   let maxSeq = 0;
-  for (const inv of invoices) {
-    const match = /(\d+)$/.exec(String(inv.invoiceNumber || ''));
+  for (const value of invoiceNumbers) {
+    const match = /(\d+)$/.exec(String(value || ''));
     const parsed = match ? Number(match[1]) : 0;
     if (Number.isFinite(parsed) && parsed > maxSeq) {
       maxSeq = parsed;
     }
   }
-  return maxSeq || (invoices.length ? INVOICE_SEQUENCE_BASE + invoices.length : 0);
+  return Math.max(0, (maxSeq || (invoiceNumbers.length ? INVOICE_SEQUENCE_BASE + invoiceNumbers.length : 0)) - INVOICE_SEQUENCE_BASE);
 }
 
-// Invoice numbers are allocated from a per-shop counter inside the same
-// transaction as the invoice write, so two concurrent sales cannot mint the
-// same number. The caller's invoice snapshot is only used to seed a ledger that
-// predates the counter; it is never authoritative.
-const INVOICE_SEQUENCE_BASE = 1000;
+// Server read of every invoice number in the shop. Runs inside the invoice
+// transaction callback; the counter read in that transaction is what serializes
+// concurrent sellers, so a seller that loses the race retries with the counter.
+async function storedInvoiceSequence(uid: string): Promise<number> {
+  const snap = await getDocsFromServer(
+    query(collection(db, 'invoices'), where('ownerId', '==', uid))
+  );
+  return maxInvoiceSequence(snap.docs.map((d) => String(d.data().invoiceNumber || '')));
+}
+
+async function invoiceNumberTaken(uid: string, invoiceNumber: string): Promise<boolean> {
+  const snap = await getDocsFromServer(
+    query(
+      collection(db, 'invoices'),
+      where('ownerId', '==', uid),
+      where('invoiceNumber', '==', invoiceNumber),
+      limit(1)
+    )
+  );
+  return !snap.empty;
+}
 
 async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest(
@@ -1191,12 +1215,21 @@ export async function createInvoiceAtomic(
     const total = Math.round((subtotal + vat) * 100) / 100;
     const prefix = sanitizeInvoicePrefix(state.invoicePrefix);
     const storedSequence = counterSnap.exists()
-      ? safeInt(Number(counterSnap.data().value), 0, 10_000_000)
+      ? safeInt(Number(counterSnap.data().value), 0, INVOICE_SEQUENCE_MAX)
       : 0;
-    const sequence =
-      (storedSequence > 0
-        ? storedSequence
-        : Math.max(0, maxInvoiceSequence(state.invoices) - INVOICE_SEQUENCE_BASE)) + 1;
+    // Seed a missing (or zero) counter from the stored ledger, then refuse a
+    // number that already exists. A counter behind the ledger jumps past it.
+    let sequence =
+      storedSequence > 0 ? storedSequence + 1 : (await storedInvoiceSequence(uid)) + 1;
+    if (await invoiceNumberTaken(uid, `${prefix}-${INVOICE_SEQUENCE_BASE + sequence}`)) {
+      sequence = Math.max(sequence, await storedInvoiceSequence(uid)) + 1;
+      if (await invoiceNumberTaken(uid, `${prefix}-${INVOICE_SEQUENCE_BASE + sequence}`)) {
+        throw new Error('Could not allocate a free invoice number. Please try again.');
+      }
+    }
+    if (sequence > INVOICE_SEQUENCE_MAX) {
+      throw new Error('This shop has reached the invoice number limit.');
+    }
     const invoiceNumber = `${prefix}-${INVOICE_SEQUENCE_BASE + sequence}`;
     const invoiceId = makeId('inv');
 
