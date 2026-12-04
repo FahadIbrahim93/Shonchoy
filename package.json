@@ -11,7 +11,7 @@
     "lint": "tsc --noEmit",
     "lint:rules": "eslint firestore.rules",
     "test": "node --test tests/*.test.mjs",
-    "test:emulator": "node --test tests/owner-ledger.integration.mjs tests/invoice-numbering.integration.mjs tests/invoice-form-sequence.integration.mjs tests/invoice-counter-recovery.integration.mjs",
+    "test:emulator": "node --test tests/owner-ledger.integration.mjs tests/invoice-numbering.integration.mjs tests/invoice-form-sequence.integration.mjs tests/invoice-counter-recovery.integration.mjs tests/pilot-gates.integration.mjs",
     "verify": "npm run lint && npm run lint:rules && npm test && npm run build && node scripts/smoke-production.mjs"
   },
   "dependencies": {

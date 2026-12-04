@@ -103,3 +103,12 @@ Branch `fix/invoice-counter-seed-restore` from `main` `f45601f`, answering the P
 - Counter update rule now requires a strict increase (was exactly +1) so a lagging counter can catch up. The create rule is unchanged: rules cannot query the ledger to verify a seed, so tightening it would need a schema change.
 - `restoreLedger` reuses a leftover counter and never lowers it; the fingerprint still covers the backup-derived counter value. Invoice retry keys are not restored (exports carry no request ids).
 - `tests/invoice-counter-recovery.integration.mjs`: 4 of 6 failed on `f45601f`, 6 of 6 pass on `2c2f6de`. Local checks: lint, rules lint, 13 unit tests, build, production smoke, 9 emulator tests. Emulator v1.19.8 on `127.0.0.1:8713`, project `demo-shonchoy`, synthetic data only.
+
+## Pilot gates 1–4 on `b563054`, 5 December 2026 (Asia/Dhaka)
+
+Branch `test/pilot-gates-b563054` from `main` `b563054`. Tests and evidence only; no app or rules change.
+
+- Added `tests/pilot-gates.integration.mjs` to `npm run test:emulator`. Each session imports its own copy of `services/firestoreStore.ts` bound to its own Firebase app, so two sessions really run concurrently. With `FIREBASE_AUTH_EMULATOR_HOST` set, sessions sign in with email and password on the Auth emulator; otherwise they use emulator mock tokens (CI). `PILOT_GATES_EVIDENCE` writes the per-attempt JSON; `PILOT_GATE1_ATTEMPTS` overrides the 5 attempts.
+- Results: gate 1 pass 5/5 (and 60/60 in soaks), gate 2 partial (payment totals hold; no day-end report, CSV dates use UTC), gate 3 pass, gate 4 emulator pass and hosted blocked. Details are in `docs/PILOT_READINESS.md`.
+- Local checks: `npm run verify` (14 tests) and `FIRESTORE_EMULATOR_HOST=127.0.0.1:8713 npm run test:emulator` (13 tests) passed. Local results, not a CI claim.
+- Next: fix the Invoices CSV date column to the local day in a separate PR; decide whether a day-end report is in pilot scope; deploy a protected staging build and sign in a test Google account for the hosted gate.
