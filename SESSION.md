@@ -112,3 +112,10 @@ Branch `test/pilot-gates-b563054` from `main` `b563054`. Tests and evidence only
 - Results: gate 1 pass 5/5 (and 60/60 in soaks), gate 2 partial (payment totals hold; no day-end report, CSV dates use UTC), gate 3 pass, gate 4 emulator pass and hosted blocked. Details are in `docs/PILOT_READINESS.md`.
 - Local checks: `npm run verify` (14 tests) and `FIRESTORE_EMULATOR_HOST=127.0.0.1:8713 npm run test:emulator` (13 tests) passed. Local results, not a CI claim.
 - Next: fix the Invoices CSV date column to the local day in a separate PR; decide whether a day-end report is in pilot scope; deploy a protected staging build and sign in a test Google account for the hosted gate.
+
+## PR #13 refresh on `main` `5b989c6`, 5 December 2026 (Asia/Dhaka)
+
+- Merged `origin/main` (`5b989c6`, which includes PR #14's CSV local-date fix) into `test/pilot-gates-b563054` as `e9e111d`. No rebase and no force-push. The `b563054` notes above are historical.
+- On `e9e111d`: `npm run verify` passed. `test:emulator` with the Auth emulator passed 4 of 4 runs, and with mock tokens failed 1 of 1 runs because of an intermittent emulator Listen-stream failure in `owner-ledger` (`RESOURCE_EXHAUSTED` 554 MB frame, then SDK assertion 2d51, then the process hung). `owner-ledger` then passed 20 of 20 alone. Gate 1 passed 265 of 265 attempts. Gates 2–4 passed 13 of 13 runs locally. Details are in `docs/PILOT_READINESS.md`.
+- CI on `e9e111d`: push run 47423711322 passed. Pull_request run 47423721487 failed gate 1 attempt 1 with the same Listen-stream `RESOURCE_EXHAUSTED` (session B read no items), but the ledger stayed correct.
+- Still open: no day-end report on this SHA (a separate draft PR). Hosted sign-in and restore are blocked: no staging deployment, no Firebase sign-in, no test Google account. The owner-ledger emulator failure is not diagnosed.
