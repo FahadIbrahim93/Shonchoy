@@ -1,0 +1,56 @@
+name: Temporary Shonchoy synthetic browser proof
+on:
+  push:
+    branches: [diagnostic/day-end-browser-proof]
+permissions:
+  contents: read
+jobs:
+  synthetic-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      BROWSER_TOOLS: ${{ runner.temp }}/browser-tools
+      BROWSER_EVIDENCE: ${{ runner.temp }}/browser-evidence
+      FIRESTORE_EMULATOR_HOST: 127.0.0.1:8713
+      FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Install isolated fixture tools
+        run: |
+          npm install --no-audit --no-fund --prefix "$BROWSER_TOOLS" playwright@1.55.0 firebase-tools@14.16.0
+          "$BROWSER_TOOLS/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Exercise the actual React app with synthetic Firebase
+        run: |
+          set -euo pipefail
+          unset GOOGLE_APPLICATION_CREDENTIALS FIREBASE_CONFIG SHONCHOY_ALLOW_HOSTED_FIREBASE
+          mkdir -p "$BROWSER_EVIDENCE"
+          jar="$RUNNER_TEMP/firestore-emulator.jar"
+          curl --fail --retry 3 -o "$jar" https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar
+          echo "9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d  $jar" | sha256sum --check
+          java -jar "$jar" --host 127.0.0.1 --port 8713 --rules firestore.rules --project_id demo-shonchoy > "$BROWSER_EVIDENCE/firestore.log" 2>&1 &
+          firestore=$!
+          "$BROWSER_TOOLS/node_modules/.bin/firebase" emulators:start --only auth --project demo-shonchoy > "$BROWSER_EVIDENCE/auth.log" 2>&1 &
+          auth=$!
+          npm exec -- vite --host 127.0.0.1 --port 4319 --strictPort > "$BROWSER_EVIDENCE/app.log" 2>&1 &
+          application=$!
+          trap 'kill "$firestore" "$auth" "$application" 2>/dev/null || true' EXIT
+          for url in http://127.0.0.1:8713/ http://127.0.0.1:9099/ http://127.0.0.1:4319/; do
+            curl --silent --show-error --retry 35 --retry-delay 1 --retry-connrefused --max-time 5 -o /dev/null "$url"
+          done
+          node tests/diagnostic-day-end-browser.mjs
+      - name: Preserve screenshots of synthetic records
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-shonchoy-browser-evidence
+          path: ${{ env.BROWSER_EVIDENCE }}/payments-*.png
+          if-no-files-found: ignore
