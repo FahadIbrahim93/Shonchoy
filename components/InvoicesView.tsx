@@ -1,4 +1,5 @@
 import { due } from '../services/invoiceBalance';
+import { invoiceCsvDate, toLocalDateString } from '../services/invoiceDates';
 import React, { useMemo, useState } from 'react';
 import {
   Calendar,
@@ -36,13 +37,6 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
   const [filter, setFilter] = useState<'all' | 'paid' | 'unpaid'>('all');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-
-  const toLocalDateString = (d: Date): string => {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
-  };
 
   const todayStr = toLocalDateString(new Date());
   const sevenDaysAgoStr = toLocalDateString(new Date(Date.now() - 6 * 86_400_000));
@@ -160,7 +154,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
 
       return [
         inv.invoiceNumber,
-        new Date(inv.createdAt).toISOString().slice(0, 10),
+        invoiceCsvDate(inv.createdAt),
         inv.customerName,
         inv.customerPhone ?? '',
         itemCount,
@@ -180,7 +174,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
     const csvContent = '\uFEFF' + [headers.map(escapeCsvCell).join(','), ...rows].join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = toLocalDateString(new Date());
     const suffix = filter === 'all' ? '' : `-${filter}`;
     const rangeSuffix =
       startDate || endDate ? `-${startDate || 'start'}-to-${endDate || 'today'}` : `-${today}`;

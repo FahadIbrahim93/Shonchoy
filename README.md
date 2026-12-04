@@ -19,6 +19,12 @@ The core engineering changes are on `main` in [PR #4](https://github.com/FahadIb
 
 See [development and verification](docs/DEVELOPMENT.md) for prerequisites, npm commands, disposable Firebase setup, and known startup blockers. Never point test work at a live shop or use customer records as fixtures.
 
+## Resume pilot work
+
+1. Start on clean `main`. Read [development and verification](docs/DEVELOPMENT.md), then check [open pull requests](https://github.com/FahadIbrahim93/Shonchoy/pulls) for work already assigned. Keep pilot evidence, Google Workspace permissions, the day-end report, and checkout UX in separate changes.
+2. Run the local checks against disposable Firebase and synthetic records. Before reviewing a change, record the exact commit, what ran, and what passed. Use the [pilot readiness checklist](docs/PILOT_READINESS.md) for the release gates. A previous pass or a green PR cannot establish that a newer commit passes.
+3. Keep local emulator results separate from hosted evidence. Verify Google sign-in and backup recovery in a test environment with disposable accounts and fixtures before using real records. Keep Firebase during pre-pilot development; any hosting or database migration is a separate decision.
+
 ## Contributing
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR. Coding agents should also read [AGENTS.md](AGENTS.md). The repository is the source of truth for engineering changes; track release evidence against the exact revision being reviewed.
