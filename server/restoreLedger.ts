@@ -28,6 +28,9 @@ const invoice = z.object({
 const payment = z.object({
   id, invoiceId: id, invoiceNumber: text(64), customerName: text(160), method,
   transactionId: text(64), amount: amount.positive(), status: z.enum(['completed', 'pending', 'failed']), createdAt: date,
+  // An export may include the listener's unclassified-row marker. Do not let
+  // Zod strip it and silently restore the row using fallback method/status.
+  needsReview: z.literal(false).optional(),
 });
 const backup = z.object({
   businessProfile: z.object({ uid: id }), exportedAt: date, items: z.array(item),
