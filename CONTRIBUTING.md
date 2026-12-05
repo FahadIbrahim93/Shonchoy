@@ -1,17 +1,26 @@
 # Contributing to Shonchoy
 
-## Before changing code
+## Scope and ownership
 
-1. Read [pilot readiness](docs/PILOT_READINESS.md) and check existing PRs and issues. Pick one outcome and write a short plan with acceptance criteria. Avoid duplicating changes already in progress.
-2. Work on a scoped branch from current `main`. Ask before changing billing policy, migrating or rewriting history, or changing hosted data and settings.
-3. Use synthetic fixtures or emulators. Never commit keys, OAuth tokens, credentials, merchant records, or exported books.
+- Read [pilot readiness](docs/PILOT_READINESS.md) and check [open pull requests](https://github.com/FahadIbrahim93/Shonchoy/pulls) and issues before starting. Work from current `main` on one focused branch, or name the exact upstream branch and SHA if the work must be stacked. Coordinate touching the same files with the contributor already working on them.
+- The implementer owns the scope, regression test, and exact-revision evidence. The reviewer checks the diff, evidence, and remaining risk; passing CI alone does not authorize a merge. The maintainer decides when a reviewed PR can merge and separately authorizes any staging or production change.
+- Never commit credentials, OAuth tokens, real merchant records, or exported books. Use disposable projects and synthetic fixtures. Leave billing, migration, hosted settings, and branch-protection changes outside ordinary PRs.
 
-## Pull requests
+## Verification gate
 
-- Keep changes small and reviewable. Separate release plumbing from product behavior when practical.
-- Write a regression test for changes to payments, stock, permissions or recovery. Record what failed beforehand and what passes afterward, including commands, revision and any test gaps.
-- Review the affected workflow in the browser and report what ran locally versus in hosted CI. Expected checks are defined in [development and verification](docs/DEVELOPMENT.md); do not say CI passed until a run exists for that revision.
-- In the PR, state the user impact, scope, verification, rollout risks, and rollback. Keep an app fix separate from a documentation-only claim.
-- Import external exports on a branch, review the diff, and use a PR. Do not overwrite or force-push `main`, bypass checks, or bundle a deployment into a documentation change.
+1. Use Node.js 24 and Java 21 to match [Engineering checks](.github/workflows/engineering.yml). Run `npm ci` and `npm run verify` for type checks, rules lint, unit tests, the build, and production startup smoke.
+2. For CI-equivalent integration checks, use the loopback Firestore emulator and the version and SHA-256 checksum pinned in the workflow. With the verified jar and a new output directory, run:
 
-If you find a suspected exposure, contact the maintainer through a private channel. Do not put sensitive records, production configuration, or reproduction material in a public issue.
+   ```sh
+   FIRESTORE_EMULATOR_HOST=127.0.0.1:8713 bash scripts/test-firestore-ci.sh /path/to/verified-emulator.jar /path/to/test-logs
+   ```
+
+   The runner executes every entry in `npm run test:emulator` against a fresh emulator per file. Concurrent sessions inside a test still run concurrently. A quick run against one persistent emulator can aid debugging but is not equivalent. See [development and verification](docs/DEVELOPMENT.md) for normal local setup and emulator configuration.
+3. For changes to payments, stock, shop boundaries, or recovery, add a regression that exercises the affected invariant. For UI behavior, record the real app route, browser and viewport, and the synthetic fixture; call mocked component and hosted checks what they are. Do not infer hosted Google sign-in or backup recovery from loopback tests.
+4. In the PR, state the user impact, exact head SHA, environment, commands or run links, outcomes, gaps, and proposed rollback. Keep evidence tied to the tested revision; verify a new head after it changes. Preserve and explain failures instead of skipping assertions or rerunning until green. Verify the resulting `main` revision separately if merged.
+
+## Merge and release
+
+- Merge only when the exact review revision has green required checks, relevant behavioral evidence, resolved review findings, and maintainer authorization. Keep drafts and unresolved failures on hold. Do not overwrite or force-push `main`, bypass the checks, or weaken rules or tests to unblock a merge.
+- A merge is not a release. No hosted deployment, real data, new testers, or write-capable Google integration is authorized by a green PR. Follow the applicable [pilot release gates](docs/PILOT_READINESS.md) and get separate approval for the environment and data affected.
+- Report suspected exposures to the maintainer privately. Do not put credentials, production configuration, real records, or repro material that exposes data in a public issue.
