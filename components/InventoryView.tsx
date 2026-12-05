@@ -158,13 +158,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenAdd}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 whitespace-nowrap shrink-0"
-          >
-            <Plus size={14} /> {t.addItem}
-          </button>
         </div>
       </div>
 

@@ -7,6 +7,20 @@
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   }
 
+  :root:lang(bn) {
+    --font-display: 'Noto Sans Bengali', 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-sans: 'Noto Sans Bengali', 'Public Sans', system-ui, sans-serif;
+  }
+
+  :where(button, a, input, select, textarea):focus-visible {
+    outline: 2px solid #047857;
+    outline-offset: 2px;
+  }
+
+  aside :where(button, a):focus-visible {
+    outline-color: #a7f3d0;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: #f8fafc;
@@ -40,16 +54,15 @@
   font-family: var(--font-sans);
   font-size: 14px;
   font-weight: 500;
-  height: 40px;
+  min-height: 44px;
   letter-spacing: 0.15px;
-  outline: none;
   overflow: hidden;
-  padding: 0 14px;
+  padding: 8px 12px;
   position: relative;
   text-align: center;
   transition: background-color 0.2s, border-color 0.2s, box-shadow 0.2s;
   vertical-align: middle;
-  white-space: nowrap;
+  white-space: normal;
   width: auto;
 }
 
@@ -88,7 +101,7 @@
 
 .gsi-material-button .gsi-material-button-contents {
   overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.4;
 }
 
 @media print {

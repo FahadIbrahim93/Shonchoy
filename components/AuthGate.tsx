@@ -31,7 +31,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-between p-6">
+    <div className="min-h-screen bg-slate-50 flex flex-col justify-between gap-6 p-4 sm:p-6">
       <div className="flex items-center justify-between max-w-4xl w-full mx-auto">
         <span className="text-lg font-bold tracking-tight text-slate-900">
           {t.brand}
@@ -42,7 +42,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           <button
             type="button"
             onClick={() => onChangeLocale('en')}
-            className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
+            aria-pressed={locale === 'en'}
+            className={`min-h-11 px-2.5 text-sm font-medium rounded-md transition-colors ${
               locale === 'en'
                 ? 'bg-slate-900 text-white'
                 : 'text-slate-600 hover:text-slate-900'
@@ -53,7 +54,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           <button
             type="button"
             onClick={() => onChangeLocale('bn')}
-            className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
+            aria-pressed={locale === 'bn'}
+            className={`min-h-11 px-2.5 text-sm font-medium rounded-md transition-colors ${
               locale === 'bn'
                 ? 'bg-slate-900 text-white'
                 : 'text-slate-600 hover:text-slate-900'
@@ -64,7 +66,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         </div>
       </div>
 
-      <div className="max-w-md w-full mx-auto bg-white border border-slate-200 rounded-xl p-8 space-y-6">
+      <div className="max-w-md w-full mx-auto bg-white border border-slate-200 rounded-xl p-5 sm:p-8 space-y-6">
         <div className="space-y-2">
           <h1 className="text-xl font-bold text-slate-900">{t.authTitle}</h1>
           <p className="text-sm text-slate-600 leading-relaxed">
@@ -73,7 +75,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         </div>
 
         {error && (
-          <div className="p-3 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg">
+          <div role="alert" className="p-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg">
             {error}
           </div>
         )}
@@ -86,9 +88,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         />
       </div>
 
-      <div className="text-center text-xs text-slate-400">
-        {t.brand} · Invoice, Inventory & bKash/Nagad Ledger
-      </div>
+      <footer className="text-center text-sm text-slate-600" lang="en">
+        by Hope Theory Labs
+      </footer>
     </div>
   );
 };
