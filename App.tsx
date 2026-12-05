@@ -482,6 +482,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
         </button>
       );
     }
+    if (activeView !== 'overview' && activeView !== 'invoices') return null;
     return (
       <button
         type="button"

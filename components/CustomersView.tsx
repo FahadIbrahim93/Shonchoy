@@ -10,7 +10,6 @@ import {
   Mail,
   MapPin,
   Phone,
-  Plus,
   Search,
   Trash2,
   X,
@@ -112,13 +111,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenAdd}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 whitespace-nowrap shrink-0"
-        >
-          <Plus size={14} /> {t.addCustomer}
-        </button>
       </div>
 
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">

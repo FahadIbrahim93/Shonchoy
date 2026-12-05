@@ -231,7 +231,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           <h2 className="text-sm font-semibold text-slate-900 mb-1">
             {t.topStockValue}
           </h2>
-          <p className="text-xs text-slate-500 mb-5">BDT valuation across top SKUs</p>
+          <p className="text-xs text-slate-500 mb-5">{locale === 'bn' ? 'মজুদের দামে শীর্ষ পণ্য (টাকা)' : 'Stock value of the top products (BDT)'}</p>
+          {stockChartData.length ? (
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
@@ -260,6 +261,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               </BarChart>
             </ResponsiveContainer>
           </div>
+          ) : (
+            <p className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+              {locale === 'bn' ? 'এখনো কোনো পণ্য যোগ করা হয়নি।' : 'No stock has been added yet.'}
+            </p>
+          )}
         </div>
       </div>
 
