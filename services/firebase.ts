@@ -43,6 +43,9 @@ logFirebaseTarget(firebaseTarget);
 function readClientFirebaseEnv(): FirebaseEnv {
   return firebaseEnvFromInjection(
     {
+      stageProjectId: typeof __SHONCHOY_STAGE_PROJECT_ID__ === 'string' ? __SHONCHOY_STAGE_PROJECT_ID__ : undefined,
+      stageDatabaseId: typeof __SHONCHOY_STAGE_DATABASE_ID__ === 'string' ? __SHONCHOY_STAGE_DATABASE_ID__ : undefined,
+      stageClientConfig: typeof __SHONCHOY_STAGE_CLIENT_CONFIG__ === 'string' ? __SHONCHOY_STAGE_CLIENT_CONFIG__ : undefined,
       nodeEnv: typeof __SHONCHOY_NODE_ENV__ === 'string' ? __SHONCHOY_NODE_ENV__ : undefined,
       allowHosted:
         typeof __SHONCHOY_ALLOW_HOSTED_FIREBASE__ === 'string'
@@ -61,6 +64,11 @@ function readClientFirebaseEnv(): FirebaseEnv {
       ? {}
       : {
           NODE_ENV: process.env.NODE_ENV,
+          VERCEL_ENV: process.env.VERCEL_ENV,
+          SHONCHOY_FIREBASE_TARGET: process.env.SHONCHOY_FIREBASE_TARGET,
+          SHONCHOY_STAGING_PROJECT_ID: process.env.SHONCHOY_STAGING_PROJECT_ID,
+          SHONCHOY_STAGING_DATABASE_ID: process.env.SHONCHOY_STAGING_DATABASE_ID,
+          SHONCHOY_STAGING_CLIENT_CONFIG: process.env.SHONCHOY_STAGING_CLIENT_CONFIG,
           SHONCHOY_ALLOW_HOSTED_FIREBASE: process.env.SHONCHOY_ALLOW_HOSTED_FIREBASE,
           FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST,
           FIREBASE_AUTH_EMULATOR_HOST: process.env.FIREBASE_AUTH_EMULATOR_HOST,
