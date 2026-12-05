@@ -23,6 +23,7 @@ import {
 } from 'firebase/firestore';
 import { restoreLedger } from '../server/restoreLedger.ts';
 import { collected, due } from '../services/invoiceBalance.ts';
+import { invoiceCsvDate } from '../services/invoiceDates.ts';
 
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 assert.match(host ?? '', /^127\.0\.0\.1:\d+$/, 'A disposable loopback emulator is required.');
@@ -133,7 +134,7 @@ function reports(state, reportDate) {
     paymentsTotal: state.payments.reduce((s, p) => s + p.amount, 0),
     invoicesTodaySales: inRange.reduce((s, i) => s + i.total, 0),
     csvRows: inRange.map((inv) => ({
-      number: inv.invoiceNumber, date: new Date(inv.createdAt).toISOString().slice(0, 10),
+      number: inv.invoiceNumber, date: invoiceCsvDate(inv.createdAt),
       total: inv.total.toFixed(2), status: inv.paid ? 'Paid' : 'Unpaid',
     })),
   };
@@ -308,9 +309,11 @@ test('gate 2: BDT 1,000 invoice, 400 + retry + 600, and the existing reports agr
   assert.deepEqual(row.csvRows.map((r) => [r.number, r.total, r.status]), [[invoice.invoiceNumber, '1000.00', 'Paid']]);
   await assert.rejects(pay({ invoices: [], payments: [] }, 'G2-THIRD', 1), /already marked as paid/);
 
-  // The CSV "Date" column is the UTC date while the filter uses local time, so a
-  // Dhaka sale between 00:00 and 05:59 is filtered into one day and dated the day before.
+  // This uses the same CSV date function as InvoicesView; a 00:30 Dhaka
+  // sale must retain its selected local ledger day, not the previous UTC day.
   const early = reports({ invoices: [{ ...invoice, createdAt: '2026-12-04T18:30:00.000Z', paid: true }], payments: [] }, '2026-12-05');
+  assert.equal(early.csvRows.length, 1);
+  assert.equal(early.csvRows[0].date, '2026-12-05');
   evidence.gates.gate2 = { reportDate, timeZone: 'Asia/Dhaka', steps,
     csvDateForDhakaSaleAt0030: early.csvRows[0]?.date };
   console.log('gate 2', JSON.stringify(evidence.gates.gate2, null, 1));
