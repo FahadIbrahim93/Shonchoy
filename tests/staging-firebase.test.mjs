@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { HOSTED_PROJECT_ID, firebaseClientDefines, firebaseEnvFromInjection, resolveFirebaseTarget } from '../services/firebaseTarget.ts';
 import { resolveStagingRuntime } from '../server/stagingFirebase.ts';
 
@@ -71,4 +76,35 @@ test('regular server runtime refuses staging build or Admin credentials', () => 
   assert.equal(resolveStagingRuntime(prod, {}, emptyMarker), null);
   assert.throws(() => resolveStagingRuntime(prod, {}, marker), /outside a staging runtime/);
   assert.throws(() => resolveStagingRuntime(prod, { SHONCHOY_STAGING_ADMIN_CREDENTIALS_JSON: '{}' }, emptyMarker), /outside a staging runtime/);
+});
+
+test('real Vite staging build emits the same target and Express refuses a mismatched artifact', { timeout: 60000 }, () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), 'shonchoy-staging-build-'));
+  const dist = join(dir, 'dist');
+  const env = { ...process.env, ...envelope, VERCEL_ENV: 'preview' };
+  for (const key of ['FIRESTORE_EMULATOR_HOST', 'FIREBASE_AUTH_EMULATOR_HOST', 'SHONCHOY_ALLOW_HOSTED_FIREBASE']) {
+    delete env[key];
+  }
+  try {
+    execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--mode', 'staging', '--outDir', dist], {
+      cwd: root,
+      env: { ...env, SHONCHOY_STAGING_ADMIN_CREDENTIALS_JSON: 'synthetic-admin-credential-not-for-web' },
+      timeout: 50000,
+    });
+    assert.deepEqual(JSON.parse(readFileSync(join(dist, 'shonchoy-staging-target.json'), 'utf8')), { projectId, databaseId });
+    const scripts = readdirSync(join(dist, 'assets')).filter((name) => name.endsWith('.js'))
+      .map((name) => readFileSync(join(dist, 'assets', name), 'utf8')).join('\n');
+    assert.match(scripts, /synthetic-web-key/);
+    assert.doesNotMatch(scripts, /synthetic-admin-credential-not-for-web/);
+
+    writeFileSync(join(dist, 'shonchoy-staging-target.json'), JSON.stringify({ projectId, databaseId: 'wrong-db' }));
+    const startup = spawnSync(process.execPath, [join(root, 'server.ts')], { cwd: dir, env, encoding: 'utf8', timeout: 5000 });
+    assert.equal(startup.error, undefined);
+    assert.notEqual(startup.status, 0);
+    assert.match(startup.stderr, /Staging browser and Admin Firebase project\/database do not match/);
+    assert.doesNotMatch(startup.stdout, /Shonchoy server running/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
