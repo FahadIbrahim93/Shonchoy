@@ -1,0 +1,298 @@
+import { Minus, Plus, Search, ShoppingCart, Trash2, X } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { Customer, InventoryItem, Invoice, InvoiceLineItem, Locale } from '../types';
+import { formatBDT, TRANSLATIONS } from '../i18n';
+import { openInvoiceForm } from '../services/invoiceRequestId';
+
+const walkInName = 'Walk-in cash sale (Quick Sale)';
+const lineLimit = 50;
+const t = {
+  en: {
+    title: 'Quick sale', description: 'Cash only · No customer details needed',
+    search: 'Find a product', placeholder: 'Search by product name or SKU', stock: 'In stock',
+    noProducts: 'No in-stock products match.', more: 'Keep typing to narrow the results.',
+    cart: 'Cart', empty: 'Choose a product to start.', add: 'Add', less: 'Decrease quantity for',
+    extra: 'Increase quantity for', remove: 'Remove', basket: 'products in cart',
+    total: 'Cash total', cash: 'Save cash sale', working: 'Saving…', close: 'Close',
+    details: 'Use detailed invoice instead', subtotal: 'Subtotal',
+    invalid: 'Stock or price changed. Review the cart before taking cash.',
+    max: 'A quick sale can contain up to 50 different products.',
+    blocked: 'The walk-in entry has customer details. Use a detailed invoice instead.',
+    error: 'The sale was not confirmed. Retry this same sale, or check Invoices before starting a new one.',
+    refresh: 'Refresh cart prices and quantities',
+    check: 'Cash amount confirmed at the counter',
+  },
+  bn: {
+    title: 'দ্রুত বিক্রি', description: 'শুধু নগদ · ক্রেতার তথ্য লাগবে না',
+    search: 'পণ্য খুঁজুন', placeholder: 'পণ্যের নাম বা কোড লিখুন', stock: 'স্টকে আছে',
+    noProducts: 'স্টকে মেলে এমন পণ্য নেই।', more: 'ফল কমাতে আরও কিছু লিখুন।',
+    cart: 'কার্ট', empty: 'শুরু করতে পণ্য বাছুন।', add: 'যোগ করুন', less: 'পরিমাণ কমান:',
+    extra: 'পরিমাণ বাড়ান:', remove: 'সরান:', basket: 'ধরনের পণ্য কার্টে',
+    total: 'মোট নগদ', cash: 'নগদ বিক্রি সেভ করুন', working: 'সেভ হচ্ছে…', close: 'বন্ধ করুন',
+    details: 'বিস্তারিত চালান খুলুন', subtotal: 'উপমোট',
+    invalid: 'স্টক বা দাম বদলেছে। নগদ নেওয়ার আগে কার্ট দেখুন।',
+    max: 'দ্রুত বিক্রিতে সর্বোচ্চ ৫০ ধরনের পণ্য রাখা যাবে।',
+    blocked: 'সাধারণ ক্রেতার রেকর্ডে যোগাযোগের তথ্য আছে। বিস্তারিত চালান ব্যবহার করুন।',
+    error: 'বিক্রি নিশ্চিত হয়নি। একই বিক্রি আবার চেষ্টা করুন, অথবা নতুন বিক্রির আগে চালানের তালিকা দেখুন।',
+    refresh: 'কার্টের দাম ও পরিমাণ আপডেট করুন',
+    check: 'কাউন্টারে নগদ টাকার পরিমাণ মিলিয়েছি',
+  },
+} as const;
+
+type QuickSalePayload = {
+  customerId?: string;
+  customerName: string;
+  items: InvoiceLineItem[];
+  vatRate: number;
+  paid: true;
+  paymentMethod: 'cash';
+  requestId: string;
+  expectedTotal: number;
+};
+
+type Props = {
+  locale: Locale;
+  items: InventoryItem[];
+  customers: Customer[];
+  vatRate?: number;
+  taxLabel?: string;
+  onClose: () => void;
+  onDetailed: () => void;
+  onSubmit: (payload: QuickSalePayload) => Promise<Invoice>;
+  onSaved: (invoice: Invoice) => void;
+};
+
+const moneyRound = (value: number) => Math.round(value * 100) / 100;
+
+export function QuickSaleDialog({
+  locale, items, customers, vatRate = 5, taxLabel, onClose, onDetailed, onSubmit, onSaved,
+}: Props) {
+  const copy = t[locale];
+  const dialog = useRef<HTMLDialogElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const title = useId();
+  const description = useId();
+  const searchId = useId();
+  const [search, setSearch] = useState('');
+  const [cart, setCart] = useState<InvoiceLineItem[]>([]);
+  const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const [error, setError] = useState('');
+  const [confirmedTotal, setConfirmedTotal] = useState<number | null>(null);
+  const [pending, setPending] = useState<QuickSalePayload | null>(null);
+  const [requestId] = useState(() => openInvoiceForm().requestId);
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    element.showModal();
+    searchInput.current?.focus();
+    return () => element.close();
+  }, []);
+
+  const normalized = search.trim().toLowerCase();
+  const found = items.filter(item => item.quantity > 0 && (!normalized ||
+    item.name.toLowerCase().includes(normalized) || item.sku.toLowerCase().includes(normalized)));
+  const current = new Map(items.map(item => [item.id, item]));
+  const stale = cart.some(line => {
+    const item = current.get(line.itemId);
+    return !item || item.quantity < line.quantity || item.price !== line.price;
+  });
+  const candidates = customers.filter(customer => customer.name.trim().toLowerCase() === walkInName.toLowerCase());
+  const blocked = candidates.length > 1 || candidates.some(customer =>
+    Boolean(customer.phone || customer.email || customer.currentAddress || customer.addressHistory.length));
+  const subtotal = moneyRound(cart.reduce((sum, line) => sum + line.quantity * line.price, 0));
+  const tax = moneyRound(subtotal * moneyRound(vatRate) / 100);
+  const total = moneyRound(subtotal + tax);
+  const cashConfirmed = confirmedTotal === total;
+  const locked = pending !== null || busy;
+
+  function quantity(item: InventoryItem | undefined, itemId: string, change: number) {
+    if (saving.current || pending) return;
+    setError('');
+    setConfirmedTotal(null);
+    setCart(previous => {
+      const line = previous.find(candidate => candidate.itemId === itemId);
+      const next = (line?.quantity ?? 0) + change;
+      if (next <= 0) return previous.filter(candidate => candidate.itemId !== itemId);
+      if (!item || next > item.quantity) return previous;
+      if (line) return previous.map(candidate => candidate.itemId === item.id
+        ? { ...candidate, quantity: next, price: item.price } : candidate);
+      return previous.length >= lineLimit ? previous : [...previous, {
+        itemId: item.id, name: item.name, sku: item.sku, quantity: 1, price: item.price,
+      }];
+    });
+  }
+
+  async function submit() {
+    if (saving.current || (!pending && (stale || blocked || !cart.length || total <= 0 || !cashConfirmed))) return;
+    const payload: QuickSalePayload = pending ?? {
+      customerId: candidates[0]?.id,
+      customerName: walkInName,
+      items: cart,
+      vatRate,
+      paid: true,
+      paymentMethod: 'cash',
+      requestId,
+      expectedTotal: total,
+    };
+    saving.current = true;
+    setPending(payload);
+    setBusy(true);
+    setError('');
+    try {
+      onSaved(await onSubmit(payload));
+    } catch (cause) {
+      if (cause instanceof Error && 'code' in cause && cause.code === 'shonchoy/quick-sale-total-changed') {
+        setPending(null);
+        setConfirmedTotal(null);
+        setError(copy.invalid);
+      } else {
+        setError(copy.error);
+      }
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
+
+  function dismiss() {
+    if (!saving.current) onClose();
+  }
+
+  const button = 'min-h-11 min-w-11 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-45';
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby={title}
+      aria-describedby={description}
+      onCancel={event => { event.preventDefault(); dismiss(); }}
+      className="fixed inset-0 m-auto w-[calc(100%_-_1rem)] max-w-4xl max-h-[calc(100dvh_-_1rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60"
+    >
+      <div className="flex max-h-[calc(100dvh_-_1rem)] min-h-0 flex-col">
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-6">
+          <div>
+            <h2 id={title} className="text-xl font-bold">{copy.title}</h2>
+            <p id={description} className="mt-1 text-sm text-slate-600">{copy.description}</p>
+          </div>
+          <button type="button" aria-label={copy.close} disabled={busy} onClick={dismiss}
+            className={button + ' grid shrink-0 place-items-center text-slate-600 hover:bg-slate-100'}>
+            <X size={20} aria-hidden="true" />
+          </button>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="grid gap-5 px-4 py-4 sm:px-6 md:grid-cols-2">
+            <section>
+              <label htmlFor={searchId} className="mb-2 block text-sm font-semibold">{copy.search}</label>
+              <div className="relative">
+                <Search aria-hidden="true" size={18} className="pointer-events-none absolute left-3 top-3.5 text-slate-500" />
+                <input id={searchId} ref={searchInput} type="search" value={search} disabled={locked}
+                  onChange={event => setSearch(event.target.value)} placeholder={copy.placeholder}
+                  className="min-h-11 w-full rounded-lg border border-slate-300 pl-10 pr-3 text-base focus:border-emerald-700 focus:outline-emerald-700" />
+              </div>
+              {found.length === 0 && <p role="status" className="mt-3 text-sm text-slate-600">{copy.noProducts}</p>}
+              <ul className="mt-3 divide-y divide-slate-100">
+                {found.slice(0, 12).map(item => {
+                  const inCart = cart.find(line => line.itemId === item.id);
+                  return <li key={item.id}>
+                    <button type="button" aria-label={copy.add + ' ' + item.name}
+                      disabled={locked || (inCart?.quantity ?? 0) >= item.quantity || (!inCart && cart.length >= lineLimit)}
+                      onClick={() => quantity(item, item.id, 1)}
+                      className={button + ' flex w-full items-center justify-between gap-3 px-2 py-2 text-left hover:bg-emerald-50'}>
+                      <span className="min-w-0">
+                        <span className="block break-words text-sm font-semibold">{item.name}</span>
+                        <small className="block break-words text-slate-600">{item.sku} · {copy.stock} {item.quantity}</small>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-2 text-sm font-semibold tabular-nums">
+                        {formatBDT(item.price)} <Plus size={16} aria-hidden="true" />
+                      </span>
+                    </button>
+                  </li>;
+                })}
+              </ul>
+              {found.length > 12 && <p className="mt-2 text-xs text-slate-600">{copy.more}</p>}
+              {cart.length >= lineLimit && <p role="status" className="mt-2 text-xs text-slate-600">{copy.max}</p>}
+            </section>
+            <section className="rounded-xl bg-slate-50 px-3 py-3 sm:px-4">
+              <h3 className="flex items-center gap-2 text-sm font-semibold">
+                <ShoppingCart size={17} aria-hidden="true" />{copy.cart}
+                <span aria-live="polite" aria-label={cart.length + ' ' + copy.basket}
+                  className="rounded-full bg-white px-2 py-0.5 tabular-nums">{cart.length}</span>
+              </h3>
+              {stale && !locked && <button type="button" onClick={() => {
+                setCart(cart.flatMap(line => {
+                  const item = current.get(line.itemId);
+                  if (!item || item.quantity < 1) return [];
+                  return [{ ...line, name: item.name, sku: item.sku, price: item.price,
+                    quantity: Math.min(line.quantity, item.quantity) }];
+                }));
+                setConfirmedTotal(null);
+                setError('');
+              }} className={button + ' mt-2 px-2 text-left text-sm font-medium text-emerald-800 underline'}>
+                {copy.refresh}
+              </button>}
+              {cart.length === 0 ? <p className="mt-3 text-sm text-slate-600">{copy.empty}</p> :
+                <ul className="mt-2 divide-y divide-slate-200">
+                  {cart.map(line => {
+                    const item = current.get(line.itemId);
+                    return <li key={line.itemId} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 py-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-sm font-semibold">{line.name}</p>
+                        <p className="text-sm text-slate-600 tabular-nums">{formatBDT(line.price * line.quantity)}</p>
+                        {(!item || line.quantity > item.quantity || item.price !== line.price) &&
+                          <p className="text-xs text-red-700">{copy.invalid}</p>}
+                      </div>
+                      <div className="flex items-center gap-0.5">
+                        <button type="button" aria-label={copy.less + ' ' + line.name} disabled={locked || line.quantity <= 1}
+                          onClick={() => quantity(item, line.itemId, -1)} className={button + ' grid place-items-center bg-white hover:bg-slate-100'}>
+                          <Minus size={16} aria-hidden="true" />
+                        </button>
+                        <span className="w-5 text-center text-sm tabular-nums">{line.quantity}</span>
+                        <button type="button" aria-label={copy.extra + ' ' + line.name}
+                          disabled={locked || !item || line.quantity >= item.quantity}
+                          onClick={() => quantity(item, line.itemId, 1)} className={button + ' grid place-items-center bg-white hover:bg-slate-100'}>
+                          <Plus size={16} aria-hidden="true" />
+                        </button>
+                        <button type="button" aria-label={copy.remove + ' ' + line.name} disabled={locked}
+                          onClick={() => quantity(item, line.itemId, -line.quantity)}
+                          className={button + ' grid place-items-center text-slate-600 hover:bg-slate-100'}>
+                          <Trash2 size={16} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </li>;
+                  })}
+                </ul>}
+            </section>
+          </div>
+        </div>
+        <footer className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 sm:px-6">
+          {(error || blocked || (stale && !locked)) && <p role="alert" className="mb-2 text-sm text-red-800">
+            {error || (blocked ? copy.blocked : copy.invalid)}
+          </p>}
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <p className="text-xs text-slate-600">{copy.subtotal} {formatBDT(subtotal)} · {taxLabel?.trim() || TRANSLATIONS[locale].vat} {formatBDT(tax)}</p>
+              <p className="mt-1 text-base font-bold tabular-nums">{copy.total} <span className="ml-1 text-lg">{formatBDT(total)}</span></p>
+            </div>
+            <button type="button" disabled={busy || (!pending && (stale || blocked || !cart.length || total <= 0 || !cashConfirmed))}
+              onClick={() => void submit()}
+              className={button + ' bg-emerald-800 px-4 text-sm font-semibold text-white hover:bg-emerald-900'}>
+              {busy ? copy.working : copy.cash}
+            </button>
+          </div>
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
+            <label className="inline-flex min-h-11 items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={cashConfirmed} disabled={locked || stale || blocked || cart.length === 0 || total <= 0}
+                onChange={event => setConfirmedTotal(event.target.checked ? total : null)} className="size-5 accent-emerald-800" />
+              {copy.check}
+            </label>
+            <button type="button" onClick={onDetailed} disabled={locked}
+              className={button + ' text-sm font-medium text-slate-700 underline decoration-slate-400 underline-offset-4'}>
+              {copy.details}
+            </button>
+          </div>
+        </footer>
+      </div>
+    </dialog>
+  );
+}

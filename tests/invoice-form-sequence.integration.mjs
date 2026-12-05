@@ -80,6 +80,45 @@ test('two sequential sales from one invoice form persist two invoices', async ()
     assert.equal(invoices.size, 2, 'two sales and one retry must persist two invoices');
     const counter = await getDoc(doc(db, 'users', uid, 'counters', 'invoice'));
     assert.equal(counter.data().value, 2, 'the retried sale must not consume a number');
+
+    // Quick Sale's displayed cash quote cannot be silently replaced with the
+    // newer price from inventory. A rejected quote must write nothing.
+    const quote = {
+      customerName: 'Walk-in cash sale (Quick Sale)',
+      items: [{ itemId: item.id, quantity: 2 }],
+      vatRate: 5,
+      paid: true,
+      paymentMethod: 'cash',
+      requestId: openInvoiceForm().requestId,
+      expectedTotal: 209.99,
+    };
+    await assert.rejects(store.createInvoiceAtomic(uid, staleState, quote), {
+      code: 'shonchoy/quick-sale-total-changed',
+    });
+    const owned = (group) => query(collection(db, group), where('ownerId', '==', uid));
+    assert.equal((await getDocs(owned('invoices'))).size, 2);
+    assert.equal((await getDocs(owned('customers'))).size, 2);
+    assert.equal((await getDocs(owned('payments'))).size, 0);
+    assert.equal((await getDoc(doc(db, 'items', item.id))).data().quantity, 18);
+    assert.equal((await getDoc(doc(db, 'users', uid, 'counters', 'invoice'))).data().value, 2);
+    const recorded = await store.createInvoiceAtomic(uid, staleState, { ...quote, expectedTotal: 210 });
+    const replayed = await store.createInvoiceAtomic(uid, staleState, { ...quote, expectedTotal: 210 });
+    assert.equal(recorded.id, replayed.id);
+    assert.equal(recorded.total, 210);
+    assert.equal(recorded.paid, true);
+    assert.equal(recorded.customerPhone, undefined);
+    assert.equal(recorded.customerEmail, undefined);
+    assert.equal((await getDocs(owned('invoices'))).size, 3);
+    assert.equal((await getDocs(owned('customers'))).size, 3);
+    const receipts = await getDocs(owned('payments'));
+    assert.equal(receipts.size, 1);
+    const receipt = receipts.docs[0].data();
+    assert.equal(receipt.invoiceId, recorded.id);
+    assert.equal(receipt.amount, 210);
+    assert.equal(receipt.method, 'cash');
+    assert.equal(receipt.status, 'completed');
+    assert.equal((await getDoc(doc(db, 'items', item.id))).data().quantity, 16);
+    assert.equal((await getDoc(doc(db, 'users', uid, 'counters', 'invoice'))).data().value, 3);
   } finally {
     await terminate(db);
     await deleteApp(app);
