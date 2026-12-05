@@ -1,0 +1,78 @@
+name: Temporary pilot emulator boundary comparison
+on:
+  push:
+    branches: [diagnostic/firestore-pilot-restart-matrix]
+permissions:
+  contents: read
+jobs:
+  compare:
+    name: ${{ matrix.mode }} / ${{ matrix.replicate }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [standard, process-per-file]
+        replicate: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Compare the same suites with different emulator process boundaries
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8713
+          RUN_MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/emulator-boundary"
+          mkdir -p "$out"
+          jar="$RUNNER_TEMP/firestore-emulator.jar"
+          curl --fail --retry 3 -o "$jar" https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar
+          echo "9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d  $jar" | sha256sum --check
+          emulator_pid=""
+          stop() {
+            if [ -n "$emulator_pid" ]; then
+              kill "$emulator_pid" 2>/dev/null || true
+              wait "$emulator_pid" 2>/dev/null || true
+              emulator_pid=""
+            fi
+          }
+          trap stop EXIT
+          start() {
+            local name="$1"
+            java -jar "$jar" --host 127.0.0.1 --port 8713 --rules firestore.rules --project_id demo-shonchoy > "$out/$name-emulator.log" 2>&1 &
+            emulator_pid=$!
+            curl --silent --show-error --fail --retry 20 --retry-delay 1 --retry-connrefused "http://$FIRESTORE_EMULATOR_HOST/" >/dev/null
+          }
+          if [ "$RUN_MODE" = standard ]; then
+            start standard
+            npm run test:emulator 2>&1 | tee "$out/standard-tests.log"
+          else
+            files="$(node --input-type=module -e '
+              import fs from "node:fs";
+              const [node, flag, ...files] = JSON.parse(fs.readFileSync("package.json")).scripts["test:emulator"].trim().split(/\s+/);
+              if (node !== "node" || flag !== "--test" || files.length === 0 || files.some(x => !/^tests\/[a-z0-9-]+\.integration\.mjs$/.test(x))) throw new Error("Unexpected required suite");
+              console.log(files.join("\n"));
+            ')"
+            overall=0
+            while IFS= read -r file; do
+              name="$(basename "$file" .integration.mjs)"
+              start "$name"
+              if ! node --test "$file" 2>&1 | tee "$out/$name-tests.log"; then overall=1; fi
+              stop
+            done <<< "$files"
+            exit "$overall"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-${{ matrix.mode }}-${{ matrix.replicate }}
+          path: ${{ runner.temp }}/emulator-boundary/*.log
+          retention-days: 5
