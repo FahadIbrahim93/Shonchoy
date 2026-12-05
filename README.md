@@ -1,30 +1,25 @@
 # Shonchoy (সঞ্চয়)
 
-A Hope Theory Labs app for small shops that need Bangla and English invoices, stock counts, and a record of what customers still owe.
+Bangla and English billing, stock, and customer dues for small shops. Shonchoy records cash, bKash, and Nagad receipts; it does not move money.
 
-**Release status: pre-pilot.** Use synthetic data only. A successful frontend build is not proof that the production server starts or that a shop's records are safe to onboard. See [pilot readiness](docs/PILOT_READINESS.md) for evidence and release gates.
+**Status: pre-pilot.** The code on `main` has passed CI and synthetic browser checks. No production deployment or live Google recovery has been verified. Do not onboard real records yet. See [pilot readiness](docs/PILOT_READINESS.md).
 
-## What it does
+## Available on main
 
-- Create invoices, preview or export them, and keep a customer ledger.
-- Track stock by product and see low-stock alerts.
-- Record cash, bKash, and Nagad payments against invoices. Shonchoy records transactions; it does not process or settle payments.
-- View sales and dues. Owners can optionally connect Drive and Sheets for backups and spreadsheet reports. The pilot requests per-file access.
+- **Quick Sale:** Product-first, cash-only checkout for a walk-in customer. The app saves an invoice, completed cash receipt, and stock change together. Use **New Invoice** for a named customer, digital payment, or sale on credit.
+- **Payments and day-end:** Record installments, then check the day’s gross invoiced sales, completed collections by method, and remaining dues. Older invoices collected today count in today’s collections, not today’s sales. Download the report as CSV.
+- **Stock, customers, and recovery:** Maintain products and customer dues, check low stock, and download a ledger JSON backup. Hosted Google Workspace, including Drive restore, is not approved for the pilot.
 
-The first pilot is for **one owner, one shop, and one stock pool**. Do not assume cashier roles, independent branches, or automatic sync from an online store. The AI advisor is optional and not required for the core invoicing flow.
+First pilot: **one owner, one shop, one shared stock pool**. The concurrent sale test protects that stock pool; it does not establish cashier roles, branch support, or offline operation. Firebase stays in place.
 
-The core engineering changes are on `main` in [PR #4](https://github.com/FahadIbrahim93/Shonchoy/pull/4). This is not a hosted release or approval to use live records.
+## Start here
 
-## Local development
+| If you need to… | Read |
+| --- | --- |
+| Set up a test shop or run a checkout and close the day | [Operator guide](docs/OPERATOR_GUIDE.md) |
+| Install, develop, or reproduce CI locally | [Development](docs/DEVELOPMENT.md) |
+| See what shipped, what passed, and what still blocks rollout | [Pilot readiness](docs/PILOT_READINESS.md) |
+| Prepare protected staging, verify release, or roll back | [Hosted release runbook](docs/HOSTED_RELEASE.md) |
+| Open or review a pull request | [Contributing](CONTRIBUTING.md) and [agent handoff](AGENTS.md) |
 
-See [development and verification](docs/DEVELOPMENT.md) for prerequisites, npm commands, disposable Firebase setup, and known startup blockers. Never point test work at a live shop or use customer records as fixtures.
-
-## Resume pilot work
-
-1. Start on clean `main`. Read [development and verification](docs/DEVELOPMENT.md), then check [open pull requests](https://github.com/FahadIbrahim93/Shonchoy/pulls) for work already assigned. Keep pilot evidence, Google Workspace permissions, the day-end report, and checkout UX in separate changes.
-2. Run the local checks against disposable Firebase and synthetic records. Before reviewing a change, record the exact commit, what ran, and what passed. Use the [pilot readiness checklist](docs/PILOT_READINESS.md) for the release gates. A previous pass or a green PR cannot establish that a newer commit passes.
-3. Keep local emulator results separate from hosted evidence. Verify Google sign-in and backup recovery in a test environment with disposable accounts and fixtures before using real records. Keep Firebase during pre-pilot development; any hosting or database migration is a separate decision.
-
-## Contributing
-
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR. Coding agents should also read [AGENTS.md](AGENTS.md). The repository is the source of truth for engineering changes; track release evidence against the exact revision being reviewed.
+Current release decisions belong in the readiness checklist. [Session notes](SESSION.md) and the linked historical evidence record older runs, not current status.

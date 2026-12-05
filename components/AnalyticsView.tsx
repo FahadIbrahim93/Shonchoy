@@ -60,6 +60,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   payments,
 }) => {
   const t = TRANSLATIONS[locale];
+  const hasSalesHistory = forecast.some((point) => (point.actualRevenue ?? 0) > 0);
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState('');
   const [error, setError] = useState('');
@@ -173,7 +174,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           <p className="text-xs text-slate-500 mb-5">
             {t.actualSales} · {t.projectedForecast}
           </p>
-          <div className="h-64 w-full">
+          {hasSalesHistory ? (
+        <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={forecast} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
@@ -218,13 +220,19 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               </AreaChart>
             </ResponsiveContainer>
           </div>
+        ) : (
+          <p className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+            {locale === 'bn' ? 'গত সাত দিনে বিক্রি নেই। বিক্রি রেকর্ড করলে এখানে হিসাব ও পূর্বাভাস দেখা যাবে।' : 'No sales in the past seven days. Record a sale to see the chart and estimate.'}
+          </p>
+        )}
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-6">
           <h2 className="text-sm font-semibold text-slate-900 mb-1">
             {t.topStockValue}
           </h2>
-          <p className="text-xs text-slate-500 mb-5">BDT valuation across top SKUs</p>
+          <p className="text-xs text-slate-500 mb-5">{locale === 'bn' ? 'মজুদের দামে শীর্ষ পণ্য (টাকা)' : 'Stock value of the top products (BDT)'}</p>
+          {stockChartData.length ? (
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
@@ -253,6 +261,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               </BarChart>
             </ResponsiveContainer>
           </div>
+          ) : (
+            <p className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+              {locale === 'bn' ? 'এখনো কোনো পণ্য যোগ করা হয়নি।' : 'No stock has been added yet.'}
+            </p>
+          )}
         </div>
       </div>
 

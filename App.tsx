@@ -1,5 +1,5 @@
 import { collected, due } from './services/invoiceBalance';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Building2,
@@ -93,6 +93,8 @@ const App: React.FC = () => {
     setAuthReady(true);
   }), []);
 
+  useEffect(() => { document.documentElement.lang = locale; }, [locale]);
+
   const handleToggleLocale = (next: Locale) => {
     setLocale(next);
     localStorage.setItem('shonchoy_locale', next);
@@ -107,6 +109,28 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
 }) {
   const [activeView, setActiveView] = useState<ActiveView>('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const menuClose = useRef<HTMLButtonElement>(null);
+  const viewHeading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 64rem)');
+    const closeOnDesktop = () => { if (desktop.matches) setMobileNavOpen(false); };
+    desktop.addEventListener('change', closeOnDesktop);
+    return () => desktop.removeEventListener('change', closeOnDesktop);
+  }, []);
+
+  useEffect(() => {
+    if (mobileNavOpen) menuClose.current?.focus();
+  }, [mobileNavOpen]);
+
+  const closeMobileNav = (destination: 'trigger' | 'heading' = 'trigger') => {
+    setMobileNavOpen(false);
+    requestAnimationFrame(() => {
+      (destination === 'heading' ? viewHeading.current : menuTrigger.current)?.focus();
+    });
+  };
+
   const [profile, setProfile] = useState<UserBusinessProfile | null>(null);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -348,6 +372,8 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     { id: 'account', label: t.accountAndBusiness, icon: <Building2 size={16} /> },
   ];
 
+  const menuLabel = locale === 'bn' ? 'মেনু খুলুন' : 'Open menu';
+  const navLabel = locale === 'bn' ? 'প্রধান নেভিগেশন' : 'Main navigation';
   const activeTitle = navItems.find((n) => n.id === activeView)?.label || t.overview;
 
   const primaryAction = () => {
@@ -367,7 +393,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
             setEditingCustomer(null);
             setShowCustomerModal(true);
           }}
-          className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white rounded-lg whitespace-nowrap shrink-0 ${theme.primaryBg} ${theme.primaryHover}`}
+          className={`inline-flex min-h-11 items-center gap-1.5 px-3 text-xs font-semibold text-white rounded-lg whitespace-nowrap shrink-0 ${theme.primaryBg} ${theme.primaryHover}`}
         >
           <Plus size={14} /> {t.addCustomer}
         </button>
@@ -381,7 +407,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
             setEditingItem(null);
             setShowItemModal(true);
           }}
-          className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white rounded-lg whitespace-nowrap shrink-0 ${theme.primaryBg} ${theme.primaryHover}`}
+          className={`inline-flex min-h-11 items-center gap-1.5 px-3 text-xs font-semibold text-white rounded-lg whitespace-nowrap shrink-0 ${theme.primaryBg} ${theme.primaryHover}`}
         >
           <Plus size={14} /> {t.addItem}
         </button>
@@ -395,17 +421,18 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
             setPaymentInvoiceId(undefined);
             setShowPaymentModal(true);
           }}
-          className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white rounded-lg whitespace-nowrap shrink-0 ${theme.primaryBg} ${theme.primaryHover}`}
+          className={`inline-flex min-h-11 items-center gap-1.5 px-3 text-xs font-semibold text-white rounded-lg whitespace-nowrap shrink-0 ${theme.primaryBg} ${theme.primaryHover}`}
         >
           <Plus size={14} /> {t.recordPayment}
         </button>
       );
     }
+    if (activeView !== 'overview' && activeView !== 'invoices') return null;
     return (
       <button
         type="button"
         onClick={() => setShowCreateInvoice(true)}
-        className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white rounded-lg whitespace-nowrap shrink-0 ${theme.primaryBg} ${theme.primaryHover}`}
+        className={`inline-flex min-h-11 items-center gap-1.5 px-3 text-xs font-semibold text-white rounded-lg whitespace-nowrap shrink-0 ${theme.primaryBg} ${theme.primaryHover}`}
       >
         <Plus size={14} /> {t.newInvoice}
       </button>
@@ -418,23 +445,46 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
       {mobileNavOpen && (
         <div
           className="fixed inset-0 z-40 bg-slate-900/40 lg:hidden"
-          onClick={() => setMobileNavOpen(false)}
+          onClick={() => closeMobileNav()}
         />
       )}
 
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-slate-900 text-slate-100 flex flex-col transition-transform duration-200 lg:translate-x-0 ${
-          mobileNavOpen ? 'translate-x-0' : '-translate-x-full'
+        id="store-navigation"
+        role={mobileNavOpen ? 'dialog' : undefined}
+        aria-modal={mobileNavOpen || undefined}
+        aria-label={navLabel}
+        onKeyDown={(event) => {
+          if (!mobileNavOpen) return;
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            closeMobileNav();
+          }
+          if (event.key !== 'Tab') return;
+          const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a[href], button:not([disabled])'))
+            .filter((control) => control.getClientRects().length > 0);
+          const first = controls[0];
+          const last = controls[controls.length - 1];
+          if (event.shiftKey && document.activeElement === first && last) {
+            event.preventDefault();
+            last.focus();
+          } else if (!event.shiftKey && document.activeElement === last && first) {
+            event.preventDefault();
+            first.focus();
+          }
+        }}
+        className={`fixed inset-y-0 left-0 z-50 w-64 max-w-[calc(100%-2rem)] bg-slate-900 text-slate-100 flex flex-col overflow-y-auto overscroll-contain lg:visible ${
+          mobileNavOpen ? 'visible' : 'invisible'
         }`}
       >
-        <div className="h-16 px-6 flex items-center justify-between border-b border-slate-800">
+        <div className="min-h-16 px-4 flex shrink-0 items-center justify-between border-b border-slate-800">
           <a
             href="#overview"
             onClick={(e) => {
               e.preventDefault();
               setActiveView('overview');
-              setMobileNavOpen(false);
+              if (mobileNavOpen) closeMobileNav('heading');
             }}
             className="text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
           >
@@ -442,15 +492,16 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
           </a>
           <button
             type="button"
-            onClick={() => setMobileNavOpen(false)}
+            ref={menuClose}
+            onClick={() => closeMobileNav()}
             aria-label={t.close}
-            className="lg:hidden p-1.5 text-slate-400 hover:text-white"
+            className="lg:hidden inline-grid size-11 place-items-center rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white"
           >
             <X size={18} />
           </button>
         </div>
 
-        <nav className="flex-1 px-3 py-5 space-y-1">
+        <nav aria-label={navLabel} className="flex-1 px-3 py-3 space-y-1">
           {navItems.map((item) => {
             const isActive = activeView === item.id;
             return (
@@ -459,9 +510,10 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                 type="button"
                 onClick={() => {
                   setActiveView(item.id);
-                  setMobileNavOpen(false);
+                  if (mobileNavOpen) closeMobileNav('heading');
                 }}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+                aria-current={isActive ? 'page' : undefined}
+                className={`w-full min-h-11 flex items-center gap-3 px-3.5 py-2 rounded-lg text-left text-sm font-medium transition-colors ${
                   isActive
                     ? theme.navActiveBg
                     : 'text-slate-300 hover:text-white hover:bg-slate-800'
@@ -484,7 +536,8 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
               <button
                 type="button"
                 onClick={() => handleToggleLocale('en')}
-                className={`py-1.5 text-xs font-medium rounded-md transition-colors ${
+                aria-pressed={locale === 'en'}
+                className={`min-h-11 text-xs font-medium rounded-md transition-colors ${
                   locale === 'en'
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-400 hover:text-white'
@@ -495,7 +548,8 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
               <button
                 type="button"
                 onClick={() => handleToggleLocale('bn')}
-                className={`py-1.5 text-xs font-medium rounded-md transition-colors ${
+                aria-pressed={locale === 'bn'}
+                className={`min-h-11 text-xs font-medium rounded-md transition-colors ${
                   locale === 'bn'
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-400 hover:text-white'
@@ -511,7 +565,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
               type="button"
               onClick={() => {
                 setActiveView('account');
-                setMobileNavOpen(false);
+                if (mobileNavOpen) closeMobileNav('heading');
               }}
               className="min-w-0 text-left hover:text-white transition-colors"
             >
@@ -527,7 +581,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
               onClick={handleSignOut}
               title={t.signOut}
               aria-label={t.signOut}
-              className="p-1.5 text-slate-400 hover:text-white rounded-md hover:bg-slate-800 shrink-0"
+              className="inline-grid size-11 place-items-center text-slate-300 hover:text-white rounded-md hover:bg-slate-800 shrink-0"
             >
               <LogOut size={15} />
             </button>
@@ -536,59 +590,46 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
+      <div inert={mobileNavOpen || undefined} className="flex-1 lg:pl-64 flex flex-col min-w-0">
         {/* Top Bar Contract: Brand/Breadcrumb — Concise Nav — 1 Primary Action */}
-        <header className="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between gap-8 sticky top-0 z-30">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="min-h-16 bg-white border-b border-slate-200 px-3 sm:px-6 py-2 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-30">
+          <div className="flex items-center gap-1 sm:gap-3 min-w-0">
             <button
               type="button"
+              ref={menuTrigger}
               onClick={() => setMobileNavOpen(true)}
-              aria-label="Open menu"
-              className="lg:hidden p-2 -ml-2 text-slate-600 hover:text-slate-900"
+              aria-label={menuLabel}
+              aria-expanded={mobileNavOpen}
+              aria-controls="store-navigation"
+              className="lg:hidden inline-grid size-11 shrink-0 place-items-center rounded-lg text-slate-700 hover:bg-slate-100"
             >
               <Menu size={18} />
             </button>
-            <h1 className="text-base font-semibold text-slate-900 whitespace-nowrap truncate">
-              {t.brand} <span className="text-slate-400 font-normal">/</span> {activeTitle}
+            <h1 ref={viewHeading} tabIndex={-1} className="text-base font-semibold text-slate-900 leading-snug">
+              {activeTitle}
             </h1>
           </div>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
-            {navItems.slice(0, 5).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveView(item.id)}
-                className={`whitespace-nowrap shrink-0 transition-colors ${
-                  activeView === item.id
-                    ? `text-slate-900 underline underline-offset-8 ${theme.navUnderline} decoration-2`
-                    : 'hover:text-slate-900'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </nav>
 
           <div className="flex items-center shrink-0">{primaryAction()}</div>
         </header>
 
-        <main className="flex-1 p-6 lg:p-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
           {bannerError && (
-            <div className="mb-6 p-3.5 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg flex items-center justify-between gap-4">
+            <div role="alert" className="mb-6 p-3.5 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg flex items-center justify-between gap-4">
               <span>{bannerError}</span>
               <button
                 type="button"
                 onClick={() => setBannerError('')}
                 className="text-xs font-medium underline shrink-0"
               >
-                Dismiss
+                {t.close}
               </button>
             </div>
           )}
 
           {bannerNotice && (
-            <div className="mb-6 p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-lg flex items-center justify-between gap-4">
+            <div role="status" className="mb-6 p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-lg flex items-center justify-between gap-4">
               <span>{bannerNotice}</span>
               <button
                 type="button"
@@ -678,10 +719,6 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   locale={locale}
                   invoices={invoices}
                   payments={payments}
-                  onOpenRecordPayment={() => {
-                    setPaymentInvoiceId(undefined);
-                    setShowPaymentModal(true);
-                  }}
                 />
               )}
 
