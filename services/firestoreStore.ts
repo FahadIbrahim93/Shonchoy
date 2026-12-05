@@ -1106,10 +1106,18 @@ export async function createInvoiceAtomic(
     const inventory = new Map<string, Pick<InventoryItem, 'id' | 'quantity' | 'name' | 'sku' | 'price'>>();
     for (const [id, requested] of requestedTotals) {
       const snap = await tx.get(doc(db, 'items', id));
-      if (!snap.exists()) throw new Error('Inventory item no longer exists.');
+      if (!snap.exists()) {
+        const error = new Error('Inventory item no longer exists.');
+        throw body.expectedTotal === undefined
+          ? error
+          : Object.assign(error, { code: 'shonchoy/quick-sale-stock-changed' });
+      }
       const { quantity, name, sku, price } = snap.data();
       if (quantity < requested) {
-        throw new Error(`Insufficient stock for ${name} (available: ${quantity}).`);
+        const error = new Error(`Insufficient stock for ${name} (available: ${quantity}).`);
+        throw body.expectedTotal === undefined
+          ? error
+          : Object.assign(error, { code: 'shonchoy/quick-sale-stock-changed' });
       }
       inventory.set(id, { id, quantity, name, sku, price });
     }

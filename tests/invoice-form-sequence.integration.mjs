@@ -101,8 +101,13 @@ test('two sequential sales from one invoice form persist two invoices', async ()
     assert.equal((await getDocs(owned('payments'))).size, 0);
     assert.equal((await getDoc(doc(db, 'items', item.id))).data().quantity, 18);
     assert.equal((await getDoc(doc(db, 'users', uid, 'counters', 'invoice'))).data().value, 2);
-    const recorded = await store.createInvoiceAtomic(uid, staleState, { ...quote, expectedTotal: 210 });
-    const replayed = await store.createInvoiceAtomic(uid, staleState, { ...quote, expectedTotal: 210 });
+    const frozenSale = { ...quote, expectedTotal: 210 };
+    let recorded;
+    await assert.rejects((async () => {
+      recorded = await store.createInvoiceAtomic(uid, staleState, frozenSale);
+      throw new Error('Simulated lost response after commit.');
+    })(), /Simulated lost response/);
+    const replayed = await store.createInvoiceAtomic(uid, staleState, frozenSale);
     assert.equal(recorded.id, replayed.id);
     assert.equal(recorded.total, 210);
     assert.equal(recorded.paid, true);

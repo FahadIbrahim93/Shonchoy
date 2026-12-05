@@ -13,12 +13,12 @@ const t = {
     noProducts: 'No in-stock products match.', more: 'Keep typing to narrow the results.',
     cart: 'Cart', empty: 'Choose a product to start.', add: 'Add', less: 'Decrease quantity for',
     extra: 'Increase quantity for', remove: 'Remove', basket: 'products in cart',
-    total: 'Cash total', cash: 'Save cash sale', working: 'Saving…', close: 'Close',
+    total: 'Cash total', cash: 'Save cash sale', retry: 'Retry the same sale', working: 'Saving…', close: 'Close',
     details: 'Use detailed invoice instead', subtotal: 'Subtotal',
     invalid: 'Stock or price changed. Review the cart before taking cash.',
     max: 'A quick sale can contain up to 50 different products.',
     blocked: 'The walk-in entry has customer details. Use a detailed invoice instead.',
-    error: 'The sale was not confirmed. Retry this same sale, or check Invoices before starting a new one.',
+    error: 'The sale was not confirmed. Keep this dialog open and retry the same sale; do not start a new one.',
     refresh: 'Refresh cart prices and quantities',
     check: 'Cash amount confirmed at the counter',
   },
@@ -28,12 +28,12 @@ const t = {
     noProducts: 'স্টকে মেলে এমন পণ্য নেই।', more: 'ফল কমাতে আরও কিছু লিখুন।',
     cart: 'কার্ট', empty: 'শুরু করতে পণ্য বাছুন।', add: 'যোগ করুন', less: 'পরিমাণ কমান:',
     extra: 'পরিমাণ বাড়ান:', remove: 'সরান:', basket: 'ধরনের পণ্য কার্টে',
-    total: 'মোট নগদ', cash: 'নগদ বিক্রি সেভ করুন', working: 'সেভ হচ্ছে…', close: 'বন্ধ করুন',
+    total: 'মোট নগদ', cash: 'নগদ বিক্রি সেভ করুন', retry: 'একই বিক্রি আবার চেষ্টা করুন', working: 'সেভ হচ্ছে…', close: 'বন্ধ করুন',
     details: 'বিস্তারিত চালান খুলুন', subtotal: 'উপমোট',
     invalid: 'স্টক বা দাম বদলেছে। নগদ নেওয়ার আগে কার্ট দেখুন।',
     max: 'দ্রুত বিক্রিতে সর্বোচ্চ ৫০ ধরনের পণ্য রাখা যাবে।',
     blocked: 'সাধারণ ক্রেতার রেকর্ডে যোগাযোগের তথ্য আছে। বিস্তারিত চালান ব্যবহার করুন।',
-    error: 'বিক্রি নিশ্চিত হয়নি। একই বিক্রি আবার চেষ্টা করুন, অথবা নতুন বিক্রির আগে চালানের তালিকা দেখুন।',
+    error: 'বিক্রি নিশ্চিত হয়নি। এই উইন্ডো খোলা রেখে একই বিক্রি আবার চেষ্টা করুন; নতুন বিক্রি খুলবেন না।',
     refresh: 'কার্টের দাম ও পরিমাণ আপডেট করুন',
     check: 'কাউন্টারে নগদ টাকার পরিমাণ মিলিয়েছি',
   },
@@ -70,6 +70,7 @@ export function QuickSaleDialog({
   const copy = t[locale];
   const dialog = useRef<HTMLDialogElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
   const title = useId();
   const description = useId();
   const searchId = useId();
@@ -89,6 +90,20 @@ export function QuickSaleDialog({
     searchInput.current?.focus();
     return () => element.close();
   }, []);
+
+  useEffect(() => {
+    if (!pending) return;
+    const preventAccidentalExit = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', preventAccidentalExit);
+    return () => window.removeEventListener('beforeunload', preventAccidentalExit);
+  }, [pending]);
+
+  useEffect(() => {
+    if (pending && !busy) saveButton.current?.focus();
+  }, [pending, busy]);
 
   const normalized = search.trim().toLowerCase();
   const found = items.filter(item => item.quantity > 0 && (!normalized ||
@@ -143,7 +158,7 @@ export function QuickSaleDialog({
     try {
       onSaved(await onSubmit(payload));
     } catch (cause) {
-      if (cause instanceof Error && 'code' in cause && cause.code === 'shonchoy/quick-sale-total-changed') {
+      if (cause instanceof Error && 'code' in cause && (cause.code === 'shonchoy/quick-sale-total-changed' || cause.code === 'shonchoy/quick-sale-stock-changed')) {
         setPending(null);
         setConfirmedTotal(null);
         setError(copy.invalid);
@@ -157,7 +172,7 @@ export function QuickSaleDialog({
   }
 
   function dismiss() {
-    if (!saving.current) onClose();
+    if (!saving.current && !pending) onClose();
   }
 
   const button = 'min-h-11 min-w-11 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-45';
@@ -175,7 +190,7 @@ export function QuickSaleDialog({
             <h2 id={title} className="text-xl font-bold">{copy.title}</h2>
             <p id={description} className="mt-1 text-sm text-slate-600">{copy.description}</p>
           </div>
-          <button type="button" aria-label={copy.close} disabled={busy} onClick={dismiss}
+          <button type="button" aria-label={copy.close} disabled={locked} onClick={dismiss}
             className={button + ' grid shrink-0 place-items-center text-slate-600 hover:bg-slate-100'}>
             <X size={20} aria-hidden="true" />
           </button>
@@ -274,10 +289,10 @@ export function QuickSaleDialog({
               <p className="text-xs text-slate-600">{copy.subtotal} {formatBDT(subtotal)} · {taxLabel?.trim() || TRANSLATIONS[locale].vat} {formatBDT(tax)}</p>
               <p className="mt-1 text-base font-bold tabular-nums">{copy.total} <span className="ml-1 text-lg">{formatBDT(total)}</span></p>
             </div>
-            <button type="button" disabled={busy || (!pending && (stale || blocked || !cart.length || total <= 0 || !cashConfirmed))}
+            <button ref={saveButton} type="button" disabled={busy || (!pending && (stale || blocked || !cart.length || total <= 0 || !cashConfirmed))}
               onClick={() => void submit()}
               className={button + ' bg-emerald-800 px-4 text-sm font-semibold text-white hover:bg-emerald-900'}>
-              {busy ? copy.working : copy.cash}
+              {busy ? copy.working : pending ? copy.retry : copy.cash}
             </button>
           </div>
           <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
