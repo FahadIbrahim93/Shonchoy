@@ -61,10 +61,13 @@ async function owner(prefix) {
   const item = { id: items.docs[0].id, ...items.docs[0].data() };
   // An empty invoice snapshot: the caller has not loaded (or has lost) the ledger.
   const emptyState = { items: [item], customers: [], invoices: [], payments: [], invoicePrefix: 'INV-2026' };
+  // Each sale is for a different customer: a repeated name without a phone
+  // now asks the owner to choose instead of merging customers.
+  let buyer = 0;
   const sell = () => {
     globalThis.ownerFixture.use(db);
     return store.createInvoiceAtomic(uid, emptyState, {
-      customerName: 'Counter fixture', items: [{ itemId: item.id, quantity: 1 }], vatRate: 0, paid: false,
+      customerName: `Counter fixture ${++buyer}`, items: [{ itemId: item.id, quantity: 1 }], vatRate: 0, paid: false,
     });
   };
   const counter = async () => (await adminDb.doc(`users/${uid}/counters/invoice`).get()).get('value');
@@ -153,7 +156,7 @@ test('restore of INV-2026-1001..1003 continues at 1004 and a repeat restore is a
   globalThis.ownerFixture.use(shop.db);
   const item = { id: 'ri' + shop.uid, name: 'Rice', sku: 'R', category: 'Grocery', quantity: 5, price: 250, lowStockThreshold: 1 };
   const sale = await store.createInvoiceAtomic(shop.uid, { items: [item], customers: [], invoices: [], payments: [], invoicePrefix: 'INV-2026' }, {
-    customerName: 'Fixture', items: [{ itemId: item.id, quantity: 1 }], vatRate: 0, paid: false,
+    customerName: 'Post-restore buyer', items: [{ itemId: item.id, quantity: 1 }], vatRate: 0, paid: false,
   });
   assert.equal(sale.invoiceNumber, 'INV-2026-1004');
   assert.equal(await shop.counter(), 4);

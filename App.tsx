@@ -42,7 +42,7 @@ import {
   createInvoiceAtomic,
   deleteCustomerRecord,
   deleteInventoryItem,
-  deleteInvoiceAndPayments,
+  deleteInvoiceWithoutPayments,
   ensureUserProfile,
   importCustomersBatch,
   importInventoryItemsBatch,
@@ -303,7 +303,9 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
 
   const handleDeleteInvoice = async (id: string) => {
     try {
-      await deleteInvoiceAndPayments(id, payments);
+      const invoice = invoices.find((inv) => inv.id === id);
+      if (!invoice) return;
+      await deleteInvoiceWithoutPayments(invoice, payments);
     } catch (err) {
       setBannerError(formatReadableError(err, 'Failed to delete invoice.'));
     }

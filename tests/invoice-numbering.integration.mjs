@@ -44,8 +44,11 @@ test('concurrent first sales mint distinct invoice numbers and a retry reuses it
     // Both callers hold the same pre-sale snapshot, which is exactly the case
     // that used to mint the same number twice.
     const staleState = { items: [item], customers: [], invoices: [], payments: [], invoicePrefix: 'INV-2026' };
+    // Distinct buyers: a repeated name without a phone asks the owner to
+    // choose instead of merging customers.
+    let buyer = 0;
     const sell = () => store.createInvoiceAtomic(uid, staleState, {
-      customerName: 'Counter fixture', items: [{ itemId: item.id, quantity: 1 }], vatRate: 0, paid: false,
+      customerName: `Counter fixture ${++buyer}`, items: [{ itemId: item.id, quantity: 1 }], vatRate: 0, paid: false,
     });
 
     const [first, second] = await Promise.all([sell(), sell()]);

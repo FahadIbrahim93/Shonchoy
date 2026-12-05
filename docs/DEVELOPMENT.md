@@ -31,7 +31,7 @@ npm run verify
 
 This runs TypeScript, Firestore rules lint, unit tests, Vite build, and a local **Express** smoke. The smoke checks home, a fresh app-route request and an unauthenticated restore rejection. It does not sign in or connect to a live ledger. `npm run preview` is only Vite static output; it cannot verify server endpoints.
 
-To run the six Firestore suites the same way as [CI](../.github/workflows/engineering.yml), free port 8713 first. The script runs each test file once against a fresh emulator using the checked-in rules. It preserves the concurrent clients within a file and the logs for failures.
+To run the Firestore suites the same way as [CI](../.github/workflows/engineering.yml), free port 8713 first. The script runs each test file once against a fresh emulator using the checked-in rules. It preserves the concurrent clients within a file and the logs for failures.
 
 ```bash
 jar="${TMPDIR:-/tmp}/firestore-emulator-v1.19.8.jar"
