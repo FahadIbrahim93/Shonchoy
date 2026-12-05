@@ -11,6 +11,11 @@ const t = {
     title: 'Quick sale', description: 'Cash only · No customer details needed',
     search: 'Find a product', placeholder: 'Search by product name or SKU', stock: 'In stock',
     noProducts: 'No in-stock products match.', more: 'Keep typing to narrow the results.',
+    keyboard: 'Press Enter to add an exact SKU or the only match.',
+    chooseMatch: 'More than one product matches. Choose a result or enter the full SKU.',
+    stockLimit: 'All available units of this product are already in the cart.',
+    reviewCart: 'Review cart',
+    added: (product: string, count: string) => `${product}: ${count} in cart.`,
     cart: 'Cart', empty: 'Choose a product to start.', add: 'Add', less: 'Decrease quantity for',
     extra: 'Increase quantity for', remove: 'Remove', basket: 'products in cart',
     total: 'Cash total', cash: 'Save cash sale', retry: 'Retry the same sale', working: 'Saving…', close: 'Close',
@@ -26,6 +31,11 @@ const t = {
     title: 'দ্রুত বিক্রি', description: 'শুধু নগদ · ক্রেতার তথ্য লাগবে না',
     search: 'পণ্য খুঁজুন', placeholder: 'পণ্যের নাম বা কোড লিখুন', stock: 'স্টকে আছে',
     noProducts: 'স্টকে মেলে এমন পণ্য নেই।', more: 'ফল কমাতে আরও কিছু লিখুন।',
+    keyboard: 'পুরো পণ্য কোড লিখে বা একটাই ফল থাকলে এন্টার চাপুন।',
+    chooseMatch: 'একাধিক পণ্য মিলেছে। তালিকা থেকে বাছুন বা পুরো কোড লিখুন।',
+    stockLimit: 'এই পণ্যের স্টকে থাকা সব ইউনিট কার্টে আছে।',
+    reviewCart: 'কার্ট দেখুন',
+    added: (product: string, count: string) => `${product}: কার্টে ${count}টি।`,
     cart: 'কার্ট', empty: 'শুরু করতে পণ্য বাছুন।', add: 'যোগ করুন', less: 'পরিমাণ কমান:',
     extra: 'পরিমাণ বাড়ান:', remove: 'সরান:', basket: 'ধরনের পণ্য কার্টে',
     total: 'মোট নগদ', cash: 'নগদ বিক্রি সেভ করুন', retry: 'একই বিক্রি আবার চেষ্টা করুন', working: 'সেভ হচ্ছে…', close: 'বন্ধ করুন',
@@ -63,6 +73,11 @@ type Props = {
 };
 
 const moneyRound = (value: number) => Math.round(value * 100) / 100;
+const normalizeSearch = (value: string) => value
+  .normalize('NFC')
+  .trim()
+  .toLowerCase()
+  .replace(/[০-৯]/g, digit => String(digit.charCodeAt(0) - 0x09e6));
 
 export function QuickSaleDialog({
   locale, items, customers, vatRate = 5, taxLabel, onClose, onDetailed, onSubmit, onSaved,
@@ -70,11 +85,14 @@ export function QuickSaleDialog({
   const copy = t[locale];
   const dialog = useRef<HTMLDialogElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const cartHeading = useRef<HTMLHeadingElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const title = useId();
   const description = useId();
   const searchId = useId();
+  const searchHelpId = useId();
   const [search, setSearch] = useState('');
+  const [searchNotice, setSearchNotice] = useState('');
   const [cart, setCart] = useState<InvoiceLineItem[]>([]);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
@@ -105,9 +123,13 @@ export function QuickSaleDialog({
     if (pending && !busy) saveButton.current?.focus();
   }, [pending, busy]);
 
-  const normalized = search.trim().toLowerCase();
-  const found = items.filter(item => item.quantity > 0 && (!normalized ||
-    item.name.toLowerCase().includes(normalized) || item.sku.toLowerCase().includes(normalized)));
+  const normalized = normalizeSearch(search);
+  const matches = items.filter(item => item.quantity > 0 && (!normalized ||
+    normalizeSearch(item.name).includes(normalized) || normalizeSearch(item.sku).includes(normalized)));
+  const exactSku = normalized ? matches.filter(item => normalizeSearch(item.sku) === normalized) : [];
+  const exactIds = new Set(exactSku.map(item => item.id));
+  const found = exactSku.length ? [...exactSku, ...matches.filter(item => !exactIds.has(item.id))] : matches;
+  const countText = new Intl.NumberFormat(locale === 'bn' ? 'bn-BD' : 'en-BD');
   const current = new Map(items.map(item => [item.id, item]));
   const stale = cart.some(line => {
     const item = current.get(line.itemId);
@@ -137,6 +159,22 @@ export function QuickSaleDialog({
         itemId: item.id, name: item.name, sku: item.sku, quantity: 1, price: item.price,
       }];
     });
+  }
+
+  function addProduct(item: InventoryItem) {
+    if (locked) return;
+    const line = cart.find(candidate => candidate.itemId === item.id);
+    if (!line && cart.length >= lineLimit) {
+      setSearchNotice(copy.max);
+      return;
+    }
+    const next = (line?.quantity ?? 0) + 1;
+    if (next > item.quantity) {
+      setSearchNotice(copy.stockLimit);
+      return;
+    }
+    quantity(item, item.id, 1);
+    setSearchNotice(copy.added(item.name, countText.format(next)));
   }
 
   async function submit() {
@@ -202,21 +240,41 @@ export function QuickSaleDialog({
               <div className="relative">
                 <Search aria-hidden="true" size={18} className="pointer-events-none absolute left-3 top-3.5 text-slate-500" />
                 <input id={searchId} ref={searchInput} type="search" value={search} disabled={locked}
-                  onChange={event => setSearch(event.target.value)} placeholder={copy.placeholder}
+                  aria-describedby={searchHelpId}
+                  autoComplete="off"
+                  onChange={event => { setSearch(event.target.value); setSearchNotice(''); }}
+                  onKeyDown={event => {
+                    if (event.key !== 'Enter' || event.repeat || event.nativeEvent.isComposing || locked || !normalized) return;
+                    event.preventDefault();
+                    const match = exactSku.length === 1 ? exactSku[0] : found.length === 1 ? found[0] : undefined;
+                    if (match) addProduct(match);
+                    else setSearchNotice(found.length ? copy.chooseMatch : copy.noProducts);
+                  }}
+                  placeholder={copy.placeholder}
                   className="min-h-11 w-full rounded-lg border border-slate-300 pl-10 pr-3 text-base focus:border-emerald-700 focus:outline-emerald-700" />
               </div>
-              {found.length === 0 && <p role="status" className="mt-3 text-sm text-slate-600">{copy.noProducts}</p>}
+              <p id={searchHelpId} className="mt-2 text-xs text-slate-600">{copy.keyboard}</p>
+              <div className="mt-1 min-h-5 text-sm text-slate-700" role="status" aria-atomic="true">
+                {searchNotice || (found.length === 0 ? copy.noProducts : '')}
+              </div>
+              {cart.length > 0 && (
+                <button type="button" onClick={() => cartHeading.current?.focus()}
+                  className={button + ' mt-1 inline-flex items-center gap-2 px-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50 md:hidden'}>
+                  <ShoppingCart size={16} aria-hidden="true" />
+                  {copy.reviewCart} · {countText.format(cart.length)}
+                </button>
+              )}
               <ul className="mt-3 divide-y divide-slate-100">
                 {found.slice(0, 12).map(item => {
                   const inCart = cart.find(line => line.itemId === item.id);
                   return <li key={item.id}>
                     <button type="button" aria-label={copy.add + ' ' + item.name}
                       disabled={locked || (inCart?.quantity ?? 0) >= item.quantity || (!inCart && cart.length >= lineLimit)}
-                      onClick={() => quantity(item, item.id, 1)}
+                      onClick={() => addProduct(item)}
                       className={button + ' flex w-full items-center justify-between gap-3 px-2 py-2 text-left hover:bg-emerald-50'}>
                       <span className="min-w-0">
                         <span className="block break-words text-sm font-semibold">{item.name}</span>
-                        <small className="block break-words text-slate-600">{item.sku} · {copy.stock} {item.quantity}</small>
+                        <small className="block break-words text-slate-600">{item.sku} · {copy.stock} {countText.format(item.quantity)}</small>
                       </span>
                       <span className="flex shrink-0 items-center gap-2 text-sm font-semibold tabular-nums">
                         {formatBDT(item.price)} <Plus size={16} aria-hidden="true" />
@@ -229,10 +287,11 @@ export function QuickSaleDialog({
               {cart.length >= lineLimit && <p role="status" className="mt-2 text-xs text-slate-600">{copy.max}</p>}
             </section>
             <section className="rounded-xl bg-slate-50 px-3 py-3 sm:px-4">
-              <h3 className="flex items-center gap-2 text-sm font-semibold">
+              <h3 ref={cartHeading} tabIndex={-1}
+                className="flex items-center gap-2 rounded-sm text-sm font-semibold focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-emerald-700">
                 <ShoppingCart size={17} aria-hidden="true" />{copy.cart}
-                <span aria-live="polite" aria-label={cart.length + ' ' + copy.basket}
-                  className="rounded-full bg-white px-2 py-0.5 tabular-nums">{cart.length}</span>
+                <span aria-label={countText.format(cart.length) + ' ' + copy.basket}
+                  className="rounded-full bg-white px-2 py-0.5 tabular-nums">{countText.format(cart.length)}</span>
               </h3>
               {stale && !locked && <button type="button" onClick={() => {
                 setCart(cart.flatMap(line => {
@@ -262,7 +321,7 @@ export function QuickSaleDialog({
                           onClick={() => quantity(item, line.itemId, -1)} className={button + ' grid place-items-center bg-white hover:bg-slate-100'}>
                           <Minus size={16} aria-hidden="true" />
                         </button>
-                        <span className="w-5 text-center text-sm tabular-nums">{line.quantity}</span>
+                        <span className="min-w-5 text-center text-sm tabular-nums">{countText.format(line.quantity)}</span>
                         <button type="button" aria-label={copy.extra + ' ' + line.name}
                           disabled={locked || !item || line.quantity >= item.quantity}
                           onClick={() => quantity(item, line.itemId, 1)} className={button + ' grid place-items-center bg-white hover:bg-slate-100'}>

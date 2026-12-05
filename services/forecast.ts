@@ -26,15 +26,15 @@ export function buildForecast(invoices: Invoice[]): ForecastPoint[] {
       date: key,
       label: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
       actualRevenue: actual,
-      forecastRevenue: offset === 0 ? actual : null,
+      forecastRevenue: null,
     });
   }
 
   const nonZero = historicalValues.filter((v) => v > 0);
-  const avg =
-    nonZero.length > 0
-      ? nonZero.reduce((a, b) => a + b, 0) / nonZero.length
-      : 12000;
+  // An empty shop has no sales history to extrapolate from.
+  if (!nonZero.length) return points;
+  const avg = nonZero.reduce((a, b) => a + b, 0) / nonZero.length;
+  points[points.length - 1].forecastRevenue = points[points.length - 1].actualRevenue;
 
   for (let offset = 1; offset <= 7; offset++) {
     const d = new Date(today.getTime() + offset * dayMs);

@@ -51,6 +51,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   onCreateRestockTask,
 }) => {
   const t = TRANSLATIONS[locale];
+  const hasSalesHistory = forecast.some((point) => (point.actualRevenue ?? 0) > 0);
+  const bn = locale === 'bn';
   const lowStockItems = items.filter((it) => it.quantity <= it.lowStockThreshold);
 
   return (
@@ -92,7 +94,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             {formatBDT(summary.inventoryValue)}
           </p>
           <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
-            {summary.totalItems} SKUs tracked
+            {summary.totalItems} {bn ? 'ধরনের পণ্য' : 'products tracked'}
           </p>
         </div>
 
@@ -108,7 +110,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             {summary.lowStockCount}
           </p>
           <p className="mt-1.5 text-xs text-slate-500">
-            {summary.lowStockCount > 0 ? 'Action needed soon' : 'All stock healthy'}
+            {summary.lowStockCount > 0 ? (bn ? 'শিগগির স্টক দেখুন' : 'Check stock soon') : (bn ? 'স্টক স্বাভাবিক' : 'All stock healthy')}
           </p>
         </div>
       </div>
@@ -131,6 +133,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </button>
         </div>
 
+        {hasSalesHistory ? (
         <div className="h-64 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={forecast} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
@@ -182,6 +185,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </AreaChart>
           </ResponsiveContainer>
         </div>
+        ) : (
+          <p className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+            {locale === 'bn' ? 'গত সাত দিনে বিক্রি নেই। বিক্রি রেকর্ড করলে এখানে হিসাব ও পূর্বাভাস দেখা যাবে।' : 'No sales in the past seven days. Record a sale to see the chart and estimate.'}
+          </p>
+        )}
       </div>
 
       {/* Two-Column Operational Tables */}

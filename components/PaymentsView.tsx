@@ -1,22 +1,20 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Plus, Search, Smartphone, Banknote } from 'lucide-react';
+import { CheckCircle2, Search, Smartphone, Banknote } from 'lucide-react';
 import type { Invoice, Locale, Payment, PaymentMethod } from '../types';
 import { sumCollectedByMethod } from '../services/paymentCollections';
-import { DayEndReport } from './DayEndReport';
+import { DayEndReport, PAYMENT_VIEW_METHODS } from './DayEndReport';
 import { formatBDT, TRANSLATIONS } from '../i18n';
 
 interface PaymentsViewProps {
   locale: Locale;
   invoices: Invoice[];
   payments: Payment[];
-  onOpenRecordPayment: () => void;
 }
 
 export const PaymentsView: React.FC<PaymentsViewProps> = ({
   locale,
   invoices,
   payments,
-  onOpenRecordPayment,
 }) => {
   const t = TRANSLATIONS[locale];
   const [search, setSearch] = useState('');
@@ -25,7 +23,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
   const filtered = payments.filter((p) => {
     if (methodFilter !== 'all' && (p.needsReview || p.method !== methodFilter)) return false;
     if (!search.trim()) return true;
-    const q = search.toLowerCase();
+    const q = search.trim().toLowerCase();
     return (
       p.transactionId.toLowerCase().includes(q) ||
       p.customerName.toLowerCase().includes(q) ||
@@ -35,149 +33,141 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
 
   const totalsByMethod = sumCollectedByMethod(payments);
 
+  const methods = PAYMENT_VIEW_METHODS[locale];
+  const historyTitle = locale === 'bn' ? 'পেমেন্টের ইতিহাস' : 'Payment history';
+  const filterLabel = locale === 'bn' ? 'পেমেন্টের ধরন' : 'Payment method filter';
+  const totalTitle = locale === 'bn' ? 'এখন পর্যন্ত মোট আদায়' : 'All-time collections';
+  const totals = [
+    { method: 'bkash', label: locale === 'bn' ? 'বিকাশে আদায়' : 'bKash Collections', Icon: Smartphone, color: 'text-pink-600' },
+    { method: 'nagad', label: locale === 'bn' ? 'নগদে আদায়' : 'Nagad Collections', Icon: Smartphone, color: 'text-amber-600' },
+    { method: 'cash', label: locale === 'bn' ? 'নগদ টাকায় আদায়' : 'Cash Register', Icon: Banknote, color: 'text-emerald-600' },
+  ] as const;
+  const focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700';
+  const dateFormat = new Intl.DateTimeFormat(locale === 'bn' ? 'bn-BD' : 'en-GB', {
+    day: '2-digit', month: 'short', year: 'numeric',
+  });
+  const paymentDate = (value: string) => {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '—' : dateFormat.format(date);
+  };
+  const paymentMethod = (p: Payment) => p.needsReview ? t.paymentNeedsReview : methods[p.method];
+  const paymentStatus = (p: Payment) => p.needsReview ? t.paymentNeedsReview
+    : p.status === 'completed' ? t.completed : p.status === 'pending' ? t.pending : t.failed;
+  const status = (p: Payment) => (
+    <span className={`inline-flex items-center gap-1 text-xs font-medium ${
+      !p.needsReview && p.status === 'completed' ? 'text-emerald-800' : 'text-slate-700'
+    }`}>
+      {!p.needsReview && p.status === 'completed' && <CheckCircle2 aria-hidden="true" size={13} className="shrink-0" />}
+      {paymentStatus(p)}
+    </span>
+  );
+
   return (
     <div className="space-y-6">
       <DayEndReport locale={locale} invoices={invoices} payments={payments} />
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>bKash Collections</span>
-            <Smartphone size={15} className="text-pink-600" />
-          </div>
-          <p className="mt-2.5 text-xl font-semibold text-slate-900 font-mono tabular-nums">
-            {formatBDT(totalsByMethod.bkash)}
-          </p>
+      <section aria-label={totalTitle} className="space-y-2">
+        <h2 className="text-sm font-semibold text-slate-800">{totalTitle}</h2>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {totals.map(({ method, label, Icon, color }) => (
+            <div key={method} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-5">
+              <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-700">
+                <span>{label}</span>
+                <Icon aria-hidden="true" size={15} className={`shrink-0 ${color}`} />
+              </div>
+              <p className="mt-1.5 font-mono text-lg font-semibold tabular-nums text-slate-900 [overflow-wrap:anywhere]">
+                {formatBDT(totalsByMethod[method])}
+              </p>
+            </div>
+          ))}
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Nagad Collections</span>
-            <Smartphone size={15} className="text-amber-600" />
-          </div>
-          <p className="mt-2.5 text-xl font-semibold text-slate-900 font-mono tabular-nums">
-            {formatBDT(totalsByMethod.nagad)}
-          </p>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Cash Register</span>
-            <Banknote size={15} className="text-emerald-600" />
-          </div>
-          <p className="mt-2.5 text-xl font-semibold text-slate-900 font-mono tabular-nums">
-            {formatBDT(totalsByMethod.cash)}
-          </p>
-        </div>
-      </div>
+      </section>
 
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="relative flex-1 min-w-[240px] max-w-md">
-          <Search
-            size={15}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-          />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t.searchPayments}
-            className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
-          />
-        </div>
+      <section aria-label={historyTitle} className="space-y-3">
+        <h2 className="text-sm font-semibold text-slate-800">{historyTitle}</h2>
 
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <label className="relative w-full min-w-0 sm:max-w-xs">
+            <span className="sr-only">{t.searchPayments}</span>
+            <Search aria-hidden="true" size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t.searchPayments}
+              className={`min-h-11 w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm ${focus}`}
+            />
+          </label>
+          <div role="group" aria-label={filterLabel} className="grid w-full min-w-0 grid-cols-4 gap-1 rounded-lg bg-slate-100 p-1 sm:w-auto">
             {(['all', 'bkash', 'nagad', 'cash'] as const).map((m) => (
               <button
                 key={m}
                 type="button"
+                aria-pressed={methodFilter === m}
                 onClick={() => setMethodFilter(m)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                  methodFilter === m
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                className={`min-h-11 min-w-0 rounded-md px-1 text-xs font-medium leading-tight sm:px-3 ${focus} ${
+                  methodFilter === m ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-700 hover:text-slate-900'
                 }`}
               >
-                {m === 'all'
-                  ? t.all
-                  : m === 'bkash'
-                  ? 'bKash'
-                  : m === 'nagad'
-                  ? 'Nagad'
-                  : 'Cash'}
+                {m === 'all' ? t.all : methods[m]}
               </button>
             ))}
           </div>
-
-          <button
-            type="button"
-            onClick={onOpenRecordPayment}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 whitespace-nowrap shrink-0"
-          >
-            <Plus size={14} /> {t.recordPayment}
-          </button>
         </div>
-      </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         {filtered.length === 0 ? (
-          <div className="p-12 text-center text-sm text-slate-500">{t.noPayments}</div>
+          <p role="status" className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-600">{t.noPayments}</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/60 text-left text-xs text-slate-500">
-                  <th className="py-3 px-5 font-medium">{t.transactionId}</th>
-                  <th className="py-3 px-4 font-medium">{t.invoiceNo}</th>
-                  <th className="py-3 px-4 font-medium">{t.customer}</th>
-                  <th className="py-3 px-4 font-medium">{t.method}</th>
-                  <th className="py-3 px-4 font-medium">{t.date}</th>
-                  <th className="py-3 px-4 font-medium text-right">{t.amount}</th>
-                  <th className="py-3 px-5 font-medium text-right">{t.status}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filtered.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="py-3 px-5 font-mono text-xs font-medium text-slate-900">
-                      {p.transactionId}
-                    </td>
-                    <td className="py-3 px-4 font-mono text-xs text-slate-600">
-                      {p.invoiceNumber}
-                    </td>
-                    <td className="py-3 px-4 font-medium text-slate-900">
-                      {p.customerName}
-                    </td>
-                    <td className="py-3 px-4 text-xs font-medium text-slate-700">
-                      {p.needsReview ? t.paymentNeedsReview : p.method === 'bkash' ? 'bKash' : p.method === 'nagad' ? 'Nagad' : 'Cash'}
-                    </td>
-                    <td className="py-3 px-4 font-mono text-xs text-slate-500 tabular-nums">
-                      {new Date(p.createdAt).toLocaleDateString('en-GB', {
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric',
-                      })}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-slate-900">
-                      {formatBDT(p.amount)}
-                    </td>
-                    <td className="py-3 px-5 text-right">
-                      {p.needsReview || p.status !== 'completed' ? (
-                        <span className="text-xs font-medium text-slate-700">
-                          {p.needsReview ? t.paymentNeedsReview : p.status === 'pending' ? t.pending : t.failed}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
-                          <CheckCircle2 size={13} /> {t.completed}
-                        </span>
-                      )}
-                    </td>
+          <>
+            <ul className="space-y-2 lg:hidden" aria-label={historyTitle}>
+              {filtered.map((p) => (
+                <li key={p.id} className="rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-1">
+                    <p className="min-w-0 font-semibold text-slate-900 [overflow-wrap:anywhere]">{p.customerName}</p>
+                    <p className="min-w-0 font-mono font-semibold tabular-nums text-slate-900 [overflow-wrap:anywhere]">{formatBDT(p.amount)}</p>
+                  </div>
+                  <dl className="mt-2 grid min-w-0 grid-cols-2 gap-x-2 gap-y-2 text-xs">
+                    <div className="min-w-0"><dt className="text-slate-600">{t.transactionId}</dt><dd className="font-mono text-slate-900 [overflow-wrap:anywhere]">{p.transactionId}</dd></div>
+                    <div className="min-w-0"><dt className="text-slate-600">{t.invoiceNo}</dt><dd className="font-mono text-slate-900 [overflow-wrap:anywhere]">{p.invoiceNumber}</dd></div>
+                    <div className="min-w-0"><dt className="text-slate-600">{t.method}</dt><dd>{paymentMethod(p)}</dd></div>
+                    <div className="min-w-0"><dt className="text-slate-600">{t.date}</dt><dd>{paymentDate(p.createdAt)}</dd></div>
+                    <div className="col-span-2"><dt className="sr-only">{t.status}</dt><dd>{status(p)}</dd></div>
+                  </dl>
+                </li>
+              ))}
+            </ul>
+            <div role="region" aria-label={historyTitle} tabIndex={0} className={`hidden overflow-x-auto rounded-xl border border-slate-200 bg-white lg:block ${focus}`}>
+              <table className="w-full text-sm">
+                <caption className="sr-only">{historyTitle}</caption>
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs text-slate-700">
+                    <th scope="col" className="px-4 py-3 font-medium">{t.transactionId}</th>
+                    <th scope="col" className="px-4 py-3 font-medium">{t.invoiceNo}</th>
+                    <th scope="col" className="px-4 py-3 font-medium">{t.customer}</th>
+                    <th scope="col" className="px-4 py-3 font-medium">{t.method}</th>
+                    <th scope="col" className="px-4 py-3 font-medium">{t.date}</th>
+                    <th scope="col" className="px-4 py-3 text-right font-medium">{t.amount}</th>
+                    <th scope="col" className="px-4 py-3 text-right font-medium">{t.status}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filtered.map((p) => (
+                    <tr key={p.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-3 font-mono text-xs font-medium text-slate-900 [overflow-wrap:anywhere]">{p.transactionId}</td>
+                      <td className="px-4 py-3 font-mono text-xs text-slate-700 [overflow-wrap:anywhere]">{p.invoiceNumber}</td>
+                      <td className="px-4 py-3 font-medium text-slate-900 [overflow-wrap:anywhere]">{p.customerName}</td>
+                      <td className="px-4 py-3 text-xs font-medium text-slate-700">{paymentMethod(p)}</td>
+                      <td className="px-4 py-3 text-xs text-slate-700">{paymentDate(p.createdAt)}</td>
+                      <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-slate-900">{formatBDT(p.amount)}</td>
+                      <td className="px-4 py-3 text-right">{status(p)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
-      </div>
+      </section>
     </div>
   );
 };
