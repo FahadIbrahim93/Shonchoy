@@ -44,11 +44,14 @@ test('shop isolation, ledger recovery and concurrent payment retries', async () 
     const db = adminStore(admin);
     const unclassified = structuredClone(raw);
     unclassified.payments[0].needsReview = true;
-    await assert.rejects(restoreLedger(db,a.uid,unclassified), { name: 'ZodError' });
+    await assert.rejects(restoreLedger(db,a.uid,unclassified), /payments that need review\. No records were restored/);
     assert.equal((await own(a,'payments')).size,0);
     assert.equal((await own(a,'invoices')).size,0);
     await assert.rejects(restoreLedger(db,b.uid,raw), /belonging to this shop/);
-    assert.deepEqual(await restoreLedger(db,a.uid,raw),{restored:true});
+    const verified = structuredClone(raw);
+    verified.payments[0].needsReview = false;
+    assert.deepEqual(await restoreLedger(db,a.uid,verified),{restored:true});
+    assert.equal((await getDoc(doc(a.db,'payments',raw.payments[0].id))).data().needsReview, undefined);
     assert.deepEqual(await restoreLedger(db,a.uid,raw),{restored:false});
     const changed = structuredClone(raw);
     changed.items[0].quantity++;

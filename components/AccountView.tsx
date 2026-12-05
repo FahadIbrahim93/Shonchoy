@@ -778,6 +778,13 @@ export const AccountView: React.FC<AccountViewProps> = ({
           </div>
         </form>
 
+        {payments.some((payment) => payment.needsReview) && (
+          <p role="status" className="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            {locale === 'bn'
+              ? 'কিছু পেমেন্ট যাচাই করা দরকার। হিসাব যাচাইয়ের জন্য JSON নামাতে পারবেন, তবে এই ফাইল থেকে পুরো হিসাব ফেরানো যাবে না।'
+              : 'Some payments need review. You can download this JSON for review, but it cannot be used to restore the full ledger.'}
+          </p>
+        )}
         <div className="mt-6 pt-5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
