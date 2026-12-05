@@ -1,14 +1,15 @@
 import path from 'path';
+import { readFileSync } from 'node:fs';
 import { getFirestore } from 'firebase-admin/firestore';
 import { ZodError } from 'zod';
 import { restoreLedger, RestoreConflict } from './server/restoreLedger.ts';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
-import { getApp, getApps, initializeApp } from 'firebase-admin/app';
+import { cert, getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
-import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
-import { applyEmulatorEnvironment, resolveFirebaseTarget } from './services/firebaseTarget.ts';
+import { applyEmulatorEnvironment, resolveFirebaseTarget, STAGING_MARKER_FILE } from './services/firebaseTarget.ts';
+import { resolveStagingRuntime } from './server/stagingFirebase.ts';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
 dotenv.config();
@@ -25,9 +26,19 @@ if (firebaseTarget.mode === 'emulator') {
   );
 }
 
-const adminApp = getApps().length
-  ? getApp()
-  : initializeApp({ projectId: firebaseTarget.projectId });
+const staging = resolveStagingRuntime(
+  firebaseTarget, process.env, () => readFileSync(path.resolve(process.cwd(), 'dist', STAGING_MARKER_FILE), 'utf8')
+);
+function initStagingApp(options: NonNullable<typeof staging>) {
+  try {
+    return initializeApp({ projectId: firebaseTarget.projectId, credential: cert(options) }, 'shonchoy-staging');
+  } catch {
+    throw new Error('Unable to initialize Firebase Admin with the dedicated staging service account.');
+  }
+}
+const adminApp = staging
+  ? initStagingApp(staging)
+  : getApps().length ? getApp() : initializeApp({ projectId: firebaseTarget.projectId });
 const adminAuth = getAuth(adminApp);
 
 interface AuthRequest extends Request {
@@ -130,8 +141,8 @@ async function startServer() {
     if (!req.user?.email_verified) return res.status(403).json({error: 'A verified owner account is required.'});
     try {
       const database =
-        firebaseTarget.mode === 'hosted'
-          ? getFirestore(adminApp, firebaseConfig.firestoreDatabaseId)
+        firebaseTarget.mode === 'hosted' && firebaseTarget.firestoreDatabaseId
+          ? getFirestore(adminApp, firebaseTarget.firestoreDatabaseId)
           : getFirestore(adminApp);
       return res.json(await restoreLedger(database, req.user.uid, req.body));
     } catch (error) {
