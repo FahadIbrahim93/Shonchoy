@@ -28,6 +28,9 @@ const invoice = z.object({
 const payment = z.object({
   id, invoiceId: id, invoiceNumber: text(64), customerName: text(160), method,
   transactionId: text(64), amount: amount.positive(), status: z.enum(['completed', 'pending', 'failed']), createdAt: date,
+  // An export may include the listener's unclassified-row marker. Do not let
+  // Zod strip it and silently restore the row using fallback method/status.
+  needsReview: z.literal(false).optional(),
 });
 const backup = z.object({
   businessProfile: z.object({ uid: id }), exportedAt: date, items: z.array(item),
@@ -37,7 +40,14 @@ const backup = z.object({
 export class RestoreConflict extends Error {}
 
 export async function restoreLedger(db: Firestore, uid: string, raw: unknown) {
-  const data = backup.parse(raw);
+  const parsed = backup.safeParse(raw);
+  if (!parsed.success) {
+    if (parsed.error.issues.some(({ path }) => path[0] === 'payments' && path[2] === 'needsReview')) {
+      throw new RestoreConflict('This backup contains payments that need review. No records were restored. Keep this file for review, and use a verified backup for a full restore.');
+    }
+    throw parsed.error;
+  }
+  const data = parsed.data;
   if (data.businessProfile.uid !== uid) throw new RestoreConflict('Choose a backup belonging to this shop.');
   const writes: { path: string; fields: Record<string, unknown> }[] = [];
   const add = (collection: string, row: {id: string}, extra: object = {}) => {
@@ -50,7 +60,8 @@ export async function restoreLedger(db: Firestore, uid: string, raw: unknown) {
   const invoices = new Set(data.invoices.map(row => row.id));
   for (const row of data.payments) {
     if (!invoices.has(row.invoiceId)) throw new RestoreConflict('A receipt refers to a missing invoice.');
-    add('payments', row);
+    const { needsReview: _needsReview, ...paymentRecord } = row;
+    add('payments', paymentRecord);
     if (row.status === 'completed') {
       const key = createHash('sha256').update(row.transactionId.trim().toUpperCase()).digest('hex');
       writes.push({path: `users/${uid}/paymentKeys/${key}`, fields: {

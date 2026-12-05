@@ -74,6 +74,8 @@ export interface Invoice {
 }
 
 export interface Payment {
+  /** Stored status or method is missing or unsupported; never count as collected. */
+  needsReview?: true;
   id: string;
   invoiceId: string;
   invoiceNumber: string;

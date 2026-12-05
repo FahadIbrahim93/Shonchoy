@@ -1,3 +1,4 @@
+import { completedReceipts } from '../services/paymentCollections';
 import { collected, due } from '../services/invoiceBalance';
 import React, { useState } from 'react';
 import { Mic, Send, MessageSquare } from 'lucide-react';
@@ -116,7 +117,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           price: i.price,
         })),
         inventoryCount: items.length,
-        recentPaymentMethods: payments.slice(0, 10).map((p) => ({
+        recentPaymentMethods: completedReceipts(payments).slice(0, 10).map((p) => ({
           method: p.method,
           amount: p.amount,
         })),
