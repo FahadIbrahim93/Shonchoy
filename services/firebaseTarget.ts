@@ -3,6 +3,8 @@ import hostedConfig from '../firebase-applet-config.json' with { type: 'json' };
 /** Hosted project that local and dev processes must not select on their own. */
 export const HOSTED_PROJECT_ID = 'gen-lang-client-0316658005';
 
+export const STAGING_MARKER_FILE = 'shonchoy-staging-target.json';
+
 export const DEMO_PROJECT_ID = 'demo-shonchoy';
 export const DEFAULT_FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
 export const DEFAULT_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
@@ -18,6 +20,11 @@ const BLOCKED_EMULATOR_HOST_MARKERS = [
 
 export interface FirebaseEnv {
   NODE_ENV?: string;
+  VERCEL_ENV?: string;
+  SHONCHOY_FIREBASE_TARGET?: string;
+  SHONCHOY_STAGING_PROJECT_ID?: string;
+  SHONCHOY_STAGING_DATABASE_ID?: string;
+  SHONCHOY_STAGING_CLIENT_CONFIG?: string;
   SHONCHOY_ALLOW_HOSTED_FIREBASE?: string;
   FIRESTORE_EMULATOR_HOST?: string;
   FIREBASE_AUTH_EMULATOR_HOST?: string;
@@ -38,6 +45,9 @@ export interface FirebaseClientConfig {
 
 export interface InjectedFirebaseEnv {
   nodeEnv?: string;
+  stageProjectId?: string;
+  stageDatabaseId?: string;
+  stageClientConfig?: string;
   allowHosted?: string;
   firestoreEmulatorHost?: string;
   authEmulatorHost?: string;
@@ -48,6 +58,7 @@ type HostedFirebaseTarget = {
   projectId: string;
   firestoreDatabaseId?: string;
   explicitHostedOptIn: boolean;
+  staging?: true;
   clientConfig: FirebaseClientConfig;
 };
 
@@ -66,10 +77,19 @@ export function firebaseClientDefines(
   mode: string,
   env: FirebaseEnv = {}
 ): Record<string, string> {
-  const production = mode === 'production';
+  const production = mode === 'production' || mode === 'staging';
+  const target = resolveFirebaseTarget({
+    ...env,
+    NODE_ENV: production ? 'production' : 'development',
+    SHONCHOY_FIREBASE_TARGET: mode === 'staging' ? 'staging' : env.SHONCHOY_FIREBASE_TARGET,
+  });
+  const staging = target.mode === 'hosted' && target.staging ? target : undefined;
   const exposed = (value: string | undefined) => JSON.stringify(production ? '' : (value ?? ''));
   // Quoted keys so Vite's define replacement does not rewrite this object.
   return {
+    '__SHONCHOY_STAGE_PROJECT_ID__': JSON.stringify(staging?.projectId ?? ''),
+    '__SHONCHOY_STAGE_DATABASE_ID__': JSON.stringify(staging?.firestoreDatabaseId ?? ''),
+    '__SHONCHOY_STAGE_CLIENT_CONFIG__': JSON.stringify(staging ? JSON.stringify(staging.clientConfig) : ''),
     '__SHONCHOY_NODE_ENV__': JSON.stringify(production ? 'production' : 'development'),
     '__SHONCHOY_ALLOW_HOSTED_FIREBASE__': exposed(env.SHONCHOY_ALLOW_HOSTED_FIREBASE),
     '__SHONCHOY_FIRESTORE_EMULATOR_HOST__': exposed(env.FIRESTORE_EMULATOR_HOST),
@@ -85,6 +105,12 @@ export function firebaseEnvFromInjection(
   if (!injected.nodeEnv) return fallback;
   return {
     NODE_ENV: injected.nodeEnv,
+    ...(injected.stageProjectId || injected.stageDatabaseId || injected.stageClientConfig ? {
+      SHONCHOY_FIREBASE_TARGET: 'staging',
+      SHONCHOY_STAGING_PROJECT_ID: injected.stageProjectId,
+      SHONCHOY_STAGING_DATABASE_ID: injected.stageDatabaseId,
+      SHONCHOY_STAGING_CLIENT_CONFIG: injected.stageClientConfig,
+    } : {}),
     SHONCHOY_ALLOW_HOSTED_FIREBASE: injected.allowHosted,
     FIRESTORE_EMULATOR_HOST: injected.firestoreEmulatorHost,
     FIREBASE_AUTH_EMULATOR_HOST: injected.authEmulatorHost,
@@ -94,6 +120,20 @@ export function firebaseEnvFromInjection(
 export function resolveFirebaseTarget(env: FirebaseEnv): FirebaseTarget {
   const production = env.NODE_ENV === 'production';
   const allowHosted = env.SHONCHOY_ALLOW_HOSTED_FIREBASE === HOSTED_OPT_IN;
+  const deployTarget = env.SHONCHOY_FIREBASE_TARGET;
+  if (deployTarget && deployTarget !== 'staging' && deployTarget !== 'production') {
+    throw new Error('Invalid SHONCHOY_FIREBASE_TARGET.');
+  }
+  const stagingConfigured = env.SHONCHOY_STAGING_PROJECT_ID || env.SHONCHOY_STAGING_DATABASE_ID || env.SHONCHOY_STAGING_CLIENT_CONFIG;
+  if (deployTarget === 'staging') {
+    if (!production || allowHosted || present(env.FIRESTORE_EMULATOR_HOST) || present(env.FIREBASE_AUTH_EMULATOR_HOST)) {
+      throw new Error('Staging Firebase requires a production build/runtime without emulator hosts or hosted opt-in.');
+    }
+    return resolveStagingFirebaseTarget(env);
+  }
+  if (stagingConfigured || env.VERCEL_ENV === 'preview') {
+    throw new Error('A staging/preview build must explicitly select SHONCHOY_FIREBASE_TARGET=staging.');
+  }
   if (production) return hostedTarget(false);
 
   const firestoreHost = present(env.FIRESTORE_EMULATOR_HOST);
@@ -194,4 +234,33 @@ function assertEmulatorHost(hostPort: string, name: string): string {
     );
   }
   return hostPort;
+}
+
+function resolveStagingFirebaseTarget(env: FirebaseEnv): HostedFirebaseTarget {
+  const projectId = env.SHONCHOY_STAGING_PROJECT_ID;
+  const databaseId = env.SHONCHOY_STAGING_DATABASE_ID;
+  if (!projectId || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId) ||
+      [HOSTED_PROJECT_ID, hostedConfig.projectId, DEMO_PROJECT_ID].includes(projectId)) {
+    throw new Error('Staging requires a distinct, valid Firebase project ID.');
+  }
+  if (!databaseId || !/^(?:\(default\)|[a-z][a-z0-9-]{2,61}[a-z0-9])$/.test(databaseId)) {
+    throw new Error('Staging requires an explicit Firestore database ID.');
+  }
+  let config;
+  try {
+    config = JSON.parse(env.SHONCHOY_STAGING_CLIENT_CONFIG ?? '');
+  } catch {
+    throw new Error('Staging Firebase public web config is missing or invalid JSON.');
+  }
+  if (!config || config.projectId !== projectId || config.authDomain !== `${projectId}.firebaseapp.com` ||
+      typeof config.apiKey !== 'string' || !config.apiKey.trim() || config.apiKey === hostedConfig.apiKey ||
+      typeof config.appId !== 'string' || !/^1:\d+:web:[a-z0-9]+$/i.test(config.appId) || config.appId === hostedConfig.appId ||
+      Object.keys(config).some((key) => !['projectId', 'authDomain', 'apiKey', 'appId'].includes(key))) {
+    throw new Error('Staging web config must match the isolated project and contain only projectId, authDomain, apiKey and appId.');
+  }
+  return {
+    mode: 'hosted', staging: true, explicitHostedOptIn: false, projectId,
+    firestoreDatabaseId: databaseId,
+    clientConfig: { projectId, authDomain: config.authDomain, apiKey: config.apiKey, appId: config.appId },
+  };
 }
