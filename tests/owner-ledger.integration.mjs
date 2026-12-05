@@ -42,8 +42,16 @@ test('shop isolation, ledger recovery and concurrent payment retries', async () 
         items:[{itemId,name:'Rice',sku:'R',quantity:4,price:250}],subtotal:1000,vatRate:0,vat:0,total:1000,amountPaid:400,paid:false,createdAt:date}],
       payments:[{id:'p'+suffix,invoiceId,invoiceNumber:'INV-1',customerName:'Fixture',method:'cash',transactionId:'FIRST',amount:400,status:'completed',createdAt:date}] };
     const db = adminStore(admin);
+    const unclassified = structuredClone(raw);
+    unclassified.payments[0].needsReview = true;
+    await assert.rejects(restoreLedger(db,a.uid,unclassified), /payments that need review\. No records were restored/);
+    assert.equal((await own(a,'payments')).size,0);
+    assert.equal((await own(a,'invoices')).size,0);
     await assert.rejects(restoreLedger(db,b.uid,raw), /belonging to this shop/);
-    assert.deepEqual(await restoreLedger(db,a.uid,raw),{restored:true});
+    const verified = structuredClone(raw);
+    verified.payments[0].needsReview = false;
+    assert.deepEqual(await restoreLedger(db,a.uid,verified),{restored:true});
+    assert.equal((await getDoc(doc(a.db,'payments',raw.payments[0].id))).data().needsReview, undefined);
     assert.deepEqual(await restoreLedger(db,a.uid,raw),{restored:false});
     const changed = structuredClone(raw);
     changed.items[0].quantity++;

@@ -166,3 +166,27 @@ test('CSV file name carries the day, labels past balances as current, and escape
   assert.match(dayEndCsv(report, true), /Remaining balance on today's invoices \(BDT\),600/);
   assert.match(past, /2026-12-05,11:00,TXN-p1,INV-2026-1001,"'=Rahim, ""Store""",Cash,400$/);
 });
+
+test('collection cards and day-end report exclude unclassified and unfinished receipts', async () => {
+  const { hasRecognizedPaymentFields, sumCollectedByMethod } = await import('../services/paymentCollections.ts');
+  assert.equal(hasRecognizedPaymentFields('completed', 'cash'), true);
+  assert.equal(hasRecognizedPaymentFields('unknown', 'cash'), false);
+  assert.equal(hasRecognizedPaymentFields('completed', 'unknown'), false);
+  assert.equal(hasRecognizedPaymentFields(undefined, 'cash'), false);
+  assert.equal(hasRecognizedPaymentFields('completed', undefined), false);
+  const receipt = { id: 'ok', status: 'completed', method: 'cash', amount: 20, createdAt: '2026-12-05T08:00:00+06:00' };
+  const rows = [
+    receipt,
+    receipt,
+    { ...receipt, id: 'pending', status: 'pending', method: 'bkash' },
+    { ...receipt, id: 'failed', status: 'failed', method: 'nagad' },
+    { ...receipt, id: 'unknown-status', status: 'unknown' },
+    { ...receipt, id: 'unknown-method', method: 'unknown' },
+    { ...receipt, id: 'invalid-doc-mapped', needsReview: true },
+  ];
+  assert.deepEqual(sumCollectedByMethod(rows), { cash: 20, bkash: 0, nagad: 0 });
+  const report = buildDayEndReport('2026-12-05', [], rows);
+  assert.equal(report.collectedTotal, 20);
+  assert.equal(report.paymentCount, 1);
+  assert.deepEqual(report.collectedByMethod, { cash: 20, bkash: 0, nagad: 0 });
+});

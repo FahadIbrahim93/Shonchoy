@@ -7,6 +7,7 @@ import { initializeApp, deleteApp } from 'firebase/app';
 import { initializeApp as adminApp, deleteApp as deleteAdmin } from 'firebase-admin/app';
 import { getFirestore as adminStore, Timestamp } from 'firebase-admin/firestore';
 import { getFirestore, connectFirestoreEmulator, collection, getDocs, query, where, terminate } from 'firebase/firestore';
+import { sumCollectedByMethod } from '../services/paymentCollections.ts';
 import { buildDayEndReport } from '../services/dayEndReport.ts';
 
 const host = process.env.FIRESTORE_EMULATOR_HOST;
@@ -35,12 +36,14 @@ test('two shops: each day-end report shows only its own shop', async () => {
   try {
     const db = adminStore(admin);
     const seed = (path, data) => db.doc(path).set(data);
-    const inv = (shop, id, total, amountPaid, iso) => seed(`invoices/${id}${suffix}`, {
+    // Document IDs are collection-wide; invoice numbers may repeat across shops.
+    const invoiceDocId = (shop, number) => `${shop}-${number}-${suffix}`;
+    const inv = (shop, id, total, amountPaid, iso) => seed(`invoices/${invoiceDocId(shop, id)}`, {
       ownerId: clients[shop].uid, invoiceNumber: `INV-2026-${id}`, customerName: 'Synthetic Buyer',
       items: [], subtotal: total, vatRate: 0, vat: 0, total, amountPaid, paid: amountPaid >= total,
       paymentMethod: '', createdAt: at(iso), updatedAt: at(iso) });
     const pay = (shop, id, invoiceId, amount, method, iso, status = 'completed') => seed(`payments/${id}${suffix}`, {
-      ownerId: clients[shop].uid, invoiceId: invoiceId + suffix, invoiceNumber: `INV-2026-${invoiceId}`,
+      ownerId: clients[shop].uid, invoiceId: invoiceDocId(shop, invoiceId), invoiceNumber: `INV-2026-${invoiceId}`,
       customerName: 'Synthetic Buyer', method, transactionId: `TXN-${id}`, amount, status, createdAt: at(iso) });
     // Shop A: yesterday's ৳500 invoice (4 Dec 15:00 Dhaka) and today's ৳1,000 (5 Dec 10:00).
     await inv('a', '1001', 500, 300, '2026-12-04T09:00:00.000Z');
@@ -48,6 +51,10 @@ test('two shops: each day-end report shows only its own shop', async () => {
     await pay('a', 'pa1', '1002', 400, 'cash', '2026-12-05T05:00:00.000Z');
     await pay('a', 'pa2', '1001', 300, 'bkash', '2026-12-05T06:00:00.000Z');
     await pay('a', 'pa3', '1002', 200, 'nagad', '2026-12-05T07:00:00.000Z', 'pending');
+    await pay('a', 'pa4', '1002', 225, 'bkash', '2026-12-05T07:30:00.000Z', 'failed');
+    // Admin seeding simulates malformed historical data which current client rules reject.
+    await pay('a', 'pa5', '1002', 330, 'other', '2026-12-05T08:00:00.000Z');
+    await pay('a', 'pa6', '1002', 440, 'cash', '2026-12-05T09:00:00.000Z', 'unknown');
     // Shop B, same day, including the 02:00 Dhaka edge.
     await inv('b', '1001', 9000, 9000, '2026-12-04T20:00:00.000Z');
     await pay('b', 'pb1', '1001', 9000, 'nagad', '2026-12-04T20:00:00.000Z');
@@ -55,17 +62,46 @@ test('two shops: each day-end report shows only its own shop', async () => {
     const reportFor = async (shop) => {
       const store = await import(`../services/firestoreStore.ts?shop=${shop}`);
       const seen = {};
-      await new Promise((resolve, reject) => {
-        const done = () => seen.invoices && seen.payments && resolve();
-        const unsub = store.subscribeOwnerStore(clients[shop].uid, {
-          onProfile() {}, onItems() {}, onCustomers() {},
-          onInvoices(list) { seen.invoices = list; done(); },
-          onPayments(list) { seen.payments = list; done(); },
-          onError: reject,
+      const expected = {
+        invoices: new Set((shop === 'a' ? ['1001', '1002'] : ['1001']).map((id) => invoiceDocId(shop, id))),
+        payments: new Set((shop === 'a' ? ['pa1', 'pa2', 'pa3', 'pa4', 'pa5', 'pa6'] : ['pb1']).map((id) => id + suffix)),
+      };
+      let unsub;
+      let timer;
+      try {
+        await new Promise((resolve, reject) => {
+          // Firestore listeners may emit an empty cached snapshot before the
+          // seeded documents arrive. Require the actual owner-specific fixture,
+          // not merely a first callback, and never ignore listener errors.
+          timer = setTimeout(() => reject(new Error(
+            `Timed out waiting for shop ${shop} ledger: wanted ${expected.invoices.size} invoices and ${expected.payments.size} payments; saw ${seen.invoices?.length ?? 'no snapshot'} and ${seen.payments?.length ?? 'no snapshot'}.`,
+          )), 20000);
+          const accept = (kind) => (list) => {
+            const ids = new Set(list.map(({ id }) => id));
+            if (ids.size !== list.length || [...ids].some((id) => !expected[kind].has(id))) {
+              reject(new Error(`Unexpected ${kind} in shop ${shop} listener snapshot: ${[...ids].join(', ')}`));
+              return;
+            }
+            seen[kind] = list;
+            if (seen.invoices?.length === expected.invoices.size &&
+                seen.payments?.length === expected.payments.size) resolve();
+          };
+          unsub = store.subscribeOwnerStore(clients[shop].uid, {
+            onProfile() {}, onItems() {}, onCustomers() {},
+            onInvoices: accept('invoices'), onPayments: accept('payments'),
+            onError: reject,
+          });
         });
-        seen.unsub = unsub;
-      });
-      seen.unsub();
+      } finally {
+        clearTimeout(timer);
+        unsub?.();
+      }
+      if (shop === 'a') {
+        assert.ok(seen.invoices.some((invoice) => invoice.id === invoiceDocId('a', '1001')));
+        assert.deepEqual(seen.payments.filter((p) => p.needsReview).map((p) => p.transactionId).sort(),
+          ['TXN-pa5', 'TXN-pa6']);
+        assert.deepEqual(sumCollectedByMethod(seen.payments), { cash: 400, bkash: 300, nagad: 0 });
+      }
       return buildDayEndReport('2026-12-05', seen.invoices, seen.payments);
     };
     const a = await reportFor('a');
