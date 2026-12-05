@@ -124,6 +124,20 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   amountText(await page.getByTestId('day-end-collected').innerText(), 400);
   await page.screenshot({ path: process.env.BROWSER_EVIDENCE + '/payments-mobile.png', fullPage: true });
+  await page.getByRole('button', { name: 'Business & Account', exact: true }).first().click();
+  await page.getByText('Some payments need review. You can download this JSON for review, but it cannot be used to restore the full ledger.', { exact: true }).waitFor();
+  const downloadEvent = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Store Backup (JSON)', exact: true }).click();
+  const download = await downloadEvent;
+  const chunks = [];
+  const stream = await download.createReadStream();
+  assert.ok(stream, 'backup JSON must have a readable download');
+  for await (const chunk of stream) chunks.push(chunk);
+  const downloaded = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  assert.equal(downloaded.payments.length, 5);
+  assert.deepEqual(downloaded.payments.filter(({ needsReview }) => needsReview)
+    .map(({ transactionId }) => transactionId).sort(), ['RECEIPT-D', 'RECEIPT-E']);
+  console.log('Backup warning shown; all five payment records and both review markers were preserved.');
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({
     entry: origin + '/', synthetic: true, overviewRevenue: 900,
