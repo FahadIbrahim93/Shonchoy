@@ -55,6 +55,7 @@ import {
 import { createTask, WorkspaceApiError } from './services/workspaceApi';
 import { AuthGate } from './components/AuthGate';
 import { OverviewView } from './components/OverviewView';
+import { QuickSaleDialog } from './components/QuickSaleDialog';
 import { InvoicesView } from './components/InvoicesView';
 import { CustomersView } from './components/CustomersView';
 import { InventoryView } from './components/InventoryView';
@@ -123,6 +124,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
 
   // Modal states
   const [showCreateInvoice, setShowCreateInvoice] = useState(false);
+  const [showQuickSale, setShowQuickSale] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [showItemModal, setShowItemModal] = useState(false);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
@@ -229,6 +231,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     paymentMethod?: PaymentMethod;
     transactionId?: string;
     requestId?: string;
+    expectedTotal?: number;
   }): Promise<Invoice> => {
     return createInvoiceAtomic(
       user.uid,
@@ -403,6 +406,14 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
   const activeTitle = navItems.find((n) => n.id === activeView)?.label || t.overview;
 
   const primaryAction = () => {
+    if (activeView === 'overview' && !loading && profile?.onboardingCompleted) {
+      return (
+        <button type="button" onClick={() => setShowQuickSale(true)}
+          className={`inline-flex min-h-11 items-center gap-1.5 px-3 text-xs font-semibold text-white rounded-lg whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-800 ${theme.primaryBg} ${theme.primaryHover}`}>
+          <Plus size={14} aria-hidden="true" /> {locale === 'bn' ? 'দ্রুত বিক্রি' : 'Quick sale'}
+        </button>
+      );
+    }
     if (activeView === 'customers') {
       return (
         <button
@@ -785,6 +796,20 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
           locale={locale}
           profile={profile}
           onSave={handleUpdateProfile}
+        />
+      )}
+
+      {showQuickSale && (
+        <QuickSaleDialog
+          locale={locale}
+          items={items}
+          customers={customers}
+          vatRate={profile?.defaultVatRate}
+          taxLabel={profile?.taxLabel}
+          onClose={() => setShowQuickSale(false)}
+          onDetailed={() => { setShowQuickSale(false); setShowCreateInvoice(true); }}
+          onSubmit={handleCreateInvoice}
+          onSaved={(invoice) => { setShowQuickSale(false); setSelectedInvoice(invoice); }}
         />
       )}
 
