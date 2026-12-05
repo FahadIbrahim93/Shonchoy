@@ -359,7 +359,11 @@ service cloud.firestore {
         && !exists(/databases/$(database)/documents/payments/$(incoming().lastPaymentId))
         && installmentMatches(invoiceId, incoming().lastPaymentId)
         && incoming().diff(existing()).affectedKeys().hasOnly(['paid', 'paymentMethod', 'amountPaid', 'lastPaymentId', 'updatedAt']);
-      allow delete: if isEmailVerified() && isValidId(invoiceId) && isOwner(existing().ownerId);
+      // Receipts are permanent, so an invoice with money recorded against it
+      // (paid at sale time or by any installment) cannot be deleted either.
+      allow delete: if isEmailVerified() && isValidId(invoiceId) && isOwner(existing().ownerId)
+        && existing().paid == false
+        && existing().get('amountPaid', 0) == 0;
     }
 
     function installmentMatches(invoiceId, paymentId) {
@@ -367,7 +371,9 @@ service cloud.firestore {
       return receipt.invoiceId == invoiceId && receipt.ownerId == request.auth.uid
         && receipt.status == 'completed'
         && math.round(incoming().amountPaid * 100) == math.round(existing().get('amountPaid', 0) * 100) + math.round(receipt.amount * 100)
-        && incoming().paid == (incoming().amountPaid >= incoming().total);
+        // A receipt is capped at the remaining due: never past the invoice total.
+        && math.round(incoming().amountPaid * 100) <= math.round(incoming().total * 100)
+        && incoming().paid == (math.round(incoming().amountPaid * 100) >= math.round(incoming().total * 100));
     }
 
     // Payments (linked atomically to owner-owned paid invoice; immutable once completed)
@@ -382,9 +388,12 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data.ownerId == request.auth.uid
         && (getAfter(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data.get('lastPaymentId', '') == paymentId
           || (!exists(/databases/$(database)/documents/invoices/$(incoming().invoiceId))
-            && getAfter(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data.paid == true));
+            && getAfter(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data.paid == true
+            // Paid at sale time: the one receipt is exactly the invoice total.
+            && math.round(incoming().amount * 100) == math.round(getAfter(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data.total * 100)));
       allow update: if false;
-      allow delete: if isEmailVerified() && isValidId(paymentId) && isOwner(existing().ownerId);
+      // Receipts are permanent records of money taken.
+      allow delete: if false;
     }
   }
 }

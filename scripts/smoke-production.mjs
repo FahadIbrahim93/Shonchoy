@@ -20,10 +20,12 @@ try {
     const response = await fetch('http://127.0.0.1:' + port + route);
     assert.equal(response.status, 200);
     assert.match(await response.text(), /id="root"/);
+    assert.equal(response.headers.get('x-frame-options'), 'DENY');
+    assert.match(response.headers.get('content-security-policy-report-only') ?? '', /frame-ancestors 'none'/);
   }
   const denied = await fetch('http://127.0.0.1:' + port + '/api/v1/restore', { method: 'POST' });
   assert.equal(denied.status, 401);
-  console.log('Production home, deep link and restore authentication passed.');
+  console.log('Production home, deep link, security headers and restore authentication passed.');
 } finally {
   child.kill();
   await stopped;

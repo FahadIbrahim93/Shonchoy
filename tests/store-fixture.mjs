@@ -42,5 +42,7 @@ export async function getDocsFromServer({ name, clauses }) {
     .map(([key, value]) => ({ id: key.split('/')[1], data: () => value }));
   return { docs, empty: docs.length === 0, size: docs.length };
 }
+// Stored dates here are plain ISO strings, never Firestore Timestamps.
+export class Timestamp {}
 export const deleteDoc = null, getDoc = null, getDocFromServer = null, onSnapshot = null,
-  setDoc = null, Timestamp = null, updateDoc = null, updateProfile = null;
+  setDoc = null, updateDoc = null, updateProfile = null;

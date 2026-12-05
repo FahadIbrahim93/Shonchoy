@@ -1,4 +1,5 @@
 import { due } from '../services/invoiceBalance';
+import { errorMessage } from '../services/ledgerErrors';
 import {
   invoiceFormAfterCreate,
   openInvoiceForm,
@@ -224,7 +225,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
         onCreatedAndOpen(created);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create invoice.');
+      setError(errorMessage(err, locale, 'Failed to create invoice.'));
     } finally {
       setSubmitting(false);
     }
@@ -1490,6 +1491,16 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       setError('Select an invoice and enter a valid Transaction ID.');
       return;
     }
+    const selected = unpaidInvoices.find((i) => i.id === invoiceId);
+    const amountDue = selected ? due(selected) : 0;
+    if (!(Number(amount) > 0)) {
+      setError('Enter a positive payment amount.');
+      return;
+    }
+    if (Math.round(Number(amount) * 100) > Math.round(amountDue * 100)) {
+      setError(`${t.paymentExceedsDue} (${t.amountDueLabel} ৳${amountDue.toFixed(2)}).`);
+      return;
+    }
     setSubmitting(true);
     try {
       await onSubmit({
@@ -1503,7 +1514,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
         onSettledOpenInvoice(invoiceId);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to record payment.');
+      setError(errorMessage(err, locale, 'Failed to record payment.'));
     } finally {
       setSubmitting(false);
     }
@@ -1594,7 +1605,11 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                 </label>
                 <input
                   type="number"
-                  min={1}
+                  min={0.01}
+                  max={(() => {
+                    const selected = unpaidInvoices.find((i) => i.id === invoiceId);
+                    return selected ? due(selected) : undefined;
+                  })()}
                   step={0.01}
                   value={amount}
                   onChange={(e) => setAmount(Number(e.target.value))}
