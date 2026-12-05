@@ -104,6 +104,13 @@ Branch `fix/invoice-counter-seed-restore` from `main` `f45601f`, answering the P
 - `restoreLedger` reuses a leftover counter and never lowers it; the fingerprint still covers the backup-derived counter value. Invoice retry keys are not restored (exports carry no request ids).
 - `tests/invoice-counter-recovery.integration.mjs`: 4 of 6 failed on `f45601f`, 6 of 6 pass on `2c2f6de`. Local checks: lint, rules lint, 13 unit tests, build, production smoke, 9 emulator tests. Emulator v1.19.8 on `127.0.0.1:8713`, project `demo-shonchoy`, synthetic data only.
 
+
+## Quick Sale (isolated review candidate)
+
+- Base: `1ce71146f89cfd59fd588ecb1b73b90d088980a7`. No existing Quick Sale branch or open PR was visible; this branch does not overwrite other work.
+- Overview action opens a cash-only, product-first dialog. Existing detailed invoice flow stays available. No customer contact details or payment reference entry required. The quote travels through the existing atomic invoice, stock and completed cash receipt path, which rejects a changed total instead of substituting a new amount.
+- Browser acceptance pending: synthetic onboarded owner only; add/search products, check VAT quote, confirm cash, open the saved receipt, and assert no duplicate after retry. Check keyboard and 390 px footer. Do not treat review status as production approval.
+
 ## Pilot gates 1–4 on `b563054`, 5 December 2026 (Asia/Dhaka)
 
 Branch `test/pilot-gates-b563054` from `main` `b563054`. Tests and evidence only; no app or rules change.

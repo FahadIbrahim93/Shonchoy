@@ -1,4 +1,5 @@
 import { updateProfile, type User } from 'firebase/auth';
+import { hasRecognizedPaymentFields } from './paymentCollections.ts';
 import {
   collection,
   deleteDoc,
@@ -550,6 +551,7 @@ export function subscribeOwnerStore(
         const method = String(data.method || 'cash');
         const status = String(data.status || 'completed');
         return {
+          ...(hasRecognizedPaymentFields(data.status, data.method) ? {} : { needsReview: true as const }),
           id: d.id,
           invoiceId: String(data.invoiceId || ''),
           invoiceNumber: String(data.invoiceNumber || ''),
@@ -1057,6 +1059,7 @@ export async function createInvoiceAtomic(
     paymentMethod?: PaymentMethod;
     transactionId?: string;
     requestId?: string;
+    expectedTotal?: number;
   }
 ): Promise<Invoice> {
   const cleanName = body.customerName.trim().slice(0, 160);
@@ -1105,10 +1108,18 @@ export async function createInvoiceAtomic(
     const inventory = new Map<string, Pick<InventoryItem, 'id' | 'quantity' | 'name' | 'sku' | 'price'>>();
     for (const [id, requested] of requestedTotals) {
       const snap = await tx.get(doc(db, 'items', id));
-      if (!snap.exists()) throw new Error('Inventory item no longer exists.');
+      if (!snap.exists()) {
+        const error = new Error('Inventory item no longer exists.');
+        throw body.expectedTotal === undefined
+          ? error
+          : Object.assign(error, { code: 'shonchoy/quick-sale-stock-changed' });
+      }
       const { quantity, name, sku, price } = snap.data();
       if (quantity < requested) {
-        throw new Error(`Insufficient stock for ${name} (available: ${quantity}).`);
+        const error = new Error(`Insufficient stock for ${name} (available: ${quantity}).`);
+        throw body.expectedTotal === undefined
+          ? error
+          : Object.assign(error, { code: 'shonchoy/quick-sale-stock-changed' });
       }
       inventory.set(id, { id, quantity, name, sku, price });
     }
@@ -1213,6 +1224,17 @@ export async function createInvoiceAtomic(
     const safeVatRate = Math.round(vatRate * 100) / 100;
     const vat = Math.round(subtotal * (safeVatRate / 100) * 100) / 100;
     const total = Math.round((subtotal + vat) * 100) / 100;
+    // Quick Sale takes cash against a displayed quote. Validate against
+    // live inventory prices before this transaction can commit any writes.
+    if (body.expectedTotal !== undefined && (
+      !Number.isFinite(body.expectedTotal) || body.expectedTotal <= 0 ||
+      body.expectedTotal > 2_000_000_000 ||
+      Math.round(body.expectedTotal * 100) !== Math.round(total * 100)
+    )) {
+      throw Object.assign(new Error('Quick Sale total changed.'), {
+        code: 'shonchoy/quick-sale-total-changed',
+      });
+    }
     const prefix = sanitizeInvoicePrefix(state.invoicePrefix);
     const storedSequence = counterSnap.exists()
       ? safeInt(Number(counterSnap.data().value), 0, INVOICE_SEQUENCE_MAX)
