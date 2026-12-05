@@ -1,4 +1,5 @@
 import { updateProfile, type User } from 'firebase/auth';
+import { hasRecognizedPaymentFields } from './paymentCollections.ts';
 import {
   collection,
   deleteDoc,
@@ -550,6 +551,7 @@ export function subscribeOwnerStore(
         const method = String(data.method || 'cash');
         const status = String(data.status || 'completed');
         return {
+          ...(hasRecognizedPaymentFields(data.status, data.method) ? {} : { needsReview: true as const }),
           id: d.id,
           invoiceId: String(data.invoiceId || ''),
           invoiceNumber: String(data.invoiceNumber || ''),

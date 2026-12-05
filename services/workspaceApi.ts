@@ -675,9 +675,9 @@ export async function syncLedgerToSpreadsheet(
       safeSheetCell(p.transactionId),
       safeSheetCell(p.invoiceNumber),
       safeSheetCell(p.customerName),
-      safeSheetCell(p.method.toUpperCase()),
+      safeSheetCell(p.needsReview ? 'UNKNOWN' : p.method.toUpperCase()),
       p.amount,
-      safeSheetCell(p.status),
+      safeSheetCell(p.needsReview ? 'NEEDS_REVIEW' : p.status),
       safeSheetCell(p.createdAt.slice(0, 10)),
     ]),
   ];
