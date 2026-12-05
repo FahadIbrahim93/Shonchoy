@@ -60,17 +60,40 @@ test('two shops: each day-end report shows only its own shop', async () => {
     const reportFor = async (shop) => {
       const store = await import(`../services/firestoreStore.ts?shop=${shop}`);
       const seen = {};
-      await new Promise((resolve, reject) => {
-        const done = () => seen.invoices && seen.payments && resolve();
-        const unsub = store.subscribeOwnerStore(clients[shop].uid, {
-          onProfile() {}, onItems() {}, onCustomers() {},
-          onInvoices(list) { seen.invoices = list; done(); },
-          onPayments(list) { seen.payments = list; done(); },
-          onError: reject,
+      const expected = {
+        invoices: new Set((shop === 'a' ? ['1001', '1002'] : ['1001']).map((id) => id + suffix)),
+        payments: new Set((shop === 'a' ? ['pa1', 'pa2', 'pa3', 'pa4', 'pa5', 'pa6'] : ['pb1']).map((id) => id + suffix)),
+      };
+      let unsub;
+      let timer;
+      try {
+        await new Promise((resolve, reject) => {
+          // Firestore listeners may emit an empty cached snapshot before the
+          // seeded documents arrive. Require the actual owner-specific fixture,
+          // not merely a first callback, and never ignore listener errors.
+          timer = setTimeout(() => reject(new Error(
+            `Timed out waiting for shop ${shop} ledger: wanted ${expected.invoices.size} invoices and ${expected.payments.size} payments; saw ${seen.invoices?.length ?? 'no snapshot'} and ${seen.payments?.length ?? 'no snapshot'}.`,
+          )), 20000);
+          const accept = (kind) => (list) => {
+            const ids = new Set(list.map(({ id }) => id));
+            if (ids.size !== list.length || [...ids].some((id) => !expected[kind].has(id))) {
+              reject(new Error(`Unexpected ${kind} in shop ${shop} listener snapshot: ${[...ids].join(', ')}`));
+              return;
+            }
+            seen[kind] = list;
+            if (seen.invoices?.length === expected.invoices.size &&
+                seen.payments?.length === expected.payments.size) resolve();
+          };
+          unsub = store.subscribeOwnerStore(clients[shop].uid, {
+            onProfile() {}, onItems() {}, onCustomers() {},
+            onInvoices: accept('invoices'), onPayments: accept('payments'),
+            onError: reject,
+          });
         });
-        seen.unsub = unsub;
-      });
-      seen.unsub();
+      } finally {
+        clearTimeout(timer);
+        unsub?.();
+      }
       if (shop === 'a') {
         assert.deepEqual(seen.payments.filter((p) => p.needsReview).map((p) => p.transactionId).sort(),
           ['TXN-pa5', 'TXN-pa6']);
