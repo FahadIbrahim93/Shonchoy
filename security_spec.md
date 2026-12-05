@@ -1,31 +1,19 @@
-# Shonchoy Security Specification
+# Shonchoy data and release safeguards
 
-## 1. Core Data & API Invariants
+This is a repository behavior summary, not a hosted security attestation. The [rules](firestore.rules), service implementation, and tests are authoritative. See [pilot readiness](docs/PILOT_READINESS.md) for exact evidence.
 
-1. **Strict Tenant Isolation**: Every user profile (`/users/{uid}`), inventory item (`/items/{itemId}`), customer (`/customers/{customerId}`), invoice (`/invoices/{invoiceId}`), and payment (`/payments/{paymentId}`) belongs strictly to a single verified store owner (`ownerId == request.auth.uid` with `request.auth.token.email_verified == true` for writes).
-2. **PII & Profile Protection**: Customer phone numbers, email addresses, physical addresses, and address histories are never readable or listable by any user other than their `ownerId`. `/users` cannot be listed (`allow list: if false`) and profile updates are restricted to explicit mutable business/account fields (`affectedKeys().hasOnly(...)` excluding immutable `uid`, `role`, `createdAt`).
-3. **Immutable Ownership & Timestamps**: `ownerId` and `createdAt` are immutable after document creation. All `createdAt` and `updatedAt` timestamps on write must equal `request.time`.
-4. **Relational & Atomic Integrity**:
-   - An invoice cannot be created without a valid `customerId` whose document exists (or is created in the same atomic batch) and is owned by `request.auth.uid`.
-   - A payment cannot be created without an existing/batch-created invoice owned by `request.auth.uid` whose post-write state has `paid == true`.
-5. **Terminal State Locking**:
-   - Once an invoice reaches `paid == true`, it cannot be modified or reverted to unpaid.
-   - Once a payment is created, updates are forbidden (`allow update: if false`).
-6. **Anti-Shadow-Field & Size Bounds**: Every collection enforces `keys().hasAll(...) && keys().hasOnly(...)` on creation (with backward-compatible optional `email` up to 254 chars on `/customers`), `affectedKeys().hasOnly(...)` on every update action, strict string length limits (including all 25 `UserProfile` customization & Workspace-link fields), bounded arrays (`items.size() <= 50`, `addressHistory.size() <= 50`), and path ID regex validation (`^[a-zA-Z0-9_-]+$`, max 128 chars).
-7. **Server-Side AI Proxy Auth & Secrets**: `GEMINI_API_KEY` stays strictly server-side in `server.ts`. `POST /api/v1/assistant` enforces `Bearer <Firebase ID Token>` verification via `firebase-admin/auth`, sets `X-Content-Type-Options: nosniff` and `Referrer-Policy`, and caps request payloads at `100kb`.
-8. **Formula-Safe Exports & Workspace Boundaries**: `InvoicesView` and 5-tab Google Sheets ledger sync neutralize leading `=`, `+`, `-`, `@`, `\t`, and `\r` characters to mitigate spreadsheet formula injection; `gmailInvoiceService.ts` strips `\r`/`\n` from `To`, `Reply-To`, and `Subject` headers and sanitizes PDF attachment filenames; `workspaceApi.ts` cleans up temporary Google Docs created solely for Unicode PDF export; `googleWorkspaceAuth.ts` defines the canonical 6-scope Workspace allowlist while `firebase.ts` holds OAuth access tokens strictly in JS memory and clears them on sign-out, with explicit `WorkspaceConfirmModal` confirmation before every Workspace write, restore, email send, or delete.
+## Shop isolation and ledger writes
 
-## 2. Adversarial Rules Verification Matrix
+- The owner’s verified Firebase account owns the profile and ledger. Ledger reads are scoped by owner; direct profile reads are owner-only and profile listing is disabled. Unknown paths are denied. Writes to the shop collections are limited by ownership, verification and allowed-field checks as defined in the rules.
+- Invoice numbering and request IDs are scoped to the owner. Normal checkout uses one transaction for the invoice, related stock changes, and any immediate receipt. Repeating a request must return the same invoice rather than consume another number or decrement stock again.
+- Partial payments are supported. A legitimate installment can add a receipt while the invoice remains unpaid; a completed receipt is not by itself proof the invoice is settled. The app only includes verified completed receipts with a recognized payment method in collected totals. Pending, failed, or unclassified receipts are not collections.
+- Verify owner separation, payment retry, duplicate-safe stock changes, and counter recovery against a disposable emulator. Use the [development guide](docs/DEVELOPMENT.md) for the pinned CI launcher. This does not prove the currently deployed rules.
 
-1. **Unauthenticated Write**: Creating `/items/itm-x` with `request.auth == null` -> `PERMISSION_DENIED`.
-2. **Unverified Email Write**: Creating `/customers/cust-x` with `email_verified: false` -> `PERMISSION_DENIED`.
-3. **Identity Spoofing on Create**: Creating `/invoices/inv-x` with `ownerId: "victim-uid"` while signed in as `"attacker-uid"` -> `PERMISSION_DENIED`.
-4. **Cross-Tenant List Scraping**: Querying `/customers` without `where('ownerId', '==', auth.uid)` -> `PERMISSION_DENIED`.
-5. **Cross-Tenant PII Get**: Reading `/customers/victim-cust-1` owned by another UID -> `PERMISSION_DENIED`.
-6. **Shadow Field / Privilege Escalation**: Creating or updating `/users/{uid}` with `isAdmin: true` or mutating `role: "admin"` -> `PERMISSION_DENIED`.
-7. **Timestamp Forgery**: Creating `/invoices/inv-x` with backdated client `createdAt` instead of `request.time` -> `PERMISSION_DENIED`.
-8. **ID Poisoning**: Writing to `/items/` with a 500-character or `$invalid!` document ID -> `PERMISSION_DENIED`.
-9. **Oversized Array / Payload Poisoning**: Creating `/invoices/inv-x` with 51+ line items or empty `items: []` -> `PERMISSION_DENIED`.
-10. **Orphaned / Cross-Owner Payment**: Creating `/payments/pay-x` referencing an invoice owned by another user or where invoice remains `paid: false` -> `PERMISSION_DENIED`.
-11. **Terminal State Tampering**: Updating a paid invoice (`existing.paid == true`) back to `paid: false` -> `PERMISSION_DENIED`.
-12. **Immutable Field Mutation**: Updating `/items/{id}` to reassign `ownerId` or modify `createdAt` -> `PERMISSION_DENIED`.
+## Backup and Google Workspace
+
+- The Express full-restore endpoint validates a Firebase ID token, requires a verified owner and limits JSON to 4 MB. The backup must belong to that owner. A valid first restore writes into an empty ledger; a replay of the same restore is a no-op. Conflicts and review-flagged payments are rejected. Do not use inventory-only import as full ledger recovery.
+- The downloadable backup can contain private records. Keep exports, tokens and customer details out of logs, public issues and CI fixtures. Use synthetic records to demonstrate the workflow.
+- Basic Google sign-in is separate from optional Workspace consent. The optional path on current `main` still requests six scopes; narrower per-file access in [draft #15](https://github.com/FahadIbrahim93/Shonchoy/pull/15) is not merged. The OAuth token is held in memory. Do not infer real Google file ownership, consent revocation, or hosted recovery from emulator-only tests.
+- The optional advisor is a separate authenticated server endpoint. If its server key is configured, it can send user questions and ledger context to its model provider. Leave it unconfigured for the pilot until data handling has been independently reviewed.
+
+Use the [hosted release runbook](docs/HOSTED_RELEASE.md) to verify staging identities, database targeting, enabled scopes, exact release artifacts and rollback. Report suspected exposures privately; do not publish data or reproduction material in an open issue.

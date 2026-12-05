@@ -1,4 +1,8 @@
-# Invoice payments and concurrent stock sales
+# Shonchoy session history
+
+Start with the [current pilot readiness](docs/PILOT_READINESS.md) and [hosted release checklist](docs/HOSTED_RELEASE.md). The notes below preserve older work and may describe features as pending that are now on main. Historical machine paths and commands are not current setup instructions.
+
+## Invoice payments and concurrent stock sales
 
 Local branch `fix/payment-and-stock` uses the isolated checkout of `https://github.com/FahadIbrahim93/Shonchoy.git`. Base main SHA is `fab9384931a14947c861bcd6dd123472209a3ea9`. Final tested code SHA is `740b2eb758c923cb783ffff8e73e4ba8aef12685`. This session note follows the code commit.
 
@@ -22,23 +26,11 @@ Tested the real App, modals, Firestore SDK, snapshot listeners and repository ru
 - On the saved invoice, Record Payment submitted FIRST for BDT 400, replayed FIRST for BDT 400, then submitted SECOND for BDT 600. Invoice detail showed BDT 600, 600 and 0 due. Overview showed BDT 400, 400 and 1,000 collected. Customer unpaid balance matched invoice detail at each stage. Payments contained one, one and two rows respectively.
 - A final loopback REST read found one inventory record at quantity one, one customer, one paid invoice with amountPaid 1000, and exactly two payment rows with amounts 400 and 600.
 
-The browser harness, seed, final output, build log and baseline/final type-check output are saved in `/workspace/scratch/shonchoy-verification/`. Commands used for the final browser run, from the repository with those harness files copied to /tmp, were:
-
-```sh
-java -jar /tmp/shon-firestore.jar --host 127.0.0.1 --port 8713 --rules firestore.rules --project_id demo-shonchoy
-# In a second shell, with a fresh emulator:
-mkdir -p /tmp/shon-ui
-cp /workspace/scratch/shonchoy-verification/index.html /tmp/shon-ui/
-node /tmp/shon-browser.cjs
-python /tmp/shon-seed.py
-python -m http.server 8712 --bind 127.0.0.1 -d /tmp/shon-ui
-# In a third shell:
-python -u /tmp/shon-flow.py
-```
+That historical browser run used a disposable harness outside the repository. Reproduce supported checks using the current [development guide](docs/DEVELOPMENT.md), not the old harness.
 
 ## Build and remaining checks
 
-`npm ci --cache /tmp/shon-npm` failed because main's npm lockfile lacks declared dependencies. Used `npm install --package-lock=false --cache /tmp/shon-npm --no-audit --no-fund` without changing either lockfile. `npm run build`, `npm run lint:rules`, `node --test tests/store.test.mjs` and `git diff --check` passed. `npm run lint` still reports the same six TypeScript diagnostics seen in a detached checkout of base main with the same dependencies: three in WorkspaceView and three in workspaceApi. Hosted auth, hosted integrations and deployment were outside this local verification. Existing discrepant historical receipts would need a separate decision before repair.
+`npm ci --cache <temporary-npm-cache>` failed because main's npm lockfile lacks declared dependencies. Used `npm install --package-lock=false --cache <temporary-npm-cache> --no-audit --no-fund` without changing either lockfile. `npm run build`, `npm run lint:rules`, `node --test tests/store.test.mjs` and `git diff --check` passed. `npm run lint` still reports the same six TypeScript diagnostics seen in a detached checkout of base main with the same dependencies: three in WorkspaceView and three in workspaceApi. Hosted auth, hosted integrations and deployment were outside this local verification. Existing discrepant historical receipts would need a separate decision before repair.
 
 ## Google Workspace connection follow-up
 
@@ -50,7 +42,7 @@ Checked the GitHub issue and PR lists. Only the documentation PR #3 was open, th
 
 | Check | Actual result |
 | --- | --- |
-| Clean install | `npm ci --cache /tmp/shon-npm --no-audit --no-fund` installed 515 packages in the clean checkout. |
+| Clean install | `npm ci --cache <temporary-npm-cache> --no-audit --no-fund` installed 515 packages in the clean checkout. |
 | Types and runtime | `npm run verify` passed TypeScript with zero errors, rules lint, all three regression tests, Vite production build and Node production smoke test. Home and a deep link returned the SPA. Unauthenticated restore returned HTTP 401. Previously production startup threw a wildcard route error. |
 | CI | Local workflow file runs the checks on push and PR, plus a checksum-verified loopback Firestore emulator and integration test. Hosted Actions has not run this local branch. |
 | First shop | The emulator test created an owner profile with onboarding pending and zero items, customers, invoices and payments. Existing merchant data was not migrated. |

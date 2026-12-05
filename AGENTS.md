@@ -1,7 +1,7 @@
 # Shonchoy repository instructions
 
-- Read [pilot readiness](docs/PILOT_READINESS.md) and [contributor guidance](CONTRIBUTING.md) first. If the working branch has a `SESSION.md`, read it before editing; use it for the current task, evidence and handoff.
-- Check the current branch, worktree and open PRs. Preserve work from other contributors. State a short plan and acceptance criteria before making changes.
-- Default to a focused branch, synthetic fixtures and disposable local services. Do not change real books, contact customers, expose private details, write credentials, or change hosted settings as part of a local task.
-- Record the exact revision, checks run, baseline failures, results and remaining blockers. Never turn a local pass into a CI or live claim. Update the branch's session notes when applicable.
-- Stop at the assigned scope. Do not merge, deploy, force-push or change repository protection without explicit authorization for that action.
+1. Read [CONTRIBUTING.md](CONTRIBUTING.md) and [pilot readiness](docs/PILOT_READINESS.md). Read the current branch's `SESSION.md` if present; use it for handoff and evidence, not as proof of current release status.
+2. Check the worktree, current `main`, and related PRs before editing. State the scope and acceptance checks. Work on a focused branch and keep changes belonging to other contributors intact. For a stacked change, identify its base branch and exact base revision.
+3. Use synthetic fixtures and loopback Firebase only for routine testing. Do not handle merchant records or secrets, contact customers, or change hosted settings from an engineering task.
+4. Follow the [verification gate](CONTRIBUTING.md#verification-gate). Record the full tested SHA, command or CI run URL, environment, outcome, and unresolved failures. A diagnostic rerun, browser mock, or older green run is not evidence for a new revision.
+5. Leave review, merge, hosted verification, and deployment as separate decisions. Never force-push, change repo protections, bypass checks, merge a draft, deploy, or approve real shop data without the relevant explicit authorization.
