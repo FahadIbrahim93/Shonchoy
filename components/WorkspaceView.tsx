@@ -1,19 +1,9 @@
-import { auth } from '../services/firebase';
-import { due } from '../services/invoiceBalance';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { auth, workspaceAuthorization, clearWorkspaceAccessToken } from '../services/firebase';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-  AlertTriangle,
-  Calendar,
-  CheckCircle2,
-  CheckSquare,
-  ExternalLink,
-  FileSpreadsheet,
-  FileText,
-  FolderOpen,
-  HardDriveUpload,
-  Link2,
-  Mail,
-  Plus,
+  CheckCircle2,ExternalLink,
+  FileSpreadsheet,FolderOpen,
+  HardDriveUpload,Plus,
   RefreshCw,
   RotateCcw,
   Trash2,
@@ -30,20 +20,9 @@ import type {
 } from '../types';
 import { formatBDT, TRANSLATIONS } from '../i18n';
 import {
-  connectWorkspaceSession,
-  ensureWorkspaceSessionToken,
-  subscribeWorkspaceToken,
+  connectWorkspaceSession,subscribeWorkspaceToken,
 } from '../services/firebase';
-import {
-  buildInvoiceEmailDraft,
-  sendBulkInvoiceRemindersViaGmail,
-  sendInvoicePdfViaGmail,
-} from '../services/gmailInvoiceService';
-import { WORKSPACE_SCOPE_CATALOG } from '../services/googleWorkspaceAuth';
-import {
-  hasNonAsciiInvoiceText,
-  sanitizePdfFilename,
-} from '../services/invoicePdf';
+
 import { getAccentTheme } from '../services/theme';
 import {
   parseDriveBackupSnapshot,
@@ -51,34 +30,12 @@ import {
   type ParsedDriveBackupSnapshot,
 } from '../services/workspaceInvoiceSync';
 import {
-  assertValidGoogleId,
-  createBusinessReportDoc,
-  createCalendarEvent,
-  createInvoiceGoogleDoc,
-  createLedgerSpreadsheet,
-  createTask,
-  deleteCalendarEvent,
-  deleteDriveFile,
-  deleteTask,
-  ensureShonchoyDriveFolder,
-  exportRichInvoicePdfViaDocs,
-  getSpreadsheetMetadata,
-  listAppDriveFiles,
-  listTaskLists,
-  listTasks,
-  listUpcomingCalendarEvents,
-  readDriveJsonFile,
+  assertValidGoogleId,createLedgerSpreadsheet,deleteDriveFile,ensureShonchoyDriveFolder,getSpreadsheetMetadata,
+  listAppDriveFiles,readDriveJsonFile,
   readSheetRows,
-  syncLedgerToSpreadsheet,
-  toggleTaskStatus,
-  uploadJsonBackupToDrive,
-  WorkspaceApiError,
-  type CreatedGoogleDoc,
-  type DriveFileItem,
+  syncLedgerToSpreadsheet,uploadJsonBackupToDrive,
+  WorkspaceApiError,type DriveFileItem,
   type SpreadsheetMetadata,
-  type WorkspaceCalendarEvent,
-  type WorkspaceTask,
-  type WorkspaceTaskList,
 } from '../services/workspaceApi';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import {
@@ -90,16 +47,10 @@ interface WorkspaceViewProps {
   locale: Locale;
   userEmail: string;
   profile: UserBusinessProfile | null;
-  summary: ShonchoySummary;
   items: InventoryItem[];
   customers: Customer[];
   invoices: Invoice[];
   payments: Payment[];
-  onUpdateProfile: (
-    updates: Partial<
-      Omit<UserBusinessProfile, 'uid' | 'email' | 'role' | 'createdAt' | 'updatedAt'>
-    >
-  ) => Promise<void>;
   onImportInventoryRows: (
     rows: {
       name: string;
@@ -120,7 +71,6 @@ interface WorkspaceViewProps {
   ) => Promise<{ createdCount: number; skippedCount: number }>;
 }
 
-type WorkspaceTab = 'sheetsDrive' | 'docs' | 'comms';
 type SheetImportTarget = 'inventory' | 'customers';
 
 interface ParsedSheetItemRow {
@@ -139,26 +89,52 @@ interface ParsedSheetCustomerRow {
   currentAddress: string;
 }
 
-export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
+export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
+  const [key, setKey] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => subscribeWorkspaceToken(setKey), []);
+  if (key) return <ConnectedWorkspace key={key} {...props} sessionKey={key} />;
+  const bn = props.locale === 'bn';
+  return <section className="space-y-4 rounded-xl border bg-white p-6">
+    <h2>{bn ? 'Drive ব্যাকআপ ও Sheets রিপোর্ট' : 'Drive backups and Sheets reports'}</h2>
+    <p>{bn ? 'এই দোকানের জন্য অ্যাপের তৈরি ফাইল ব্যবহারের অনুমতি দিন। বিল করতে এই সংযোগ লাগে না।' : 'Optional. Connect to back up this shop and create reports in app-created files. Billing works without Google Drive.'}</p>
+    <GoogleSignInButton disabled={busy} label={bn ? 'Drive ও Sheets সংযোগ করুন' : 'Connect Drive and Sheets'} onClick={async () => {
+      setBusy(true); setError('');
+      try { await connectWorkspaceSession(); }
+      catch { setError(bn ? 'সংযোগ হয়নি। আবার চেষ্টা করতে পারেন।' : 'Connection was not completed. You can try again.'); }
+      finally { setBusy(false); }
+    }} />
+    {error && <p role="alert">{error}</p>}
+  </section>;
+};
+
+const ConnectedWorkspace: React.FC<WorkspaceViewProps & { sessionKey: string }> = ({
+  sessionKey,
   locale,
   userEmail,
-  profile,
-  summary,
+  profile: ownerProfile,
   items,
   customers,
   invoices,
   payments,
-  onUpdateProfile,
+
   onImportInventoryRows,
   onImportCustomerRows,
 }) => {
+  const [links, setLinks] = useState({ linkedSpreadsheetId: '', driveFolderId: '' });
+  const profile = ownerProfile ? { ...ownerProfile, ...links } : null;
+  const updateSessionLinks = async (updates: Partial<typeof links>) => {
+    workspaceAuthorization(sessionKey);
+    setLinks(previous => ({
+      linkedSpreadsheetId: updates.linkedSpreadsheetId ?? previous.linkedSpreadsheetId,
+      driveFolderId: updates.driveFolderId ?? previous.driveFolderId,
+    }));
+  };
   const t = TRANSLATIONS[locale];
   const theme = getAccentTheme(profile?.brandAccent);
 
-  const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [connecting, setConnecting] = useState(false);
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('sheetsDrive');
-
+  const accessToken = sessionKey;
   const [feedback, setFeedback] = useState<{
     text: string;
     linkUrl?: string;
@@ -187,72 +163,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   >([]);
   const [driveFiles, setDriveFiles] = useState<DriveFileItem[]>([]);
   const [loadingWorkspaceData, setLoadingWorkspaceData] = useState(false);
-  const [loadedTabs, setLoadedTabs] = useState<Record<WorkspaceTab, boolean>>({
-    sheetsDrive: false,
-    docs: false,
-    comms: false,
-  });
   const [inspectingFileId, setInspectingFileId] = useState<string | null>(null);
   const [inspectedBackup, setInspectedBackup] = useState<{
     fileName: string;
     snapshot: ParsedDriveBackupSnapshot;
     raw: unknown;
   } | null>(null);
-
-  // Docs state
-  const [selectedDocInvoiceId, setSelectedDocInvoiceId] = useState(
-    invoices[0]?.id || ''
-  );
-  const [recentDocs, setRecentDocs] = useState<CreatedGoogleDoc[]>([]);
-
-  // Gmail & Overdue queue state
-  const [emailInvoiceId, setEmailInvoiceId] = useState('');
-  const [emailTo, setEmailTo] = useState('');
-  const [emailSubject, setEmailSubject] = useState('');
-  const [emailBody, setEmailBody] = useState('');
-  const [emailLocale, setEmailLocale] = useState<Locale>(locale);
-  const [attachInvoicePdf, setAttachInvoicePdf] = useState(true);
-  const [selectedReminderIds, setSelectedReminderIds] = useState<string[]>([]);
-
-  // Calendar state
-  const [calendarEvents, setCalendarEvents] = useState<WorkspaceCalendarEvent[]>(
-    []
-  );
-  const [eventSummary, setEventSummary] = useState('');
-  const [eventDate, setEventDate] = useState(() =>
-    new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
-  );
-  const [eventTime, setEventTime] = useState('10:00');
-  const [eventNotes, setEventNotes] = useState('');
-
-  // Tasks state
-  const [taskLists, setTaskLists] = useState<WorkspaceTaskList[]>([]);
-  const [selectedTaskListId, setSelectedTaskListId] = useState('@default');
-  const [tasks, setTasks] = useState<WorkspaceTask[]>([]);
-  const [newTaskTitle, setNewTaskTitle] = useState('');
-  const [newTaskDue, setNewTaskDue] = useState('');
-  const [newTaskNotes, setNewTaskNotes] = useState('');
-
-  useEffect(() => {
-    return subscribeWorkspaceToken((token) => {
-      setAccessToken(token);
-      if (!token) {
-        setLoadedTabs({ sheetsDrive: false, docs: false, comms: false });
-      }
-    });
-  }, []);
-
-  useEffect(() => {
-    if (profile?.linkedSpreadsheetId) {
-      setSheetIdInput(profile.linkedSpreadsheetId);
-    }
-  }, [profile?.linkedSpreadsheetId]);
-
-  useEffect(() => {
-    if (!selectedDocInvoiceId && invoices[0]) {
-      setSelectedDocInvoiceId(invoices[0].id);
-    }
-  }, [invoices, selectedDocInvoiceId]);
 
   const handleWorkspaceError = useCallback((err: unknown, fallback: string) => {
     if (err instanceof WorkspaceApiError) {
@@ -262,118 +178,27 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     setError(err instanceof Error ? err.message : fallback);
   }, []);
 
-  const loadTabWorkspaceData = useCallback(
-    async (
-      token: string,
-      tab: WorkspaceTab,
-      options?: { force?: boolean; listIdOverride?: string }
-    ) => {
-      setLoadingWorkspaceData(true);
-      setError('');
-      try {
-        if (tab === 'sheetsDrive') {
-          const filesRes = await listAppDriveFiles(token);
-          setDriveFiles(filesRes);
-          if (profile?.linkedSpreadsheetId) {
-            try {
-              const meta = await getSpreadsheetMetadata(
-                token,
-                profile.linkedSpreadsheetId
-              );
-              setSheetMeta(meta);
-              if (meta.sheets.length > 0) {
-                setSelectedImportTab((prev) =>
-                  prev && meta.sheets.some((s) => s.title === prev)
-                    ? prev
-                    : meta.sheets[0].title
-                );
-              }
-            } catch {
-              setSheetMeta(null);
-            }
-          }
-        } else if (tab === 'docs') {
-          if (!loadedTabs.sheetsDrive || options?.force) {
-            setDriveFiles(await listAppDriveFiles(token));
-          }
-        } else if (tab === 'comms') {
-          const targetListId =
-            options?.listIdOverride || selectedTaskListId || '@default';
-          const [eventsRes, listsRes, tasksRes] = await Promise.all([
-            listUpcomingCalendarEvents(token),
-            listTaskLists(token),
-            listTasks(token, targetListId),
-          ]);
-          setCalendarEvents(eventsRes);
-          setTaskLists(listsRes);
-          setTasks(tasksRes);
-        }
-        setLoadedTabs((prev) =>
-          options?.force
-            ? {
-                sheetsDrive: tab === 'sheetsDrive',
-                docs: tab === 'docs',
-                comms: tab === 'comms',
-              }
-            : { ...prev, [tab]: true }
-        );
-      } catch (err) {
-        handleWorkspaceError(err, 'Unable to load Google Workspace data.');
-      } finally {
-        setLoadingWorkspaceData(false);
-      }
-    },
-    [
-      handleWorkspaceError,
-      loadedTabs.sheetsDrive,
-      profile?.linkedSpreadsheetId,
-      selectedTaskListId,
-    ]
-  );
+  const refresh = useCallback(async () => {
+    setLoadingWorkspaceData(true);
+    try { setDriveFiles(await listAppDriveFiles(sessionKey)); }
+    catch (error) { handleWorkspaceError(error, 'Could not load shop files.'); }
+    finally { setLoadingWorkspaceData(false); }
+  }, [sessionKey, handleWorkspaceError]);
+  useEffect(() => { void refresh(); }, [refresh]);
 
-  useEffect(() => {
-    if (accessToken && !loadedTabs[activeTab]) {
-      void loadTabWorkspaceData(accessToken, activeTab);
-    }
-  }, [accessToken, activeTab, loadedTabs, loadTabWorkspaceData]);
-
-  const handleConnectWorkspace = async () => {
-    setError('');
-    setConnecting(true);
+  const runWithWorkspaceToken = async (action: (key: string) => void | Promise<void>) => {
     try {
-      await connectWorkspaceSession();
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to connect Google Workspace.'
-      );
-    } finally {
-      setConnecting(false);
-    }
+      workspaceAuthorization(sessionKey);
+      await action(sessionKey);
+    } catch (error) { handleWorkspaceError(error, 'Reconnect Drive and Sheets.'); }
   };
-
-  const runWithWorkspaceToken = useCallback(
-    async (action: (token: string) => void | Promise<void>) => {
-      setError('');
-      setConnecting(true);
-      try {
-        const token = accessToken || (await ensureWorkspaceSessionToken());
-        await action(token);
-      } catch (err) {
-        handleWorkspaceError(err, 'Unable to connect Google Workspace.');
-      } finally {
-        setConnecting(false);
-      }
-    },
-    [accessToken, handleWorkspaceError]
-  );
 
   const executeConfirmed = async () => {
     if (!confirmRequest) return;
     setConfirmBusy(true);
     setError('');
     try {
+      workspaceAuthorization(sessionKey);
       await confirmRequest.onConfirm();
       setConfirmRequest(null);
     } catch (err) {
@@ -383,20 +208,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       setConfirmBusy(false);
     }
   };
-
-  const resolveCustomerEmailForInvoice = useCallback(
-    (inv: Invoice): string => {
-      if (inv.customerEmail) return inv.customerEmail;
-      const matched = customers.find(
-        (c) =>
-          (inv.customerId && c.id === inv.customerId) ||
-          c.name.toLowerCase() === inv.customerName.toLowerCase() ||
-          (inv.customerPhone && c.phone === inv.customerPhone)
-      );
-      return matched?.email || '';
-    },
-    [customers]
-  );
 
   // --- Drive & Sheets Handlers ---
   const handleEnsureFolder = () => {
@@ -412,7 +223,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             token,
             profile?.driveFolderId
           );
-          await onUpdateProfile({ driveFolderId: folder.id });
+          await updateSessionLinks({ driveFolderId: folder.id });
           const files = await listAppDriveFiles(token);
           setDriveFiles(files);
           setFeedback({
@@ -445,7 +256,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             profile?.driveFolderId
           );
           if (folder.id !== profile?.driveFolderId) {
-            await onUpdateProfile({ driveFolderId: folder.id });
+            await updateSessionLinks({ driveFolderId: folder.id });
           }
           const uploaded = await uploadJsonBackupToDrive(
             token,
@@ -499,8 +310,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       onConfirm: async () => {
         const user = auth.currentUser;
         if (!user) throw new Error('Please sign in again.');
-        const response = await fetch('/api/v1/restore', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await user.getIdToken() },
+        const bearer = await user.getIdToken();
+        const { signal } = workspaceAuthorization(sessionKey);
+        const response = await fetch('/api/v1/restore', { signal,
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + bearer },
           body: JSON.stringify(inspectedBackup.raw),
         });
         const result = await response.json();
@@ -561,11 +374,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         onConfirm: async () => {
           await deleteDriveFile(token, file.id);
           if (file.id === profile?.linkedSpreadsheetId) {
-            await onUpdateProfile({ linkedSpreadsheetId: '' });
+            await updateSessionLinks({ linkedSpreadsheetId: '' });
             setSheetMeta(null);
           }
           if (file.id === profile?.driveFolderId) {
-            await onUpdateProfile({ driveFolderId: '' });
+            await updateSessionLinks({ driveFolderId: '' });
           }
           setDriveFiles(await listAppDriveFiles(token));
           setFeedback({ text: `Deleted "${file.name}" from Google Drive.` });
@@ -598,7 +411,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             title,
             folder.id
           );
-          await onUpdateProfile({
+          await updateSessionLinks({
             linkedSpreadsheetId: created.spreadsheetId,
             driveFolderId: folder.id,
           });
@@ -625,8 +438,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     e.preventDefault();
     void runWithWorkspaceToken(async (token) => {
       const cleanId = assertValidGoogleId(sheetIdInput, 'Spreadsheet');
+      if (!driveFiles.some(f => f.id === cleanId && f.mimeType === 'application/vnd.google-apps.spreadsheet')) throw new Error('Select a report created for this shop.');
       const meta = await getSpreadsheetMetadata(token, cleanId);
-      await onUpdateProfile({ linkedSpreadsheetId: meta.spreadsheetId });
+      await updateSessionLinks({ linkedSpreadsheetId: meta.spreadsheetId });
       setSheetMeta(meta);
       if (meta.sheets[0]) setSelectedImportTab(meta.sheets[0].title);
       setFeedback({
@@ -691,7 +505,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             customers,
             invoices,
             payments,
-            onUpdateProfile,
+            onUpdateProfile: updateSessionLinks,
           });
           setSheetMeta(result.spreadsheet);
           setSheetIdInput(result.spreadsheet.spreadsheetId);
@@ -819,452 +633,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     }
   };
 
-  // --- Google Docs Handlers ---
-  const handleGenerateBusinessReportDoc = () => {
-    void runWithWorkspaceToken((token) => {
-      setConfirmRequest({
-        title: t.wsConfirmCreateReportDocTitle,
-        description: t.wsConfirmCreateReportDocDesc,
-        items: [
-          `Collected Revenue: ${formatBDT(summary.totalRevenue)}`,
-          `Unpaid Receivables: ${formatBDT(summary.unpaidAmount)} (${summary.unpaidCount} invoices)`,
-          `Inventory Valuation: ${formatBDT(summary.inventoryValue)} (${summary.totalItems} SKUs)`,
-        ],
-        confirmLabel: t.wsGenerateReportDoc,
-        cancelLabel: t.cancel,
-        onConfirm: async () => {
-          const folder = await ensureShonchoyDriveFolder(
-            token,
-            profile?.driveFolderId
-          );
-          if (folder.id !== profile?.driveFolderId) {
-            await onUpdateProfile({ driveFolderId: folder.id });
-          }
-          const created = await createBusinessReportDoc(
-            token,
-            { profile, summary, invoices, items, customers, payments },
-            folder.id
-          );
-          setRecentDocs((prev) => [created, ...prev.slice(0, 7)]);
-          setDriveFiles(await listAppDriveFiles(token));
-          setFeedback({
-            text: `Created Google Doc "${created.title}".`,
-            linkUrl: created.documentUrl,
-            linkLabel: 'Open Google Doc',
-          });
-        },
-      });
-    });
-  };
-
-  const handleGenerateInvoiceDoc = () => {
-    const inv = invoices.find((i) => i.id === selectedDocInvoiceId);
-    if (!inv) return;
-    void runWithWorkspaceToken((token) => {
-      setConfirmRequest({
-        title: t.wsConfirmCreateInvoiceDocTitle,
-        description: t.wsConfirmCreateInvoiceDocDesc,
-        items: [
-          `Invoice: ${inv.invoiceNumber}`,
-          `Customer: ${inv.customerName}`,
-          `Total: ${formatBDT(inv.total)} (${inv.paid ? t.paid : t.unpaid})`,
-        ],
-        confirmLabel: t.wsCreateInvoiceDoc,
-        cancelLabel: t.cancel,
-        onConfirm: async () => {
-          const folder = await ensureShonchoyDriveFolder(
-            token,
-            profile?.driveFolderId
-          );
-          if (folder.id !== profile?.driveFolderId) {
-            await onUpdateProfile({ driveFolderId: folder.id });
-          }
-          const created = await createInvoiceGoogleDoc(
-            token,
-            inv,
-            profile,
-            folder.id
-          );
-          setRecentDocs((prev) => [created, ...prev.slice(0, 7)]);
-          setDriveFiles(await listAppDriveFiles(token));
-          setFeedback({
-            text: `Created Google Doc "${created.title}".`,
-            linkUrl: created.documentUrl,
-            linkLabel: 'Open Google Doc',
-          });
-        },
-      });
-    });
-  };
-
-  // --- Gmail Handlers ---
-  const handlePopulateEmailFromInvoice = (
-    invoiceId: string,
-    overrideLocale?: Locale
-  ) => {
-    setEmailInvoiceId(invoiceId);
-    const inv = invoices.find((i) => i.id === invoiceId);
-    if (!inv) return;
-    const matchedEmail = resolveCustomerEmailForInvoice(inv);
-    if (matchedEmail) {
-      setEmailTo(matchedEmail);
-    }
-    const targetLocale = overrideLocale ?? emailLocale;
-    const draft = buildInvoiceEmailDraft(inv, profile, targetLocale);
-    setEmailSubject(draft.subject);
-    setEmailBody(draft.body);
-  };
-
-  const handleChangeEmailLocale = (nextLocale: Locale) => {
-    setEmailLocale(nextLocale);
-    if (emailInvoiceId) {
-      const inv = invoices.find((i) => i.id === emailInvoiceId);
-      if (inv) {
-        const draft = buildInvoiceEmailDraft(inv, profile, nextLocale);
-        setEmailSubject(draft.subject);
-        setEmailBody(draft.body);
-      }
-    }
-  };
-
-  const handleSendEmail = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanTo = emailTo.trim();
-    const cleanSubject = emailSubject.trim();
-    const cleanBody = emailBody.trim();
-    if (!cleanTo || !cleanSubject || !cleanBody) {
-      setError('Recipient email, subject, and message body are required.');
-      return;
-    }
-    const selectedInvoice =
-      invoices.find((i) => i.id === emailInvoiceId) || null;
-    const willAttachPdf = Boolean(selectedInvoice && attachInvoicePdf);
-    const isUnicodeSelected = selectedInvoice
-      ? hasNonAsciiInvoiceText(selectedInvoice, profile)
-      : false;
-    const pdfFilename = selectedInvoice
-      ? sanitizePdfFilename(selectedInvoice.invoiceNumber)
-      : '';
-
-    void runWithWorkspaceToken((token) => {
-      setConfirmRequest({
-        title: t.wsConfirmSendEmailTitle,
-        description: t.wsConfirmSendEmailDesc,
-        items: [
-          `To: ${cleanTo}`,
-          ...(profile?.businessEmail?.trim()
-            ? [`Reply-To: ${profile.businessEmail.trim()}`]
-            : []),
-          `Subject: ${cleanSubject}`,
-          willAttachPdf
-            ? `Attachment: ${pdfFilename} (${
-                isUnicodeSelected ? 'Rich Unicode PDF' : 'PDF Invoice'
-              })`
-            : 'Attachment: None',
-          `Preview: ${cleanBody.slice(0, 120)}${
-            cleanBody.length > 120 ? '...' : ''
-          }`,
-        ],
-        confirmLabel: t.wsSendEmail,
-        cancelLabel: t.cancel,
-        onConfirm: async () => {
-          let pdfBytesOverride: Uint8Array | undefined;
-          let pdfFilenameOverride: string | undefined;
-          if (willAttachPdf && selectedInvoice && isUnicodeSelected) {
-            const folder = await ensureShonchoyDriveFolder(
-              token,
-              profile?.driveFolderId
-            );
-            const rich = await exportRichInvoicePdfViaDocs(
-              token,
-              selectedInvoice,
-              profile,
-              folder.id,
-              { keepDoc: false, savePdfToDrive: false }
-            );
-            pdfBytesOverride = rich.bytes;
-            pdfFilenameOverride = rich.filename;
-          }
-          const sent = await sendInvoicePdfViaGmail(token, {
-            to: cleanTo,
-            subject: cleanSubject,
-            body: cleanBody,
-            invoice: selectedInvoice,
-            profile,
-            attachPdf: willAttachPdf,
-            pdfBytesOverride,
-            pdfFilenameOverride,
-          });
-          setFeedback({
-            text: sent.attachmentFilename
-              ? `Invoice PDF (${sent.attachmentFilename}) sent via Gmail to ${cleanTo}.`
-              : `Email sent via Gmail to ${cleanTo}.`,
-          });
-        },
-      });
-    });
-  };
-
-  // --- Overdue Collection Queue Handlers ---
-  const unpaidQueue = useMemo(() => {
-    const now = Date.now();
-    return invoices
-      .filter((i) => !i.paid)
-      .slice()
-      .sort(
-        (a, b) =>
-          new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-      )
-      .map((inv) => ({
-        invoice: inv,
-        email: resolveCustomerEmailForInvoice(inv),
-        ageDays: Math.max(
-          0,
-          Math.floor((now - new Date(inv.createdAt).getTime()) / 86_400_000)
-        ),
-      }));
-  }, [invoices, resolveCustomerEmailForInvoice]);
-
-  const handleToggleReminderSelect = (invoiceId: string) => {
-    setSelectedReminderIds((prev) =>
-      prev.includes(invoiceId)
-        ? prev.filter((id) => id !== invoiceId)
-        : [...prev, invoiceId]
-    );
-  };
-
-  const handleSendBulkReminders = () => {
-    const targets = unpaidQueue
-      .filter(
-        (entry) => entry.email && selectedReminderIds.includes(entry.invoice.id)
-      )
-      .map((entry) => ({
-        invoice: entry.invoice,
-        to: entry.email,
-      }));
-    if (targets.length === 0) return;
-
-    void runWithWorkspaceToken((token) => {
-      setConfirmRequest({
-        title: t.wsConfirmBulkRemindersTitle,
-        description: t.wsConfirmBulkRemindersDesc,
-        items: targets.map(
-          (tgt) => `${tgt.invoice.invoiceNumber} -> ${tgt.to}`
-        ),
-        confirmLabel: t.wsSendSelectedReminders,
-        cancelLabel: t.cancel,
-        onConfirm: async () => {
-          const result = await sendBulkInvoiceRemindersViaGmail(
-            token,
-            targets,
-            profile,
-            emailLocale
-          );
-          setSelectedReminderIds([]);
-          if (result.failed.length > 0 && result.sent.length === 0) {
-            throw new Error(
-              result.failed[0].error || 'Failed to send bulk reminders.'
-            );
-          }
-          setFeedback({
-            text:
-              result.failed.length > 0
-                ? `Sent ${result.sent.length} reminder PDF(s); ${result.failed.length} failed.`
-                : `Sent ${result.sent.length} reminder PDF(s) via Gmail.`,
-          });
-        },
-      });
-    });
-  };
-
-  const handleQuickCollectionTask = (inv: Invoice) => {
-    void runWithWorkspaceToken((token) => {
-      const title = `Collect ${inv.invoiceNumber} from ${inv.customerName}`;
-      const notes = `Amount due: ${formatBDT(due(inv))}${
-        inv.customerPhone ? ` · Phone: ${inv.customerPhone}` : ''
-      }`;
-      setConfirmRequest({
-        title: t.wsConfirmCreateTaskTitle,
-        description: t.wsConfirmCreateTaskDesc,
-        items: [title, notes],
-        confirmLabel: t.wsAddTask,
-        cancelLabel: t.cancel,
-        onConfirm: async () => {
-          await createTask(token, { title, notes }, selectedTaskListId);
-          setTasks(await listTasks(token, selectedTaskListId));
-          setFeedback({
-            text: `Added collection task for ${inv.invoiceNumber}.`,
-          });
-        },
-      });
-    });
-  };
-
-  // --- Calendar Handlers ---
-  const handleScheduleCalendarEvent = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!eventSummary.trim()) {
-      setError('Enter an event title.');
-      return;
-    }
-    void runWithWorkspaceToken((token) => {
-      setConfirmRequest({
-        title: t.wsConfirmCreateEventTitle,
-        description: t.wsConfirmCreateEventDesc,
-        items: [
-          `Title: ${eventSummary.trim()}`,
-          `When: ${eventDate}${eventTime ? ` at ${eventTime}` : ' (All day)'}`,
-          ...(eventNotes.trim() ? [`Notes: ${eventNotes.trim()}`] : []),
-        ],
-        confirmLabel: t.wsCreateEvent,
-        cancelLabel: t.cancel,
-        onConfirm: async () => {
-          const created = await createCalendarEvent(token, {
-            summary: eventSummary.trim(),
-            description: eventNotes.trim(),
-            dateStr: eventDate,
-            timeStr: eventTime,
-          });
-          setEventSummary('');
-          setEventNotes('');
-          setCalendarEvents(await listUpcomingCalendarEvents(token));
-          setFeedback({
-            text: `Scheduled "${created.summary}" on Google Calendar.`,
-            linkUrl: created.htmlLink,
-            linkLabel: 'Open in Calendar',
-          });
-        },
-      });
-    });
-  };
-
-  const handleDeleteCalendarEvent = (ev: WorkspaceCalendarEvent) => {
-    void runWithWorkspaceToken((token) => {
-      setConfirmRequest({
-        title: t.wsConfirmDeleteEventTitle,
-        description: t.wsConfirmDeleteEventDesc,
-        items: [`Event: ${ev.summary}`],
-        confirmLabel: t.delete,
-        cancelLabel: t.cancel,
-        destructive: true,
-        onConfirm: async () => {
-          await deleteCalendarEvent(token, ev.id);
-          setCalendarEvents(await listUpcomingCalendarEvents(token));
-          setFeedback({ text: `Deleted calendar event "${ev.summary}".` });
-        },
-      });
-    });
-  };
-
-  // --- Tasks Handlers ---
-  const handleChangeTaskList = async (nextListId: string) => {
-    setSelectedTaskListId(nextListId);
-    if (!accessToken) return;
-    try {
-      setTasks(await listTasks(accessToken, nextListId));
-    } catch (err) {
-      handleWorkspaceError(err, 'Failed to load task list.');
-    }
-  };
-
-  const handleCreateTask = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTaskTitle.trim()) return;
-    void runWithWorkspaceToken((token) => {
-      setConfirmRequest({
-        title: t.wsConfirmCreateTaskTitle,
-        description: t.wsConfirmCreateTaskDesc,
-        items: [
-          `Task: ${newTaskTitle.trim()}`,
-          ...(newTaskDue ? [`Due: ${newTaskDue}`] : []),
-        ],
-        confirmLabel: t.wsAddTask,
-        cancelLabel: t.cancel,
-        onConfirm: async () => {
-          const created = await createTask(
-            token,
-            {
-              title: newTaskTitle.trim(),
-              notes: newTaskNotes.trim(),
-              dueDateStr: newTaskDue || undefined,
-            },
-            selectedTaskListId
-          );
-          setNewTaskTitle('');
-          setNewTaskDue('');
-          setNewTaskNotes('');
-          setTasks(await listTasks(token, selectedTaskListId));
-          setFeedback({ text: `Added Google Task "${created.title}".` });
-        },
-      });
-    });
-  };
-
-  const handleQuickAddRestockTask = (item: InventoryItem) => {
-    void runWithWorkspaceToken((token) => {
-      const title = `Restock ${item.name} (${item.sku})`;
-      const notes = `Current qty: ${item.quantity} | Alert threshold: ${item.lowStockThreshold}`;
-      setConfirmRequest({
-        title: t.wsConfirmCreateTaskTitle,
-        description: t.wsConfirmCreateTaskDesc,
-        items: [title, notes],
-        confirmLabel: t.wsAddTask,
-        cancelLabel: t.cancel,
-        onConfirm: async () => {
-          await createTask(token, { title, notes }, selectedTaskListId);
-          setTasks(await listTasks(token, selectedTaskListId));
-          setFeedback({ text: `Created restock task for ${item.sku}.` });
-        },
-      });
-    });
-  };
-
-  const handleToggleTask = (task: WorkspaceTask) => {
-    void runWithWorkspaceToken((token) => {
-      const nextCompleted = task.status !== 'completed';
-      setConfirmRequest({
-        title: nextCompleted
-          ? t.wsConfirmCompleteTaskTitle
-          : t.wsConfirmReopenTaskTitle,
-        description: `Update status for "${task.title}" in Google Tasks?`,
-        confirmLabel: t.confirm,
-        cancelLabel: t.cancel,
-        onConfirm: async () => {
-          await toggleTaskStatus(
-            token,
-            task.id,
-            nextCompleted,
-            selectedTaskListId
-          );
-          setTasks(await listTasks(token, selectedTaskListId));
-        },
-      });
-    });
-  };
-
-  const handleDeleteTask = (task: WorkspaceTask) => {
-    void runWithWorkspaceToken((token) => {
-      setConfirmRequest({
-        title: t.wsConfirmDeleteTaskTitle,
-        description: t.wsConfirmDeleteTaskDesc,
-        items: [task.title],
-        confirmLabel: t.delete,
-        cancelLabel: t.cancel,
-        destructive: true,
-        onConfirm: async () => {
-          await deleteTask(token, task.id, selectedTaskListId);
-          setTasks(await listTasks(token, selectedTaskListId));
-          setFeedback({ text: `Deleted task "${task.title}".` });
-        },
-      });
-    });
-  };
-
-  const unpaidInvoices = invoices.filter((i) => !i.paid);
-  const lowStockItems = items.filter(
-    (it) => it.quantity <= it.lowStockThreshold
-  );
-
   return (
     <div className="space-y-6">
       {/* Connection Header */}
@@ -1278,21 +646,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               {userEmail} ·{' '}
               {accessToken ? t.wsConnectedState : t.wsDisconnectedState}
             </p>
-            <p className="text-[11px] text-slate-500">
-              {t.wsScopesConfiguredLabel}:{' '}
-              {WORKSPACE_SCOPE_CATALOG.map((s) => s.product).join(' · ')}
-            </p>
+
           </div>
 
           <div className="flex items-center gap-3">
-            {accessToken ? (
-              <button
-                type="button"
-                onClick={() =>
-                  void loadTabWorkspaceData(accessToken, activeTab, {
-                    force: true,
-                  })
-                }
+            <button type="button" onClick={clearWorkspaceAccessToken}>{locale === 'bn' ? 'সংযোগ বিচ্ছিন্ন করুন' : 'Disconnect'}</button>
+              <button type="button" onClick={() => void refresh()}
                 disabled={loadingWorkspaceData}
                 className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
               >
@@ -1302,27 +661,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 />
                 {t.wsRefreshData}
               </button>
-            ) : (
-              <GoogleSignInButton
-                label={connecting ? t.authSigningIn : t.wsConnectButton}
-                disabled={connecting}
-                onClick={handleConnectWorkspace}
-              />
-            )}
           </div>
         </div>
       </section>
-
-      {!accessToken && (
-        <div className="p-3.5 bg-slate-50 border border-slate-200 text-slate-700 text-xs rounded-lg flex flex-wrap items-center justify-between gap-3">
-          <span>{t.wsConnectPrompt}</span>
-          <GoogleSignInButton
-            label={connecting ? t.authSigningIn : t.wsConnectButton}
-            disabled={connecting}
-            onClick={handleConnectWorkspace}
-          />
-        </div>
-      )}
 
       {feedback && (
         <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-lg flex flex-wrap items-center justify-between gap-3">
@@ -1356,34 +697,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         </div>
       )}
 
-      {/* Workspace Ecosystem Segmented Tabs */}
-      <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-lg">
-        {(
-          [
-            { id: 'sheetsDrive', label: t.wsTabSheetsDrive },
-            { id: 'docs', label: t.wsTabDocs },
-            { id: 'comms', label: t.wsTabComms },
-          ] as { id: WorkspaceTab; label: string }[]
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-              activeTab === tab.id
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {true && (
-        <>
-          {/* TAB 1: SHEETS & DRIVE */}
-          {activeTab === 'sheetsDrive' && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Google Sheets Sync & Import */}
               <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
@@ -1469,30 +782,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   </div>
                 )}
 
-                <form
-                  onSubmit={handleLinkExistingSheet}
-                  className="flex flex-wrap items-end gap-2 pt-2 border-t border-slate-100"
-                >
-                  <div className="flex-1 min-w-[200px]">
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      {t.wsLinkExistingSheet}
-                    </label>
-                    <input
-                      type="text"
-                      value={sheetIdInput}
-                      onChange={(e) => setSheetIdInput(e.target.value)}
-                      placeholder="Paste Spreadsheet ID"
-                      className={`w-full px-3 py-2 text-xs border border-slate-200 rounded-lg font-mono focus:outline-none ${theme.ringFocus}`}
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50"
-                  >
-                    <Link2 size={13} /> {t.wsLinkSheetBtn}
-                  </button>
+                <form onSubmit={handleLinkExistingSheet} className="flex gap-2">
+                  <select aria-label={t.wsLinkExistingSheet} value={sheetIdInput} onChange={event => setSheetIdInput(event.target.value)}>
+                    <option value="">{t.wsLinkExistingSheet}</option>
+                    {driveFiles.filter(file => file.mimeType === 'application/vnd.google-apps.spreadsheet').map(file =>
+                      <option key={file.id} value={file.id}>{file.name}</option>)}
+                  </select>
+                  <button disabled={!sheetIdInput}>{t.wsLinkSheetBtn}</button>
                 </form>
-
                 {sheetMeta && sheetMeta.sheets.length > 0 && (
                   <div className="pt-3 border-t border-slate-100 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1760,646 +1057,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 </div>
               </section>
             </div>
-          )}
-
-          {/* TAB 2: DOCS & REPORTS */}
-          {activeTab === 'docs' && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
-                <div className="flex items-start gap-3 pb-4 border-b border-slate-100">
-                  <div className="p-2 bg-slate-100 text-slate-700 rounded-lg shrink-0">
-                    <FileText size={18} />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-semibold text-slate-900">
-                      {t.wsDocsReportTitle}
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {t.wsDocsReportDesc}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 text-xs bg-slate-50 border border-slate-200 rounded-lg p-4">
-                  <div>
-                    <span className="text-slate-500 block">
-                      {t.totalRevenue}
-                    </span>
-                    <span className="font-mono font-semibold text-slate-900 tabular-nums mt-0.5 block">
-                      {formatBDT(summary.totalRevenue)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block">
-                      {t.unpaidDues}
-                    </span>
-                    <span className="font-mono font-semibold text-slate-900 tabular-nums mt-0.5 block">
-                      {formatBDT(summary.unpaidAmount)} ({summary.unpaidCount})
-                    </span>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleGenerateBusinessReportDoc}
-                  className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white rounded-lg ${theme.primaryBg} ${theme.primaryHover}`}
-                >
-                  <FileText size={14} /> {t.wsGenerateReportDoc}
-                </button>
-              </section>
-
-              <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
-                <div className="flex items-start gap-3 pb-4 border-b border-slate-100">
-                  <div className="p-2 bg-slate-100 text-slate-700 rounded-lg shrink-0">
-                    <FileText size={18} />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-semibold text-slate-900">
-                      {t.wsDocsInvoiceTitle}
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {t.wsDocsInvoiceDesc}
-                    </p>
-                  </div>
-                </div>
-
-                {invoices.length === 0 ? (
-                  <p className="text-xs text-slate-500">{t.noInvoices}</p>
-                ) : (
-                  <div className="space-y-4">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-600 mb-1.5">
-                        {t.invoiceNo}
-                      </label>
-                      <select
-                        value={selectedDocInvoiceId}
-                        onChange={(e) =>
-                          setSelectedDocInvoiceId(e.target.value)
-                        }
-                        className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
-                      >
-                        {invoices.map((inv) => (
-                          <option key={inv.id} value={inv.id}>
-                            {inv.invoiceNumber} — {inv.customerName} (
-                            {formatBDT(inv.total)})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleGenerateInvoiceDoc}
-                      className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white rounded-lg ${theme.primaryBg} ${theme.primaryHover}`}
-                    >
-                      <Plus size={14} /> {t.wsCreateInvoiceDoc}
-                    </button>
-                  </div>
-                )}
-
-                {recentDocs.length > 0 && (
-                  <div className="pt-4 border-t border-slate-100 space-y-2">
-                    <h4 className="text-xs font-semibold text-slate-700">
-                      Created Documents
-                    </h4>
-                    {recentDocs.map((d) => (
-                      <div
-                        key={d.documentId}
-                        className="flex items-center justify-between gap-2 text-xs py-1.5"
-                      >
-                        <span className="text-slate-800 truncate">
-                          {d.title}
-                        </span>
-                        <a
-                          href={d.documentUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-slate-900 underline shrink-0"
-                        >
-                          Open <ExternalLink size={12} />
-                        </a>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-            </div>
-          )}
-
-          {/* TAB 3: GMAIL, CALENDAR & TASKS */}
-          {activeTab === 'comms' && (
-            <div className="space-y-6">
-              {unpaidQueue.length > 0 && (
-                <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
-                    <div className="flex items-start gap-3">
-                      <div className="p-2 bg-amber-50 text-amber-700 rounded-lg shrink-0">
-                        <AlertTriangle size={18} />
-                      </div>
-                      <div>
-                        <h3 className="text-base font-semibold text-slate-900">
-                          {t.wsOverdueQueueTitle} ({unpaidQueue.length})
-                        </h3>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          {t.wsOverdueQueueDesc}
-                        </p>
-                      </div>
-                    </div>
-
-                    {selectedReminderIds.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={handleSendBulkReminders}
-                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white rounded-lg ${theme.primaryBg} ${theme.primaryHover}`}
-                      >
-                        <Mail size={13} /> {t.wsSendSelectedReminders} (
-                        {selectedReminderIds.length})
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto">
-                    {unpaidQueue.map(({ invoice: inv, email, ageDays }) => {
-                      const checked = selectedReminderIds.includes(inv.id);
-                      return (
-                        <div
-                          key={inv.id}
-                          className="py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
-                        >
-                          <label className="flex items-center gap-2.5 min-w-0 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              disabled={!email}
-                              checked={checked}
-                              onChange={() =>
-                                handleToggleReminderSelect(inv.id)
-                              }
-                              className="rounded border-slate-300 disabled:opacity-40"
-                            />
-                            <div className="min-w-0">
-                              <p className="font-medium text-slate-900 truncate">
-                                <span className="font-mono">
-                                  {inv.invoiceNumber}
-                                </span>{' '}
-                                — {inv.customerName}
-                              </p>
-                              <p className="text-[11px] text-slate-500">
-                                {email ? email : 'No customer email on file'} ·{' '}
-                                {ageDays === 0 ? 'Today' : `${ageDays}d old`}
-                              </p>
-                            </div>
-                          </label>
-
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            <span className="font-mono font-semibold text-slate-900 tabular-nums mr-1">
-                              {formatBDT(due(inv))}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handlePopulateEmailFromInvoice(inv.id)
-                              }
-                              className="px-2.5 py-1 text-[11px] font-medium text-slate-700 border border-slate-200 rounded-md hover:bg-slate-50"
-                            >
-                              Gmail
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEventSummary(
-                                  `Follow up: ${inv.invoiceNumber} (${inv.customerName})`
-                                );
-                                setEventNotes(
-                                  `Unpaid balance: ${formatBDT(due(inv))}`
-                                );
-                              }}
-                              className="px-2.5 py-1 text-[11px] font-medium text-slate-700 border border-slate-200 rounded-md hover:bg-slate-50"
-                            >
-                              Calendar
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleQuickCollectionTask(inv)}
-                              className="px-2.5 py-1 text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md hover:bg-amber-100"
-                            >
-                              {t.addRestockTask}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
-
-              <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-              {/* Gmail Composer */}
-              <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-                <div className="flex items-start justify-between gap-2 pb-4 border-b border-slate-100">
-                  <div className="flex items-start gap-3">
-                    <div className="p-2 bg-slate-100 text-slate-700 rounded-lg shrink-0">
-                      <Mail size={18} />
-                    </div>
-                    <div>
-                      <h3 className="text-base font-semibold text-slate-900">
-                        {t.wsGmailTitle}
-                      </h3>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        {t.wsGmailDesc}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg text-[11px] shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleChangeEmailLocale('en')}
-                      className={`px-2 py-1 rounded ${
-                        emailLocale === 'en'
-                          ? 'bg-white text-slate-900 shadow-sm font-medium'
-                          : 'text-slate-600'
-                      }`}
-                    >
-                      EN
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleChangeEmailLocale('bn')}
-                      className={`px-2 py-1 rounded ${
-                        emailLocale === 'bn'
-                          ? 'bg-white text-slate-900 shadow-sm font-medium'
-                          : 'text-slate-600'
-                      }`}
-                    >
-                      বাংলা
-                    </button>
-                  </div>
-                </div>
-
-                <form onSubmit={handleSendEmail} className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      Pre-fill from Invoice
-                    </label>
-                    <select
-                      value={emailInvoiceId}
-                      onChange={(e) =>
-                        handlePopulateEmailFromInvoice(e.target.value)
-                      }
-                      className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
-                    >
-                      <option value="">Select invoice (optional)</option>
-                      {invoices.map((inv) => (
-                        <option key={inv.id} value={inv.id}>
-                          {inv.invoiceNumber} — {inv.customerName} (
-                          {inv.paid ? t.paid : t.unpaid})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      Recipient Email *
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={emailTo}
-                      onChange={(e) => setEmailTo(e.target.value)}
-                      placeholder="customer@example.com"
-                      className={`w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none ${theme.ringFocus}`}
-                    />
-                    {profile?.businessEmail?.trim() && (
-                      <p className="text-[11px] text-slate-500 mt-1">
-                        Reply-To: {profile.businessEmail.trim()}
-                      </p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      Subject *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={emailSubject}
-                      onChange={(e) => setEmailSubject(e.target.value)}
-                      placeholder="Invoice summary or payment reminder"
-                      className={`w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none ${theme.ringFocus}`}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      Message *
-                    </label>
-                    <textarea
-                      rows={5}
-                      required
-                      value={emailBody}
-                      onChange={(e) => setEmailBody(e.target.value)}
-                      placeholder="Write your message..."
-                      className={`w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none ${theme.ringFocus} resize-y`}
-                    />
-                  </div>
-
-                  {emailInvoiceId && (
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={attachInvoicePdf}
-                        onChange={(e) => setAttachInvoicePdf(e.target.checked)}
-                        className="rounded border-slate-300"
-                      />
-                      <span>
-                        {t.wsAttachInvoicePdf} (
-                        {sanitizePdfFilename(
-                          invoices.find((i) => i.id === emailInvoiceId)
-                            ?.invoiceNumber || 'invoice'
-                        )}
-                        )
-                      </span>
-                    </label>
-                  )}
-
-                  <button
-                    type="submit"
-                    className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-white rounded-lg ${theme.primaryBg} ${theme.primaryHover}`}
-                  >
-                    <Mail size={14} /> {t.wsSendEmail}
-                  </button>
-                </form>
-              </section>
-
-              {/* Google Calendar Reminders */}
-              <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-                <div className="flex items-start gap-3 pb-4 border-b border-slate-100">
-                  <div className="p-2 bg-slate-100 text-slate-700 rounded-lg shrink-0">
-                    <Calendar size={18} />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-semibold text-slate-900">
-                      {t.wsCalendarTitle}
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {t.wsCalendarDesc}
-                    </p>
-                  </div>
-                </div>
-
-                {unpaidInvoices.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {unpaidInvoices.slice(0, 2).map((inv) => (
-                      <button
-                        key={inv.id}
-                        type="button"
-                        onClick={() => {
-                          setEventSummary(
-                            `Follow up: ${inv.invoiceNumber} (${inv.customerName})`
-                          );
-                          setEventNotes(
-                            `Unpaid balance: ${formatBDT(due(inv))}`
-                          );
-                        }}
-                        className="px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-slate-100 rounded-md hover:bg-slate-200"
-                      >
-                        + {inv.invoiceNumber}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <form
-                  onSubmit={handleScheduleCalendarEvent}
-                  className="space-y-3"
-                >
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      Reminder Title *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={eventSummary}
-                      onChange={(e) => setEventSummary(e.target.value)}
-                      placeholder="e.g. Collect payment / Restock oil"
-                      className={`w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none ${theme.ringFocus}`}
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-600 mb-1">
-                        Date *
-                      </label>
-                      <input
-                        type="date"
-                        required
-                        value={eventDate}
-                        onChange={(e) => setEventDate(e.target.value)}
-                        className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-600 mb-1">
-                        Time
-                      </label>
-                      <input
-                        type="time"
-                        value={eventTime}
-                        onChange={(e) => setEventTime(e.target.value)}
-                        className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg font-mono"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <input
-                      type="text"
-                      value={eventNotes}
-                      onChange={(e) => setEventNotes(e.target.value)}
-                      placeholder="Optional description"
-                      className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-white rounded-lg ${theme.primaryBg} ${theme.primaryHover}`}
-                  >
-                    <Calendar size={14} /> {t.wsCreateEvent}
-                  </button>
-                </form>
-
-                <div className="pt-3 border-t border-slate-100 space-y-2 max-h-56 overflow-y-auto">
-                  {calendarEvents.length === 0 ? (
-                    <p className="text-xs text-slate-500">
-                      No upcoming calendar events found.
-                    </p>
-                  ) : (
-                    calendarEvents.map((ev) => (
-                      <div
-                        key={ev.id}
-                        className="py-2 flex items-start justify-between gap-2 border-b border-slate-100 last:border-b-0"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-medium text-slate-900 truncate">
-                            {ev.summary}
-                          </p>
-                          <p className="text-[11px] text-slate-500 font-mono tabular-nums">
-                            {(ev.start.dateTime || ev.start.date || '').slice(
-                              0,
-                              16
-                            ).replace('T', ' ')}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteCalendarEvent(ev)}
-                          aria-label={`${t.delete} ${ev.summary}`}
-                          className="p-1 text-slate-400 hover:text-red-600 rounded"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </section>
-
-              {/* Google Tasks Store Checklist */}
-              <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-                <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-100">
-                  <div className="flex items-start gap-3">
-                    <div className="p-2 bg-slate-100 text-slate-700 rounded-lg shrink-0">
-                      <CheckSquare size={18} />
-                    </div>
-                    <div>
-                      <h3 className="text-base font-semibold text-slate-900">
-                        {t.wsTasksTitle}
-                      </h3>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        {t.wsTasksDesc}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {taskLists.length > 0 && (
-                  <select
-                    value={selectedTaskListId}
-                    onChange={(e) => void handleChangeTaskList(e.target.value)}
-                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
-                  >
-                    {taskLists.map((list) => (
-                      <option key={list.id} value={list.id}>
-                        {list.title}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {lowStockItems.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {lowStockItems.slice(0, 2).map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => handleQuickAddRestockTask(item)}
-                        className="px-2.5 py-1 text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md hover:bg-amber-100"
-                      >
-                        + Restock {item.sku}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <form onSubmit={handleCreateTask} className="space-y-2.5">
-                  <input
-                    type="text"
-                    required
-                    value={newTaskTitle}
-                    onChange={(e) => setNewTaskTitle(e.target.value)}
-                    placeholder="New store task..."
-                    className={`w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none ${theme.ringFocus}`}
-                  />
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="date"
-                      value={newTaskDue}
-                      onChange={(e) => setNewTaskDue(e.target.value)}
-                      className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg font-mono"
-                    />
-                    <input
-                      type="text"
-                      value={newTaskNotes}
-                      onChange={(e) => setNewTaskNotes(e.target.value)}
-                      placeholder="Notes"
-                      className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-white rounded-lg ${theme.primaryBg} ${theme.primaryHover}`}
-                  >
-                    <Plus size={14} /> {t.wsAddTask}
-                  </button>
-                </form>
-
-                <div className="pt-3 border-t border-slate-100 space-y-2 max-h-56 overflow-y-auto">
-                  {tasks.length === 0 ? (
-                    <p className="text-xs text-slate-500">
-                      No tasks in this list yet.
-                    </p>
-                  ) : (
-                    tasks.map((task) => {
-                      const done = task.status === 'completed';
-                      return (
-                        <div
-                          key={task.id}
-                          className="py-2 flex items-start justify-between gap-2 border-b border-slate-100 last:border-b-0"
-                        >
-                          <label className="flex items-start gap-2 cursor-pointer min-w-0">
-                            <input
-                              type="checkbox"
-                              checked={done}
-                              onChange={() => handleToggleTask(task)}
-                              className="mt-0.5 rounded border-slate-300"
-                            />
-                            <div className="min-w-0">
-                              <p
-                                className={`text-xs font-medium truncate ${
-                                  done
-                                    ? 'line-through text-slate-400'
-                                    : 'text-slate-900'
-                                }`}
-                              >
-                                {task.title}
-                              </p>
-                              {task.due && (
-                                <p className="text-[11px] text-slate-500 font-mono">
-                                  Due {task.due.slice(0, 10)}
-                                </p>
-                              )}
-                            </div>
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteTask(task)}
-                            aria-label={`${t.delete} ${task.title}`}
-                            className="p-1 text-slate-400 hover:text-red-600 rounded shrink-0"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </section>
-              </div>
-            </div>
-          )}
-        </>
-      )}
-
       {/* Drive Backup Snapshot Inspector Modal */}
       {inspectedBackup && (
         <div

@@ -27,7 +27,7 @@ test('login, explicit Workspace consent, reuse and account switching', async () 
     reauthenticateWithPopup(_, provider) {
       scopes.push(provider.scopes);
       duringConsent?.();
-      return { user, credential: { accessToken: 'workspace-fixture' } };
+      return { user: auth.currentUser, credential: { accessToken: 'workspace-fixture' } };
     },
     signOut() {},
   };
@@ -51,10 +51,42 @@ test('login, explicit Workspace consent, reuse and account switching', async () 
   await api.signInWithGoogleWorkspace();
   assert.deepEqual(scopes, [[]]);
   assert.equal(api.getWorkspaceAccessToken(), null);
-  assert.equal(await api.ensureWorkspaceSessionToken(), 'workspace-fixture');
-  assert.deepEqual(scopes[1], [...api.WORKSPACE_SCOPES]);
-  await api.ensureWorkspaceSessionToken();
-  assert.equal(scopes.length, 2);
+  await assert.rejects(api.ensureWorkspaceSessionToken(), /Connect/);
+  const key = await api.connectWorkspaceSession();
+  assert.deepEqual(scopes[1], ['https://www.googleapis.com/auth/drive.file']);
+  assert.equal(await api.ensureWorkspaceSessionToken(), key);
+  const { workspaceFetch } = await import('../services/workspaceApi.ts');
+  const drive = 'https://www.googleapis.com/drive/v3/files';
+  await assert.rejects(workspaceFetch('https://docs.googleapis.com/v1/documents', key), /disabled/);
+  let finish;
+  globalThis.fetch = () => new Promise(resolve => { finish = resolve; });
+  const pending = workspaceFetch(drive, key);
+  api.clearWorkspaceAccessToken();
+  const other = { uid: 'other' };
+  auth.currentUser = other;
+  observe(other);
+  const newKey = await api.connectWorkspaceSession();
+  finish(new Response('{"files":["owner-a"]}'));
+  await assert.rejects(pending, /Reconnect/);
+  await assert.rejects(workspaceFetch(drive, key), /Reconnect/);
+  assert.equal(api.getWorkspaceAccessToken(), newKey);
+  const { listAppDriveFiles, uploadJsonBackupToDrive } = await import('../services/workspaceApi.ts');
+  globalThis.fetch = async (url, init) => {
+    assert.equal(init.headers.get('Authorization'), 'Bearer workspace-fixture');
+    if (init.method === 'POST') {
+      assert.match(init.body, /"shonchoyOwner":"other"/);
+      return new Response('{"id":"backup-b"}');
+    }
+    assert.match(new URL(url).searchParams.get('q'), /shonchoyOwner.*value='other'/);
+    return new Response('{"files":[]}');
+  };
+  assert.deepEqual(await listAppDriveFiles(newKey), []);
+  assert.equal((await uploadJsonBackupToDrive(newKey, 'folder-b', 'fixture.json', {})).id, 'backup-b');
+  globalThis.fetch = async () => new Response('{}', {status:401});
+  await assert.rejects(workspaceFetch(drive, newKey), /expired/);
+  assert.equal(api.getWorkspaceAccessToken(), null);
+  auth.currentUser = user;
+  observe(user);
   duringConsent = () => { auth.currentUser = { uid: 'other' }; observe(auth.currentUser); };
   await assert.rejects(api.connectWorkspaceSession(), /account changed/);
   assert.equal(api.getWorkspaceAccessToken(), null);

@@ -7,7 +7,7 @@ import type {
   ShonchoySummary,
   UserBusinessProfile,
 } from '../types';
-import { clearWorkspaceAccessToken } from './firebase';
+import { workspaceAuthorization, clearWorkspaceAccessToken } from './firebase';
 
 export class WorkspaceApiError extends Error {
   status: number;
@@ -62,6 +62,19 @@ export function base64UrlEncodeUtf8(str: string): string {
     .replace(/=+$/, '');
 }
 
+function pilotAuthorization(url: string, key: string) {
+  const target = new URL(url);
+  const allowed = target.origin === 'https://sheets.googleapis.com' && target.pathname.startsWith('/v4/spreadsheets')
+    || target.origin === 'https://www.googleapis.com' && /^\/(upload\/)?drive\/v3\/files(?:\/|$)/.test(target.pathname);
+  if (!allowed) throw new Error('This Google integration is disabled for the pilot.');
+  return workspaceAuthorization(key);
+}
+
+function ownerFileFilter(key: string) {
+  const uid = escapeDriveQueryLiteral(workspaceAuthorization(key).uid);
+  return `appProperties has { key='shonchoyOwner' and value='${uid}' }`;
+}
+
 export async function workspaceFetch<T>(
   url: string,
   accessToken: string,
@@ -76,12 +89,14 @@ export async function workspaceFetch<T>(
   }
 
   const headers = new Headers(init.headers);
-  headers.set('Authorization', `Bearer ${accessToken}`);
+  const { token, signal } = pilotAuthorization(url, accessToken);
+  headers.set('Authorization', `Bearer ${token}`);
   if (init.body && typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(url, { ...init, headers });
+  const res = await fetch(url, { ...init, headers, signal });
+  workspaceAuthorization(accessToken);
 
   if (res.status === 401) {
     clearWorkspaceAccessToken();
@@ -97,6 +112,7 @@ export async function workspaceFetch<T>(
   }
 
   const text = await res.text();
+  workspaceAuthorization(accessToken);
   let json: Record<string, unknown> | undefined;
   if (text) {
     try {
@@ -113,6 +129,7 @@ export async function workspaceFetch<T>(
     const isInsufficientScope =
       res.status === 403 &&
       /insufficient|permission|scope/i.test(message);
+    workspaceAuthorization(accessToken);
     if (isInsufficientScope) {
       clearWorkspaceAccessToken();
     }
@@ -136,8 +153,10 @@ export async function workspaceFetchBinary(
   }
 
   const headers = new Headers(init.headers);
-  headers.set('Authorization', `Bearer ${accessToken}`);
-  const res = await fetch(url, { ...init, headers });
+  const { token, signal } = pilotAuthorization(url, accessToken);
+  headers.set('Authorization', `Bearer ${token}`);
+  const res = await fetch(url, { ...init, headers, signal });
+  workspaceAuthorization(accessToken);
 
   if (res.status === 401) {
     clearWorkspaceAccessToken();
@@ -158,6 +177,7 @@ export async function workspaceFetchBinary(
     }
     const isInsufficientScope =
       res.status === 403 && /insufficient|permission|scope/i.test(message);
+    workspaceAuthorization(accessToken);
     if (isInsufficientScope) {
       clearWorkspaceAccessToken();
     }
@@ -165,6 +185,7 @@ export async function workspaceFetchBinary(
   }
 
   const buffer = await res.arrayBuffer();
+  workspaceAuthorization(accessToken);
   return new Uint8Array(buffer);
 }
 
@@ -205,7 +226,7 @@ export async function ensureShonchoyDriveFolder(
   }
 
   const q = encodeURIComponent(
-    "name = 'Shonchoy Business Records' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+    "name = 'Shonchoy Business Records' and mimeType = 'application/vnd.google-apps.folder' and trashed = false and " + ownerFileFilter(token)
   );
   const found = await workspaceFetch<{ files?: DriveFileItem[] }>(
     `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,mimeType,webViewLink,modifiedTime)&pageSize=5`,
@@ -223,13 +244,14 @@ export async function ensureShonchoyDriveFolder(
       body: JSON.stringify({
         name: 'Shonchoy Business Records',
         mimeType: 'application/vnd.google-apps.folder',
+        appProperties: { shonchoyOwner: workspaceAuthorization(token).uid },
       }),
     }
   );
 }
 
 export async function listAppDriveFiles(token: string): Promise<DriveFileItem[]> {
-  const q = encodeURIComponent('trashed = false');
+  const q = encodeURIComponent('trashed = false and ' + ownerFileFilter(token));
   const data = await workspaceFetch<{ files?: DriveFileItem[] }>(
     `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime%20desc&pageSize=30&fields=files(id,name,mimeType,modifiedTime,size,webViewLink,parents)`,
     token
@@ -251,7 +273,7 @@ export async function findDriveFileByNameInFolder(
     folderId && VALID_GOOGLE_ID.test(folderId)
       ? ` and '${escapeDriveQueryLiteral(folderId)}' in parents`
       : '';
-  const q = encodeURIComponent(`${nameClause}${folderClause} and trashed = false`);
+  const q = encodeURIComponent(`${nameClause}${folderClause} and trashed = false and ${ownerFileFilter(token)}`);
   const found = await workspaceFetch<{ files?: DriveFileItem[] }>(
     `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime%20desc&pageSize=1&fields=files(id,name,mimeType,modifiedTime,size,webViewLink,parents)`,
     token
@@ -272,6 +294,7 @@ export async function uploadJsonBackupToDrive(
 
   const boundary = `shonchoy_boundary_${crypto.randomUUID()}`;
   const metadata: Record<string, unknown> = {
+    appProperties: { shonchoyOwner: workspaceAuthorization(token).uid },
     name: fileName,
     mimeType: 'application/json',
   };
@@ -319,6 +342,7 @@ export async function uploadBinaryFileToDrive(
 
   const boundary = `shonchoy_bin_${crypto.randomUUID()}`;
   const metadata: Record<string, unknown> = {
+    appProperties: { shonchoyOwner: workspaceAuthorization(token).uid },
     name: params.fileName,
     mimeType: params.mimeType,
   };
@@ -407,7 +431,7 @@ export async function moveDriveFileToFolder(
       cleanFileId
     )}?addParents=${encodeURIComponent(cleanFolderId)}${removeParam}&fields=id,parents`,
     token,
-    { method: 'PATCH', body: JSON.stringify({}) }
+    { method: 'PATCH', body: JSON.stringify({appProperties: {shonchoyOwner: workspaceAuthorization(token).uid}}) }
   );
 }
 
@@ -491,9 +515,7 @@ export async function createLedgerSpreadsheet(
   });
 
   if (folderId && VALID_GOOGLE_ID.test(folderId)) {
-    await moveDriveFileToFolder(token, raw.spreadsheetId, folderId).catch(
-      () => {}
-    );
+    await moveDriveFileToFolder(token, raw.spreadsheetId, folderId);
   }
 
   return {

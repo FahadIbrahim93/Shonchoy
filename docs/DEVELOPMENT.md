@@ -56,3 +56,9 @@ echo "9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d  $jar" | 
 | Express and backup recovery | `server.ts`, `server/`; [security notes](../security_spec.md) |
 
 Before hosted tests, use the [release runbook](HOSTED_RELEASE.md). See [pilot readiness](PILOT_READINESS.md) for actual results.
+
+## Workspace candidate on PR #15
+
+This branch, not `main`, limits the optional **Connect Drive and Sheets** action to `drive.file`. It lists app-created, shop-tagged files, excludes untagged backups and pasted resource IDs, and clears local access and selections on disconnect or owner change. Google grant revocation is a separate step. Docs, Gmail, Calendar and Tasks stay gated.
+
+For hosted rehearsal use the [release runbook](HOSTED_RELEASE.md), the dedicated staging target configuration and two approved test accounts. Verify basic sign-in without Workspace consent, denied and granted per-file consent, report and backup creation, disconnect/revocation, same-browser two-owner isolation, and restoring a synthetic ledger. Emulator checks do not replace those hosted steps.
