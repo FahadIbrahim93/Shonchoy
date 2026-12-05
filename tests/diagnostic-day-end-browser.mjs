@@ -31,7 +31,17 @@ const invoices = [
   { id: 'legacy', total: 500, paid: true, createdAt: yesterday },
 ];
 const batch = db.batch();
-batch.set(db.doc('users/' + uid), { email, displayName: 'Synthetic Owner', businessName: 'Synthetic Test Shop', businessType: 'Retail', onboardingCompleted: true, createdAt: at, updatedAt: at });
+// Emulate a normally onboarded owner. The immutable uid/role and required
+// defaults must be present so startup can attach the real ledger listeners.
+batch.set(db.doc('users/' + uid), {
+  uid, email, displayName: 'Synthetic Owner', role: 'owner',
+  onboardingCompleted: true, businessName: 'Synthetic Test Shop', businessType: 'Retail',
+  businessPhone: '', businessEmail: email, businessAddress: '', binOrTin: '',
+  invoicePrefix: 'INV-2026', defaultVatRate: 5, bkashNumber: '', nagadNumber: '',
+  invoiceFooterNote: 'Thank you for your business!', brandAccent: 'emerald', taxLabel: 'VAT',
+  paymentTermsDays: 7, invoiceTemplateStyle: 'classic', showCustomerAddressOnInvoice: true,
+  linkedSpreadsheetId: '', driveFolderId: '', createdAt: at, updatedAt: at,
+});
 for (const { id, ...data } of invoices) {
   batch.set(db.doc('invoices/' + id), { ...data, ownerId: uid, invoiceNumber: 'INV-TEST-' + id, customerName: 'Synthetic Buyer', customerId: 'test-buyer', items: [], subtotal: data.total, vat: 0, vatRate: 0, paymentMethod: '', updatedAt: at });
 }
