@@ -124,6 +124,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   amountText(await page.getByTestId('day-end-collected').innerText(), 400);
   await page.screenshot({ path: process.env.BROWSER_EVIDENCE + '/payments-mobile.png', fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 850 });
   await page.getByRole('button', { name: 'Business & Account', exact: true }).first().click();
   await page.getByText('Some payments need review. You can download this JSON for review, but it cannot be used to restore the full ledger.', { exact: true }).waitFor();
   const downloadEvent = page.waitForEvent('download');

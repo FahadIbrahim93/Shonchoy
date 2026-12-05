@@ -36,12 +36,14 @@ test('two shops: each day-end report shows only its own shop', async () => {
   try {
     const db = adminStore(admin);
     const seed = (path, data) => db.doc(path).set(data);
-    const inv = (shop, id, total, amountPaid, iso) => seed(`invoices/${id}${suffix}`, {
+    // Document IDs are collection-wide; invoice numbers may repeat across shops.
+    const invoiceDocId = (shop, number) => `${shop}-${number}-${suffix}`;
+    const inv = (shop, id, total, amountPaid, iso) => seed(`invoices/${invoiceDocId(shop, id)}`, {
       ownerId: clients[shop].uid, invoiceNumber: `INV-2026-${id}`, customerName: 'Synthetic Buyer',
       items: [], subtotal: total, vatRate: 0, vat: 0, total, amountPaid, paid: amountPaid >= total,
       paymentMethod: '', createdAt: at(iso), updatedAt: at(iso) });
     const pay = (shop, id, invoiceId, amount, method, iso, status = 'completed') => seed(`payments/${id}${suffix}`, {
-      ownerId: clients[shop].uid, invoiceId: invoiceId + suffix, invoiceNumber: `INV-2026-${invoiceId}`,
+      ownerId: clients[shop].uid, invoiceId: invoiceDocId(shop, invoiceId), invoiceNumber: `INV-2026-${invoiceId}`,
       customerName: 'Synthetic Buyer', method, transactionId: `TXN-${id}`, amount, status, createdAt: at(iso) });
     // Shop A: yesterday's ৳500 invoice (4 Dec 15:00 Dhaka) and today's ৳1,000 (5 Dec 10:00).
     await inv('a', '1001', 500, 300, '2026-12-04T09:00:00.000Z');
@@ -61,7 +63,7 @@ test('two shops: each day-end report shows only its own shop', async () => {
       const store = await import(`../services/firestoreStore.ts?shop=${shop}`);
       const seen = {};
       const expected = {
-        invoices: new Set((shop === 'a' ? ['1001', '1002'] : ['1001']).map((id) => id + suffix)),
+        invoices: new Set((shop === 'a' ? ['1001', '1002'] : ['1001']).map((id) => invoiceDocId(shop, id))),
         payments: new Set((shop === 'a' ? ['pa1', 'pa2', 'pa3', 'pa4', 'pa5', 'pa6'] : ['pb1']).map((id) => id + suffix)),
       };
       let unsub;
@@ -95,6 +97,7 @@ test('two shops: each day-end report shows only its own shop', async () => {
         unsub?.();
       }
       if (shop === 'a') {
+        assert.ok(seen.invoices.some((invoice) => invoice.id === invoiceDocId('a', '1001')));
         assert.deepEqual(seen.payments.filter((p) => p.needsReview).map((p) => p.transactionId).sort(),
           ['TXN-pa5', 'TXN-pa6']);
         assert.deepEqual(sumCollectedByMethod(seen.payments), { cash: 400, bkash: 300, nagad: 0 });
