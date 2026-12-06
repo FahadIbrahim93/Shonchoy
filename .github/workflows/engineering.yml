@@ -25,11 +25,25 @@ jobs:
           curl --fail --retry 3 -o "$jar" https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar
           echo "9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d  $jar" | sha256sum --check
           bash scripts/test-firestore-ci.sh "$jar" "$RUNNER_TEMP/firestore-ci"
+      - name: Test Auth-emulator ledger tokens
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8713
+          FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
+        run: |
+          jar="$RUNNER_TEMP/firestore-emulator.jar"
+          if [[ ! -f "$jar" ]]; then
+            curl --fail --retry 3 -o "$jar" https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar
+            echo "9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d  $jar" | sha256sum --check
+          fi
+          chmod +x scripts/test-auth-ci.sh
+          bash scripts/test-auth-ci.sh "$jar" "$RUNNER_TEMP/auth-ci"
       - name: Upload failed emulator logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: firestore-emulator-logs
-          path: ${{ runner.temp }}/firestore-ci/*.log
+          path: |
+            ${{ runner.temp }}/firestore-ci/*.log
+            ${{ runner.temp }}/auth-ci/*.log
           if-no-files-found: ignore
           retention-days: 5

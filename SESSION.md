@@ -2,6 +2,12 @@
 
 Start with the [current pilot readiness](docs/PILOT_READINESS.md) and [hosted release checklist](docs/HOSTED_RELEASE.md). The notes below preserve older work and may describe features as pending that are now on main. Historical machine paths and commands are not current setup instructions.
 
+## Ledger B-1 server path (in progress)
+
+Branch `cursor/ledger-b1-server-3706` from `main` `b77b022`. Additive Admin ledger only; browser Firestore writes and `firestore.rules` unchanged. Local evidence (not a CI claim until the PR head run finishes): `npm run verify` green (59 unit tests, build, smoke with `/api/health` + ledger 401); Firestore emulator suites including `server-ledger` and `rate-limit`; Auth-emulator `auth-token` via `scripts/test-auth-ci.sh` with pinned `firebase-tools@15.38.1`. Merge, Vercel preview, and Firebase changes still need Fahad OK (roadmap B3 / C0). Docs audit/scorecard live on `docs/sellable-roadmap` / PR #33.
+
+---
+
 ## Invoice payments and concurrent stock sales
 
 Local branch `fix/payment-and-stock` uses the isolated checkout of `https://github.com/FahadIbrahim93/Shonchoy.git`. Base main SHA is `fab9384931a14947c861bcd6dd123472209a3ea9`. Final tested code SHA is `740b2eb758c923cb783ffff8e73e4ba8aef12685`. This session note follows the code commit.

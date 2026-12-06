@@ -1,0 +1,247 @@
+// B-1 Admin ledger path against a disposable loopback Firestore emulator.
+// Synthetic owners only. Browser rules are unchanged and unused here.
+process.env.TZ = 'Asia/Dhaka';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { initializeApp, deleteApp, getApps } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+import { createAdminLedgerStore } from '../server/ledger/adminStore.ts';
+import { isLedgerError } from '../server/ledger/errors.ts';
+import { checkShopInvariants } from '../domain/invariants.ts';
+
+const host = process.env.FIRESTORE_EMULATOR_HOST;
+assert.match(host ?? '', /^127\.0\.0\.1:\d+$/, 'A disposable loopback emulator is required.');
+const projectId = 'demo-shonchoy';
+
+const apps = [];
+function adminDb(name = `server-ledger-${crypto.randomUUID()}`) {
+  const app = initializeApp({ projectId }, name);
+  apps.push(app);
+  return { app, db: getFirestore(app), store: createAdminLedgerStore(getFirestore(app)) };
+}
+
+async function shopSnapshot(db, ownerId) {
+  const [invoices, payments, items, movements, creditNotes, counter] = await Promise.all([
+    db.collection('invoices').where('ownerId', '==', ownerId).get(),
+    db.collection('payments').where('ownerId', '==', ownerId).get(),
+    db.collection('items').where('ownerId', '==', ownerId).get(),
+    db.collection('stockMovements').where('ownerId', '==', ownerId).get(),
+    db.collection('creditNotes').where('ownerId', '==', ownerId).get(),
+    db.doc(`users/${ownerId}/counters/invoice`).get(),
+  ]);
+  return {
+    ownerId,
+    invoices: invoices.docs.map((d) => ({ id: d.id, ...d.data() })),
+    payments: payments.docs.map((d) => ({ id: d.id, ...d.data() })),
+    items: items.docs.map((d) => ({ id: d.id, ...d.data() })),
+    movements: movements.docs.map((d) => ({ id: d.id, ...d.data() })),
+    creditNotes: creditNotes.docs.map((d) => ({ id: d.id, ...d.data() })),
+    invoiceCounter: counter.exists ? Number(counter.data()?.value) : null,
+  };
+}
+
+async function seedLegacyItem(db, ownerId, fields) {
+  const ref = db.collection('items').doc();
+  await ref.set({
+    ownerId,
+    name: fields.name,
+    sku: fields.sku,
+    category: 'Synthetic',
+    quantity: fields.quantity,
+    price: fields.price,
+    lowStockThreshold: 1,
+    archived: false,
+  });
+  return ref.id;
+}
+
+test('server ledger: concurrent stock race, payment retry, cancel, keys, and counter seeding', async (t) => {
+  t.after(async () => {
+    await Promise.all(apps.map((app) => deleteApp(app).catch(() => undefined)));
+  });
+
+  const { db, store } = adminDb();
+  const owner = `owner-${crypto.randomUUID()}`;
+  await db.doc(`users/${owner}`).set({ invoicePrefix: 'INV-2026' });
+  const itemId = await seedLegacyItem(db, owner, {
+    name: 'Gate widget',
+    sku: 'GW-1',
+    quantity: 5,
+    price: 100,
+  });
+
+  const race = await Promise.allSettled([
+    store.createSale(owner, {
+      requestId: 'race-a',
+      customerName: 'Buyer A',
+      items: [{ itemId, quantity: 4 }],
+      paid: false,
+    }),
+    store.createSale(owner, {
+      requestId: 'race-b',
+      customerName: 'Buyer B',
+      items: [{ itemId, quantity: 4 }],
+      paid: false,
+    }),
+  ]);
+  const wins = race.filter((r) => r.status === 'fulfilled');
+  const losses = race.filter((r) => r.status === 'rejected');
+  assert.equal(wins.length, 1);
+  assert.equal(losses.length, 1);
+  assert.ok(isLedgerError(losses[0].reason));
+  assert.equal(losses[0].reason.code, 'shonchoy/insufficient-stock');
+  let snap = await shopSnapshot(db, owner);
+  assert.equal(snap.items[0].quantity, 1);
+  assert.equal(snap.invoices.length, 1);
+  assert.equal(snap.invoices[0].invoiceNumber, 'INV-2026-1001');
+  assert.ok(snap.movements.some((m) => m.kind === 'opening'));
+  assert.ok(snap.movements.some((m) => m.kind === 'sale'));
+  assert.deepEqual(checkShopInvariants(snap), []);
+
+  const unpaidId = snap.invoices[0].id;
+  const pay1 = await store.recordPayment(owner, {
+    invoiceId: unpaidId,
+    method: 'cash',
+    transactionId: 'CASH-1',
+    amount: 200,
+  });
+  const payRetry = await store.recordPayment(owner, {
+    invoiceId: unpaidId,
+    method: 'cash',
+    transactionId: 'CASH-1',
+    amount: 200,
+  });
+  assert.equal(payRetry.replayed, true);
+  assert.equal(payRetry.paymentId, pay1.paymentId);
+  await assert.rejects(
+    () =>
+      store.recordPayment(owner, {
+        invoiceId: unpaidId,
+        method: 'cash',
+        transactionId: 'CASH-OVER',
+        amount: 500,
+      }),
+    (err) => isLedgerError(err) && err.code === 'shonchoy/payment-exceeds-due'
+  );
+
+  const cancelUnpaidShop = adminDb('cancel-unpaid');
+  const ownerU = `owner-u-${crypto.randomUUID()}`;
+  await cancelUnpaidShop.db.doc(`users/${ownerU}`).set({ invoicePrefix: 'INV-2026' });
+  const itemU = await seedLegacyItem(cancelUnpaidShop.db, ownerU, {
+    name: 'Cancel widget',
+    sku: 'CW-U',
+    quantity: 5,
+    price: 50,
+  });
+  const saleU = await cancelUnpaidShop.store.createSale(ownerU, {
+    requestId: 'cancel-unpaid',
+    customerName: 'Unpaid',
+    items: [{ itemId: itemU, quantity: 2 }],
+    paid: false,
+  });
+  const cnU = await cancelUnpaidShop.store.cancelInvoice(ownerU, {
+    invoiceId: saleU.invoiceId,
+    requestId: 'cn-unpaid',
+    reason: 'mistake',
+  });
+  assert.match(cnU.creditNoteNumber, /^CN-1001$/);
+  let uSnap = await shopSnapshot(cancelUnpaidShop.db, ownerU);
+  assert.equal(uSnap.items[0].quantity, 5);
+  assert.equal(uSnap.invoices[0].cancelled, true);
+  assert.equal(uSnap.creditNotes.length, 1);
+  assert.deepEqual(checkShopInvariants(uSnap), []);
+
+  const cancelPaidShop = adminDb('cancel-paid');
+  const ownerP = `owner-p-${crypto.randomUUID()}`;
+  await cancelPaidShop.db.doc(`users/${ownerP}`).set({ invoicePrefix: 'INV-2026' });
+  const itemP = await seedLegacyItem(cancelPaidShop.db, ownerP, {
+    name: 'Paid widget',
+    sku: 'CW-P',
+    quantity: 5,
+    price: 40,
+  });
+  const saleP = await cancelPaidShop.store.createSale(ownerP, {
+    requestId: 'cancel-paid',
+    customerName: 'Paid',
+    items: [{ itemId: itemP, quantity: 2 }],
+    paid: true,
+    paymentMethod: 'bkash',
+    transactionId: 'BK-PAID-1',
+  });
+  const cnP = await cancelPaidShop.store.cancelInvoice(ownerP, {
+    invoiceId: saleP.invoiceId,
+    requestId: 'cn-paid',
+    refundMethod: 'bkash',
+  });
+  assert.equal(cnP.creditNoteNumber, 'CN-1001');
+  let pSnap = await shopSnapshot(cancelPaidShop.db, ownerP);
+  assert.equal(pSnap.items[0].quantity, 5);
+  assert.equal(pSnap.invoices[0].cancelled, true);
+  assert.equal(pSnap.payments.length, 1);
+  assert.equal(pSnap.creditNotes[0].refundMethod, 'bkash');
+  assert.equal(pSnap.creditNotes[0].collected, 80);
+  assert.deepEqual(checkShopInvariants(pSnap), []);
+
+  await assert.rejects(
+    () =>
+      store.createSale(owner, {
+        requestId: 'race-a',
+        customerName: 'Different payload',
+        items: [{ itemId, quantity: 1 }],
+        paid: false,
+      }),
+    (err) => isLedgerError(err) && err.code === 'shonchoy/key-conflict'
+  );
+
+  const loops = Number(process.env.SERVER_LEDGER_COUNTER_LOOPS || 20);
+  for (let i = 0; i < loops; i += 1) {
+    const { db: cdb, store: cstore } = adminDb(`counter-${i}`);
+    const cuid = `counter-${i}-${crypto.randomUUID()}`;
+    await cdb.doc(`users/${cuid}`).set({ invoicePrefix: 'INV-2026' });
+    for (const n of [1001, 1002, 1003]) {
+      await cdb.collection('invoices').add({
+        ownerId: cuid,
+        invoiceNumber: `INV-2026-${n}`,
+        customerName: `Legacy ${n}`,
+        items: [],
+        total: 1,
+        paid: true,
+        amountPaid: 1,
+        cancelled: false,
+      });
+    }
+    const cItem = await seedLegacyItem(cdb, cuid, {
+      name: 'Counter widget',
+      sku: `C-${i}`,
+      quantity: 30,
+      price: 10,
+    });
+    const results = await Promise.all([
+      cstore.createSale(cuid, {
+        requestId: `c-${i}-a`,
+        customerName: 'A',
+        items: [{ itemId: cItem, quantity: 1 }],
+        paid: false,
+      }),
+      cstore.createSale(cuid, {
+        requestId: `c-${i}-b`,
+        customerName: 'B',
+        items: [{ itemId: cItem, quantity: 1 }],
+        paid: false,
+      }),
+      cstore.createSale(cuid, {
+        requestId: `c-${i}-c`,
+        customerName: 'C',
+        items: [{ itemId: cItem, quantity: 1 }],
+        paid: false,
+      }),
+    ]);
+    const numbers = results.map((r) => r.invoiceNumber).sort();
+    assert.deepEqual(numbers, ['INV-2026-1004', 'INV-2026-1005', 'INV-2026-1006']);
+    const counter = await cdb.doc(`users/${cuid}/counters/invoice`).get();
+    assert.equal(Number(counter.data()?.value), 6);
+  }
+});
+
+// Keep getApps referenced so unused-import lint does not fight Node test runners.
+void getApps;

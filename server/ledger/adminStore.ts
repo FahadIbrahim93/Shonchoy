@@ -174,6 +174,44 @@ function writeMovement(
   });
 }
 
+/**
+ * Legacy client-written items have no movement chain. On the server's first
+ * touch, seed an opening movement at the current quantity (design §13).
+ * Must be called after the movement query read and before other writes.
+ */
+function seedOpeningIfNeeded(
+  tx: Transaction,
+  db: Firestore,
+  input: {
+    ownerId: string;
+    itemId: string;
+    currentQuantity: number;
+    hasMovement: boolean;
+  }
+): void {
+  if (input.hasMovement) return;
+  writeMovement(tx, db, {
+    ownerId: input.ownerId,
+    itemId: input.itemId,
+    kind: 'opening',
+    from: 0,
+    to: input.currentQuantity,
+    ref: null,
+    reason: 'opening',
+  });
+}
+
+async function itemHasMovement(
+  tx: Transaction,
+  db: Firestore,
+  itemId: string
+): Promise<boolean> {
+  const snap = await tx.get(
+    db.collection('stockMovements').where('itemId', '==', itemId).limit(1)
+  );
+  return !snap.empty;
+}
+
 function writeAudit(
   tx: Transaction,
   db: Firestore,
@@ -414,7 +452,7 @@ export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
           ? input.paymentMethod || 'cash'
           : '';
 
-        // All remaining reads (payment key) must finish before the first write.
+        // All remaining reads (payment key, movement seed) must finish before writes.
         let txnId = '';
         let paymentId = '';
         let payKeyRef: DocumentReference | null = null;
@@ -436,9 +474,20 @@ export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
           }
         }
 
+        const movementSeeded = new Map<string, boolean>();
+        for (const itemId of requestedTotals.keys()) {
+          movementSeeded.set(itemId, await itemHasMovement(tx, db, itemId));
+        }
+
         for (const [itemId, requested] of requestedTotals) {
           const current = inventory.get(itemId)!;
           const nextQty = current.quantity - requested;
+          seedOpeningIfNeeded(tx, db, {
+            ownerId: uid,
+            itemId,
+            currentQuantity: current.quantity,
+            hasMovement: Boolean(movementSeeded.get(itemId)),
+          });
           tx.update(db.collection('items').doc(itemId), {
             quantity: nextQty,
             updatedAt: FieldValue.serverTimestamp(),
@@ -798,6 +847,7 @@ export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
         }
 
         const inventory = new Map<string, number>();
+        const movementSeeded = new Map<string, boolean>();
         for (const [itemId, restore] of restoreByItem) {
           const itemSnap = await tx.get(db.collection('items').doc(itemId));
           const item = requireOwnerDoc(
@@ -814,11 +864,18 @@ export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
             );
           }
           inventory.set(itemId, current);
+          movementSeeded.set(itemId, await itemHasMovement(tx, db, itemId));
         }
 
         for (const [itemId, restore] of restoreByItem) {
           const from = inventory.get(itemId)!;
           const to = from + restore;
+          seedOpeningIfNeeded(tx, db, {
+            ownerId: uid,
+            itemId,
+            currentQuantity: from,
+            hasMovement: Boolean(movementSeeded.get(itemId)),
+          });
           tx.update(db.collection('items').doc(itemId), {
             quantity: to,
             updatedAt: FieldValue.serverTimestamp(),
@@ -908,6 +965,13 @@ export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
         const snap = await tx.get(itemRef);
         const item = requireOwnerDoc(snap, uid, 'Inventory item not found.');
         const from = Math.trunc(Number(item.quantity));
+        const hasMovement = await itemHasMovement(tx, db, input.itemId);
+        seedOpeningIfNeeded(tx, db, {
+          ownerId: uid,
+          itemId: input.itemId,
+          currentQuantity: from,
+          hasMovement,
+        });
         tx.update(itemRef, {
           quantity: to,
           updatedAt: FieldValue.serverTimestamp(),

@@ -16,4 +16,8 @@ Do not deploy the ordinary build as staging. An unconfigured production build co
 
 ## Vercel
 
-The repository has no `vercel.json`. It does not link Git to Vercel and does not enable automatic deployment. Environment variables are set on the Vercel project by Fahad (Preview only), never committed. No external Firebase, Vercel or Google project configuration is performed by this code.
+`vercel.json` rewrites `/api/*` to the Express function entry `api/index.ts` and SPA deep links to `index.html`. It sets `"git.deploymentEnabled": false` so Git pushes never auto-deploy. Built browser assets are expected under `public/**` on Vercel (the platform ignores `express.static`). Environment variables are set on the Vercel project by Fahad (Preview only), never committed. No external Firebase, Vercel or Google project configuration is performed by this code.
+
+## Rate-limit TTL (console)
+
+After the first approved staging deploy of the ledger server, set a Firestore TTL policy on the `rateLimits` collection's `expiresAt` field in the isolated staging project console. Until that console step is done, rate-limit bucket documents accumulate; they stay tiny at pilot volume.
