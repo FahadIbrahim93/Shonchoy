@@ -35,9 +35,9 @@ A dimension scores ≥ 9 only when **all** of the following are true for that di
 
 ---
 
-## Accelerations beyond the current launch cut (required for literal 9s)
+## Accelerations beyond the current launch cut (optional)
 
-The roadmap correctly defers some items past 1 Jan. **Literal ≥ 9 on every audit dimension before selling** needs these pulled into the launch window (or the score stays honest at < 9 for that dim):
+The roadmap correctly defers some items past 1 Jan. SCORECARD accelerations N1–N4 are optional and pull a deferred item into the launch window only with Fahad's explicit OK. Without that OK, a dimension may stay honestly below 9:
 
 ### N1 — Split god UI modules (Code quality → 9)
 - Split `components/WorkspaceView.tsx` by tab (`sheetsDrive` / `docs` / `comms`).
@@ -108,4 +108,4 @@ After each merged package that claims a dimension lift:
 2. Update this table’s “Now” column in a small docs PR with SHA + CI URL.
 3. Refuse to claim 9 if a high/critical audit finding for that dimension is still open.
 
-Target freeze SHA for sellable claims: the Gate-5-signed revision after B7 + N1–N4 + E1, not `b77b022`.
+Target freeze SHA for sellable claims: the Gate-5-signed revision after B7 + E1, plus any of N1–N4 that Fahad has explicitly approved, not `b77b022`.
