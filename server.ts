@@ -10,7 +10,11 @@ import { cert, getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { applyEmulatorEnvironment, resolveFirebaseTarget, STAGING_MARKER_FILE } from './services/firebaseTarget.ts';
 import { resolveStagingRuntime } from './server/stagingFirebase.ts';
-import { createRateLimiter, securityHeaders } from './server/httpGuards.ts';
+import {
+  createFirestoreRateLimitStore,
+  createRateLimiter,
+  securityHeaders,
+} from './server/httpGuards.ts';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
 dotenv.config();
@@ -139,18 +143,24 @@ async function startServer() {
       enforceCsp: process.env.SHONCHOY_CSP_ENFORCE === '1',
     })
   );
-  // Per-owner limits held in this process's memory. They slow a runaway client
-  // on one instance; on Vercel each instance counts separately, so they are not
-  // a security boundary (see server/httpGuards.ts).
-  const perOwner = (windowMs: number, max: number) =>
-    createRateLimiter({ windowMs, max, key: (req) => (req as AuthRequest).user?.uid });
-  app.post('/api/v1/restore', requireAuth, perOwner(10 * 60_000, 5), express.json({ limit: '4mb' }), async (req: AuthRequest, res) => {
+  const database =
+    firebaseTarget.mode === 'hosted' && firebaseTarget.firestoreDatabaseId
+      ? getFirestore(adminApp, firebaseTarget.firestoreDatabaseId)
+      : getFirestore(adminApp);
+  // Per-owner limits shared across instances and cold starts through Firestore
+  // fixed-window counters (see server/httpGuards.ts). Keys stay on the verified uid.
+  const rateLimits = createFirestoreRateLimitStore(database);
+  const perOwner = (windowMs: number, max: number, scope: string) =>
+    createRateLimiter({
+      windowMs,
+      max,
+      scope,
+      store: rateLimits,
+      key: (req) => (req as AuthRequest).user?.uid,
+    });
+  app.post('/api/v1/restore', requireAuth, perOwner(10 * 60_000, 5, 'restore'), express.json({ limit: '4mb' }), async (req: AuthRequest, res) => {
     if (!req.user?.email_verified) return res.status(403).json({error: 'A verified owner account is required.'});
     try {
-      const database =
-        firebaseTarget.mode === 'hosted' && firebaseTarget.firestoreDatabaseId
-          ? getFirestore(adminApp, firebaseTarget.firestoreDatabaseId)
-          : getFirestore(adminApp);
       return res.json(await restoreLedger(database, req.user.uid, req.body));
     } catch (error) {
       if (error instanceof ZodError) return res.status(400).json({error: 'Invalid backup at ' + error.issues[0].path.join('.')});
@@ -164,7 +174,7 @@ async function startServer() {
   // The advisor sends shop data to an outside model provider, so it stays off
   // until SHONCHOY_ENABLE_ADVISOR=1 is set after a data-handling review.
   const advisorEnabled = process.env.SHONCHOY_ENABLE_ADVISOR === '1';
-  app.post('/api/v1/assistant', requireAuth, perOwner(60 * 60_000, 20), async (req: AuthRequest, res: Response) => {
+  app.post('/api/v1/assistant', requireAuth, perOwner(60 * 60_000, 20, 'advisor'), async (req: AuthRequest, res: Response) => {
     if (!advisorEnabled) {
       return res.status(503).json({ error: 'The business advisor is turned off for this shop.' });
     }
