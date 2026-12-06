@@ -1,0 +1,72 @@
+import { z } from 'zod';
+
+const id = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
+const requestId = z.string().trim().min(1).max(256);
+const paymentMethod = z.enum(['cash', 'bkash', 'nagad']);
+const money = z.number().finite().gt(0).max(2_000_000_000);
+const nonNegInt = z.number().int().min(0).max(10_000_000);
+const positiveInt = z.number().int().positive().max(10_000_000);
+
+export const saleBodySchema = z.object({
+  requestId,
+  customerId: id.optional(),
+  customerName: z.string().trim().min(1).max(160),
+  customerPhone: z.string().max(40).optional(),
+  customerEmail: z.string().max(254).optional(),
+  customerAddress: z.string().max(300).optional(),
+  items: z
+    .array(
+      z.object({
+        itemId: id,
+        quantity: positiveInt,
+      })
+    )
+    .min(1)
+    .max(50),
+  vatRate: z.number().finite().min(0).max(100).optional().default(0),
+  paid: z.boolean(),
+  paymentMethod: paymentMethod.optional(),
+  transactionId: z.string().max(64).optional(),
+  expectedTotal: money.optional(),
+});
+
+export const paymentBodySchema = z.object({
+  invoiceId: id,
+  method: paymentMethod,
+  transactionId: z.string().trim().min(1).max(64),
+  amount: money,
+});
+
+export const cancelBodySchema = z.object({
+  requestId,
+  reason: z.string().trim().max(300).optional(),
+  refundMethod: paymentMethod.optional(),
+});
+
+export const stockAdjustBodySchema = z.object({
+  requestId,
+  itemId: id,
+  quantity: nonNegInt,
+  reason: z.enum(['count', 'damage', 'received', 'opening']),
+});
+
+export const createItemBodySchema = z.object({
+  requestId,
+  name: z.string().trim().min(1).max(160),
+  sku: z.string().trim().min(1).max(64),
+  category: z.string().trim().max(80).optional(),
+  quantity: nonNegInt,
+  price: money,
+  lowStockThreshold: z.number().int().min(1).max(1_000_000).optional().default(5),
+});
+
+export const archiveBodySchema = z.object({
+  requestId,
+});
+
+export type SaleBody = z.infer<typeof saleBodySchema>;
+export type PaymentBody = z.infer<typeof paymentBodySchema>;
+export type CancelBody = z.infer<typeof cancelBodySchema>;
+export type StockAdjustBody = z.infer<typeof stockAdjustBodySchema>;
+export type CreateItemBody = z.infer<typeof createItemBodySchema>;
+export type ArchiveBody = z.infer<typeof archiveBodySchema>;
