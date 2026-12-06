@@ -14,12 +14,12 @@ Related reading: [pilot readiness](PILOT_READINESS.md), [hosted release runbook]
 
 - **`main`** is [`b77b022`](https://github.com/FahadIbrahim93/Shonchoy/commit/b77b022), which includes ledger PR A ([#27](https://github.com/FahadIbrahim93/Shonchoy/pull/27)) and [#32](https://github.com/FahadIbrahim93/Shonchoy/pull/32) (client-side restock when an unpaid invoice is deleted, plus a shared Firestore rate limiter). Post-merge CI [47716487149](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47716487149) is green. Local verify on that SHA: **50/50** unit tests; emulator suite **15** cases pass.
 - **Principal audit (6 Dec)** scored overall **5.9/10** on `b77b022` ([AUDIT_2026-12-06.md](AUDIT_2026-12-06.md)). Critical residual risk: rules still allow fabricated invoice totals and unpaid deletes without stock restore. The path to every dimension ≥ 9/10 is [SCORECARD_TO_NINE.md](SCORECARD_TO_NINE.md) (roadmap packages B/C/D/E/F plus accelerations N1–N4 for god-file splits, lazy chunks, listener paging, and structured ledger logs).
-- **The #31 design passed (revision 2).** Build ledger work from that design, not from earlier drafts. Invoices are never deleted: a mistake is cancelled with a numbered credit note, with restock, a stock movement and an audit event, written by the server. The host stays Vercel. Staging uses a Firebase project **different from** the public production ID `gen-lang-client-0316658005`, supplied only through the #25 env vars, never hard-coded. VAT mode stays off. The AI advisor stays off. Workspace screens stay in the app until E3.
-- **B-1 is the next engineering build.** Due by 10 December. **Do not start a second B-1 branch** — take the single implementation branch from current `main` against #31 rev 2. No B-1 code was on `origin` when this status line was written; the builder who opens `cursor/ledger-b1-server-*` owns B-1.
-- **#32 is already on `main`.** B-1 should extend the limiter already in the tree (per-scope fail policy, extra ledger scopes, and the restart test), not re-implement it from scratch. The #32 delete-and-restock path conflicts with the settled credit-note rule. B-2 still replaces Delete with Cancel and closes issue #28 that way. Do not treat the #32 delete path as the long-term fix. Issues **#28** and **#29** were closed after #32; reopen or comment them open for B-1/B-2 if trackers must stay accurate until B11.
+- **The #31 design (revision 2) is a PASS WITH CONDITIONS**, not a clean pass. Build ledger work from that design plus the B-1 conditions listed in package B1, not from earlier drafts. Invoices are never deleted: a mistake is cancelled with a numbered credit note, with restock, a stock movement and an audit event, written by the server. The host stays Vercel. Staging uses a Firebase project **different from** the public production ID `gen-lang-client-0316658005`, supplied only through the #25 env vars, never hard-coded. VAT mode stays off. The AI advisor stays off. Workspace screens stay in the app until E3.
+- **B-1 is being built and is not yet opened.** Target: B-1 PR by 10 December. If a B-1 branch already exists, do not fork a second one; otherwise open one from current `main`.
+- **#32 was merged by Fahad at 5:29 AM Asia/Dhaka on 7 December as [`b77b022`](https://github.com/FahadIbrahim93/Shonchoy/commit/b77b0228192c6dae4693cdb0c7533d5e4ac0929c), with no PM review.** Unpaid invoice delete with restock is the code on `main` until B-2. B-1 extends its limiter (per-scope fail policy, extra ledger scopes, and the restart test). B-2 replaces its unpaid-invoice delete with numbered credit notes (Cancel instead of Delete). Do not treat the #32 delete path as the long-term fix. Invoices with money collected still cannot be deleted; that money-guards rule still holds.
 - Draft [#15](https://github.com/FahadIbrahim93/Shonchoy/pull/15) (Workspace narrowing) stays unmerged and unused. The Docs, Gmail, Calendar and Tasks screens remain in the app.
 - A dedicated staging Firebase project has been created but is **not yet configured**. The Vercel project `shonchoy-staging` has no deployment and no env vars in the last recorded check. Do not write the staging project ID, keys, or env **values** into the repo; use placeholders such as `<isolated-firebase-project>`.
-- Issue **#30** (repeat-customer picker and Bangla copy with a real owner) stays open until E6.
+- Issue **#30** (repeat-customer picker and Bangla copy with a real owner) stays open until E6. Issues **#28** and **#29** are already closed (Fahad, 5:29 AM Asia/Dhaka on 7 December, at the #32 merge). Do not close them again. #32 did not satisfy the credit-note design, so #28 is not actually done until B-2 lands credit notes. #29 is only partly done until B-1 adds the fail-open/fail-closed policy and the restart test (see B11).
 
 **Deferred past the 1 January launch** in the base roadmap (do not take these as launch blockers unless SCORECARD N1–N4 pulled them forward for a literal ≥ 9 on every audit dimension): PR C remainder (offline Quick Sale / outbox, receipt text and print/share, 120-day day-end window); payment-gateway automation (billing at launch is manual bKash/Nagad); VAT/Mushak mode; the AI advisor; Bangla on secondary screens; Workspace narrowing and Google scope verification; in-app entitlement enforcement as a hard launch item (stretch before launch, hard date 10 January); first real-shop onboarding (from 2 January, only with Fahad's OK).
 
@@ -30,12 +30,12 @@ Related reading: [pilot readiness](PILOT_READINESS.md), [hosted release runbook]
 All of the following must be true before launch. None of them is claimed true today.
 
 - **Ledger:** B-1 and B-2 merged. The browser cannot write money, invoice or credit-note numbers, stock quantity, counters or keys, and cannot delete items, customers, invoices or receipts. Cancel issues a numbered credit note and restocks.
-- **Gates 1–4** re-proven on the merged head through the server path (`npm run verify` and the emulator suites green, evidence recorded in the existing format). #28 and #29 closed by that work.
+- **Gates 1–4** re-proven on the merged head through the server path (`npm run verify` and the emulator suites green, evidence recorded in the existing format). Credit-note cancel (the real #28 fix) and the limiter policy plus restart test (the rest of #29) land in B-2 and B-1; B11 comments on the already-closed issues.
 - **A real Auth-emulator ID-token test** running in CI.
 - **Hosted gate 5** on Vercel `shonchoy-staging` plus the isolated staging Firebase project: signed-out protection, Google sign-in, owner A→B switch, Quick Sale reconcile, full restore, server-down drill. Evidence on `docs/PILOT_READINESS.md`; rollback owner named; Fahad's sign-off. This gate is **still unverified**.
 - **Production target ready and fail-closed** (production project `gen-lang-client-0316658005`, named database, Admin credential from env only, rules and indexes deployed only on approval).
 - **Server-down behaviour** shipped (message, kept form and `requestId`, paper fallback in the operator guide).
-- **Migration** of existing client-written data checked (invariant script clean, opening stock movements, old exports still restore).
+- **Migration** of existing client-written data checked (invariant script clean, opening stock movements, old exports still restore). Export v2 does not carry stock movements or audit events, so a restored shop's movement and audit history **restarts from an opening movement per item**. Fahad approved this for the pilot.
 - **Bangla** complete for the core sell / pay / customer / stock / day-end flow; privacy policy and terms pages live (drafts approved by Fahad).
 - **Billing works for the first paying shop** at ৳500/month or ৳5,000/year: payment account live, receipts, subscription ledger, trial / grace / lockout rules written.
 - **Operator and support path:** onboarding guide, support contact, runbook, rollback.
@@ -47,9 +47,9 @@ All of the following must be true before launch. None of them is claimed true to
 
 ## Key dates and critical path
 
-Design passed (7 Dec) → **B-1 PR by 10 Dec** → checkpoint 1 and credit-note presentation (11 Dec) → B-1 merge (12 Dec) → **Vercel Preview smoke around 14 Dec, only with Fahad's approval** → **B-2 PR by 16 Dec** → checkpoint 2 and **B5 production guard around 17 Dec** → B-2 and B5 merged (19 Dec, hard 20 Dec) → gates 2–4 evidence (20 Dec) → staging rules/index deploy and preview (21 Dec) → gate 5 rehearsal (23 Dec) → sign-off (24 Dec) → soft freeze (26 Dec) / hard freeze (28 Dec) → production go/no-go (28 Dec) → **production env, rules and deploy 29–30 Dec** → launch (1 Jan).
+Design **PASS WITH CONDITIONS** (7 Dec) → **B-1 PR by 10 Dec** → checkpoint 1 (11 Dec) → B-1 merge (12 Dec) → **Vercel Preview smoke around 14 Dec, only with Fahad's approval** → **B-2 PR by 16 Dec** → checkpoint 2 and **B5 production guard around 17 Dec** → B-2 and B5 merged (19 Dec, hard 20 Dec) → gates 2–4 evidence (20 Dec) → staging rules/index deploy and preview (21 Dec) → gate 5 rehearsal (23 Dec) → sign-off (24 Dec) → soft freeze (26 Dec) / hard freeze (28 Dec) → production go/no-go (28 Dec) → **production env, rules and deploy 29–30 Dec** → launch (1 Jan).
 
-About four days of float sit before the hard freeze, and two days after. 16 December and 25 December may be public holidays in Bangladesh (verify). If B-2 is not merged by 20 December, Fahad must choose whether to move the launch or to launch on the current client ledger for limited use, with the rewrite as the first post-launch release. That fallback reverses his 6 December decision, so it is his call alone.
+About four days of float sit before the hard freeze, and two days after. 16 December and 25 December may be public holidays in Bangladesh (verify). If B-2 is not merged by Sat 19–Sun 20 December (hard date 20 December), Fahad must choose whether to move the launch or to launch on the current client ledger for limited use, with the rewrite as the first post-launch release. That fallback reverses his 6 December decision, so it is his call alone.
 
 **Triggers** (decide the day they are missed; do not wait):
 
@@ -93,24 +93,24 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 
 | ID | Title | Depends on | Target (hard) | Path | Needs Fahad OK |
 | --- | --- | --- | --- | --- | --- |
-| A3 | Retro note for merged ledger PR A (#27) | — | 8 Dec | ⚪ | No |
+| A3 | Retro note for merged ledger PR A (#27) | — | 8 Dec | ⚪ | **Yes** (if merged as a PR) |
 | A4 | Finish staging Firebase console setup | — | 8 Dec (10 Dec) | 🔴 | **Yes** (console) |
 | A5 | Open a bKash Personal Retail Account | — | 9 Dec (account live 18 Dec, hard 22 Dec) | 🔴 | **Yes** (money, account) |
-| A6 | Launch decision batch | #31 passed | 12 Dec (14 Dec) | 🟡 | **Yes** |
+| A6 | Launch decision batch | #31 PASS WITH CONDITIONS | 12 Dec (14 Dec) | 🟡 | **Yes** |
 | A7 | Close unused Workspace draft #15 | — | 9 Dec | ⚪ | **Yes** (close PR) |
 | A8 | Standing merge instruction | — | 9 Dec | 🟡 | **Yes** |
-| A9 | Confirm credit-note day-end presentation | B2 | 11 Dec (12 Dec) | 🔴 | **Yes** |
-| B1 | Build ledger B-1 (in progress) | #31 passed | 10 Dec (11 Dec) | 🔴 | No to open the PR; **Yes** to merge (B3) |
+| A9 | Day-end credit-note rule (Fahad approved) | — (done) | Approved 7 Dec | 🔴 | No (already approved) |
+| B1 | Build ledger B-1 (not yet opened) | #31 PASS WITH CONDITIONS | 10 Dec (11 Dec) | 🔴 | No to open the PR; **Yes** to merge (B3) |
 | B2 | PM checkpoint 1 on B-1 | B1 | 11 Dec | 🔴 | No |
-| B3 | Merge B-1 | B2, A9 | 12 Dec (14 Dec) | 🔴 | **Yes** (merge) |
+| B3 | Merge B-1 | B2 | 12 Dec (14 Dec) | 🔴 | **Yes** (merge) |
 | B4 | Build ledger B-2 (cutover) | B1 (stack from 11 Dec; do not wait for B3) | 16 Dec (17 Dec) | 🔴 | No to open the PR; **Yes** to merge (B7) |
-| B5 | Production credential and fail-closed guard | #31 passed | 17 Dec (19 Dec) | 🔴 | **Yes** (merge) |
+| B5 | Production credential and fail-closed guard | #31 PASS WITH CONDITIONS | 17 Dec (19 Dec) | 🔴 | **Yes** (merge) |
 | B6 | PM checkpoint 2 on B-2 | B4 | 17 Dec | 🔴 | No |
 | B7 | Fix and merge B-2 (and B5) | B6 | 19 Dec (hard 20 Dec) | 🔴 | **Yes** (merge) |
 | B8 | Data migration checks | B4, C2 | 21 Dec (23 Dec) | 🔴 | **Yes** before touching staging data |
 | B9 | Re-run gates 2–4 evidence on the merged head | B7 | 20 Dec (22 Dec) | 🔴 | **Yes** (merge the evidence PR) |
 | B10 | Safety docs: operator guide, staging TTL, security spec, changelog | B4 | 18 Dec (22 Dec) | 🟡 | **Yes** (merge) |
-| B11 | Close issues #28 and #29 from B-1/B-2 | B3, B7 | 19 Dec | 🟡 | **Yes** (GitHub write) |
+| B11 | Comment on already-closed issues #28 and #29 | B3, B7 | 19 Dec | 🟡 | **Yes** (GitHub write) |
 | C0 | Early Vercel Preview smoke of B-1 | B3, A4 | 14 Dec (16 Dec) | 🔴 | **Yes** (env and preview deploy) |
 | C1 | Deploy rules and indexes to staging only | B7, B10 | 21 Dec (22 Dec) | 🔴 | **Yes** (deploy) |
 | C2 | Protected preview of the merged B-2 SHA | C1 | 21 Dec (22 Dec) | 🔴 | **Yes** (deploy) |
@@ -123,7 +123,7 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 | D2 | Production rules and indexes deploy | D0 | 29 Dec | 🔴 | **Yes** (deploy) |
 | D3 | Production deploy of the frozen SHA | D1, D2 | 30 Dec (31 Dec) | 🔴 | **Yes** (deploy) |
 | D4 | Launch: sales page live, outreach allowed | D3, F3 | 1 Jan 2027 | 🔴 | **Yes** (anything public) |
-| E1 | Bangla i18n for the core flow only | #31 passed; B7 for screens B-2 changes | 23 Dec (26 Dec) | 🟡 | **Yes** (merge) |
+| E1 | Bangla i18n for the core flow only | #31 PASS WITH CONDITIONS; B7 for screens B-2 changes | 23 Dec (26 Dec) | 🟡 | **Yes** (merge) |
 | E2 | Privacy policy and terms pages | A6 | Drafts 11 Dec; approved 19 Dec; live 22 Dec (26 Dec) | 🟡 | **Yes** (public) |
 | E3 | Workspace screens default-off for launch | A6 | 18 Dec | 🟡 | **Yes** (merge) |
 | E4 | License claim fix | A6 | 15 Dec | 🟡 | **Yes** (merge) |
@@ -141,7 +141,7 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 | F7 | Tax and bookkeeping check | — | 30 Dec | 🟡 | **Yes** |
 | F8 | Admin `plan:set` tool and gateway automation | first 15–20 shops | after launch | ⚪ | **Yes** (money) |
 | N1 | Split WorkspaceView / Modals god files | B4 parallel | 18 Dec (26 Dec) | 🟡 (≥9 code quality) | **Yes** (merge) |
-| N2 | Lazy routes + Vite chunks | #31 passed | 22 Dec (26 Dec) | 🟡 (≥9 performance) | **Yes** (merge) |
+| N2 | Lazy routes + Vite chunks | #31 PASS WITH CONDITIONS | 22 Dec (26 Dec) | 🟡 (≥9 performance) | **Yes** (merge) |
 | N3 | Invoice/payment listener window or paging | B4 | before prod freeze | 🟡 (≥9 performance) | **Yes** (merge; indexes with C1) |
 | N4 | Structured ledger request logs | B1 | with B1/B3 | 🟡 (≥9 ops) | **Yes** (merge) |
 | POST-1 | PR C: receipts, performance remainder, 120-day window | after launch | after 1 Jan | ⚪ | **Yes** (merge) |
@@ -157,11 +157,11 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 
 ### A3 — Retro note for merged ledger PR A (#27)
 
-**What to do.** Record that [#27](https://github.com/FahadIbrahim93/Shonchoy/pull/27) merged to `main` (`6bd3355`) and that follow-ups #28, #29 and #30 remain. Use the existing evidence style. Do not rewrite `docs/PILOT_READINESS.md`.
+**What to do.** Record that [#27](https://github.com/FahadIbrahim93/Shonchoy/pull/27) merged to `main` (`6bd3355`). Issue #30 remains open. Issues #28 and #29 were already closed by Fahad at the #32 merge; do not describe them as still open, and do not close them again (see B11). Use the existing evidence style. Do not rewrite `docs/PILOT_READINESS.md`.
 
-**Acceptance.** A short docs note or changelog line states the merge SHA, that the PR is on `main`, and that #28/#29/#30 were not closed by it.
+**Acceptance.** A short docs note or changelog line states the #27 merge SHA, that the PR is on `main`, that #30 remains open, and that #28 and #29 were closed at #32 but are not fully satisfied until B-1 and B-2 land the remaining work.
 
-**Depends on:** none. **Files (estimate):** `CHANGELOG.md` and/or a short note in `docs/`. **Needs Fahad OK:** no to draft; yes only if the note is a PR that must merge.
+**Depends on:** none. **Files (estimate):** `CHANGELOG.md` and/or a short note in `docs/`. **Needs Fahad OK:** yes if this is landed as a PR (ordinary merge OK).
 
 ### A4 — Finish staging Firebase console setup
 
@@ -185,7 +185,7 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 
 **Acceptance.** Written decisions exist for E2, E3, E4, F2 and D1–D4 to follow.
 
-**Depends on:** the #31 design already passed. **Files (estimate):** none until later packages apply the decisions. **Needs Fahad OK:** yes.
+**Depends on:** the #31 design (PASS WITH CONDITIONS). **Files (estimate):** none until later packages apply the decisions. **Needs Fahad OK:** yes.
 
 ### A7 — Close unused Workspace draft #15
 
@@ -203,25 +203,35 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 
 **Depends on:** none. **Files (estimate):** none. **Needs Fahad OK:** yes.
 
-### A9 — Confirm credit-note day-end presentation
+### A9 — Day-end credit-note rule (Fahad approved)
 
-**What to do.** After checkpoint 1 (B2), Fahad confirms the accounting presentation already specified in the #31 design §4.3: cancelled invoices are out of dues; `salesTotal` stays gross for the day with a separate “cancelled” line; refunds count on the credit-note day, in the refund method. The cancel rule itself (invoices are never deleted) is settled and is not reopened.
+**Status: done.** Fahad has already approved the rule. B3 (the B-1 merge) does not wait on a fresh confirmation. Do not use the older design §4.3 wording (`salesTotal` stays gross with a separate “cancelled” line, left for later confirmation): that left the day ambiguous and could rewrite a closed day.
 
-**Acceptance.** A written confirmation exists so B-2 can ship the day-end lines without relitigating D3.
+**Approved rule.** A credit note is a **separate minus line on the day it is issued**. A day that has already been counted **never changes**. Refunds reduce collections **by payment method** on that issue day. Net sales for a day = gross sales that day minus credit notes issued that day. Unpaid cancels affect net sales but have no refund line. Cancelled invoices are out of dues. The cancel rule itself (invoices are never deleted) is settled and is not reopened.
 
-**Depends on:** B2. **Files (estimate):** day-end copy in B4, not in this package. **Needs Fahad OK:** yes.
+**What to do.** Record this approved rule in day-end implementation and tests in B4. No further product decision is required.
 
-### B1 — Build ledger B-1 (in progress)
+**Acceptance.** B-2 day-end and its tests follow the approved rule above, including that a credit note issued on a later day does not change a prior day's already-counted totals.
 
-**What to do.** Open the additive server-ledger PR from the #31 revision-2 design. Do not start a second B-1 branch; continue the work already in progress. Include: ledger core without VAT; sales, payments, cancel, stock-adjust, items and archive routes; stock movements and audit events; numbered credit notes on the server; the Firestore rate limiter already on `main` from #32, extended with the design's per-scope fail policy (fail-open for sale/payment/correction, fail-closed 503 for restore/advisor), extra ledger scopes, and the “6th restore after a simulated restart” test; `createApp()` plus `api/index.ts` plus `vercel.json`; `/api/health`; the read-only invariant script; a real Auth-emulator ID-token test in CI (pinned `firebase-tools@15.38.1`, loopback only); the key-hash compatibility test; new emulator tests added to `test:emulator`. Browser writes and `firestore.rules` stay unchanged in this PR. PR open by **10 December**.
+**Depends on:** none (already approved). **Files (estimate):** day-end implementation and tests in B4. **Needs Fahad OK:** no (already approved).
 
-**Acceptance.** `npm run verify` and the full emulator suite (existing cases plus the new files) are green on the exact head. The Auth-emulator token test is in CI: a valid token succeeds, missing/forged/wrong-project tokens are 401, unverified email is 403, and owner B cannot write owner A's ledger. No deploy, no env change, no merge.
+### B1 — Build ledger B-1 (not yet opened)
 
-**Depends on:** the #31 design (already passed). **Files (estimate):** `server/` (ledger, app factory), `api/index.ts`, `vercel.json`, CI workflow, `package.json`, invariant script, `tests/server-ledger.integration.mjs`, `tests/auth-token.integration.mjs`, `tests/rate-limit.integration.mjs`, unit tests for money and key hashes. **Needs Fahad OK:** no to open the PR; merge is B3.
+**What to do.** Open the additive server-ledger PR from the #31 revision-2 design and the conditions below. B-1 is being built and is **not yet opened**; target PR by **10 December**. If a B-1 branch already exists, do not fork a second one; otherwise open one from current `main`. Include: ledger core (VAT mode stays off); sales, payments, cancel, stock-adjust, items and archive routes; stock movements and audit events; numbered credit notes on the server; the Firestore rate limiter already on `main` from #32, extended with the design's per-scope fail policy (fail-open for sale/payment/correction, fail-closed 503 for restore/advisor), extra ledger scopes, and the “6th restore after a simulated restart” test; `createApp()` plus `api/index.ts` plus `vercel.json`; `/api/health`; the read-only invariant script; a real Auth-emulator ID-token test in CI (pinned `firebase-tools@15.38.1`, loopback only); the key-hash compatibility test; new emulator tests added to `test:emulator`. Browser writes and `firestore.rules` stay unchanged in this PR.
+
+**B-1 conditions from the #31 PASS WITH CONDITIONS** (include these in the PR, not only in a #31 description). The production credential guard stays a separate package, **B5**.
+
+- **Stock adjust is a compare-and-set.** Use a signed delta (for `damage` / `received`) or `expectedFrom` (for `count`). A later count must not silently overwrite a sale made in between. Add a concurrency test.
+- **Server-owned VAT rate, explicit rounding, decimal-taka storage.** Do not trust `vatRate` from the request body: read the owner's saved setting, or accept only a tight allow-list and store what the server used. One rounding rule in integer poisha, half-up, with a property test that totals still agree with main's current formula for ordinary two-decimal prices. Stored fields stay decimal taka, converted at the boundary. Payment caps and refunds are compared in poisha. Keep the `expectedTotal` quote check.
+- **`vercel.json` CI guard, plus a read-only Vercel Git-settings check.** A test must parse `vercel.json`, assert `git.deploymentEnabled === false`, and assert there are no `builds`, `crons`, `env`, production alias, promote step or deploy hook. Grep workflows so none call `vercel` or hold `VERCEL_TOKEN`. Confirm a production-mode start without staging vars fails closed. A read-only check of the Vercel project's Git settings belongs in the B-1 PR body (no settings change).
+
+**Acceptance.** `npm run verify` and the full emulator suite (existing cases plus the new files) are green on the exact head. The Auth-emulator token test is in CI: a valid token succeeds, missing/forged/wrong-project tokens are 401, unverified email is 403, and owner B cannot write owner A's ledger. The three conditions above have tests or a recorded read-only Git-settings check in the PR body. No deploy, no env change, no merge.
+
+**Depends on:** the #31 design (PASS WITH CONDITIONS). **Files (estimate):** `server/` (ledger, app factory), `api/index.ts`, `vercel.json`, CI workflow, `package.json`, invariant script, `tests/server-ledger.integration.mjs`, `tests/auth-token.integration.mjs`, `tests/rate-limit.integration.mjs`, unit tests for money, rounding, stock-count concurrency and key hashes, a `vercel.json` contract test. **Needs Fahad OK:** no to open the PR; merge is B3.
 
 ### B2 — PM checkpoint 1 on B-1
 
-**What to do.** Review B-1 for ledger semantics, the Auth-emulator test, the Vercel entry shape, and the limiter policy. Ask Fahad for A9. Do not start changing the design's settled rules.
+**What to do.** Review B-1 for ledger semantics, the Auth-emulator test, the Vercel entry shape, the limiter policy, and the #31 conditions listed in B1. The day-end credit-note rule (A9) is already approved; do not reopen it. Do not start changing the design's settled rules.
 
 **Acceptance.** A written pass or a punch-list Engineering can fix before B3.
 
@@ -229,15 +239,15 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 
 ### B3 — Merge B-1
 
-**What to do.** After checkpoint 1 and A9, merge B-1 to `main` only on Fahad's go-ahead in the engineering chat. Do not deploy.
+**What to do.** After checkpoint 1, merge B-1 to `main` only on Fahad's go-ahead in the engineering chat. Do not wait for a fresh day-end confirmation (A9 is already approved). Do not deploy.
 
 **Acceptance.** The merge SHA is on `main` and post-merge `ci` is green. No Vercel or Firebase change.
 
-**Depends on:** B2, A9. **Files (estimate):** none beyond the B-1 tree. **Needs Fahad OK:** yes (merge).
+**Depends on:** B2. **Files (estimate):** none beyond the B-1 tree. **Needs Fahad OK:** yes (merge).
 
 ### B4 — Build ledger B-2 (cutover)
 
-**What to do.** Stack on the B-1 head from 11 December; do not wait for the B-1 merge. Rewire the client through `services/ledgerApi.ts` (ID token, stable `requestId`). Cancel replaces Delete. Stock edits and item create go through the API. Archive replaces delete for items and customers. Lock down `firestore.rules`: deny all client ledger writes; `items.quantity` is immutable including on create; deletes are denied; `cancelKeys` / `stockKeys` / `rateLimits` are locked. Declare indexes; do not deploy them. Export v2 and restore include credit notes; v1 exports still restore. Ship server-down UX in English and Bangla (message, kept form, `requestId`; no offline queue). Re-point gates 2–4 tests at the server with the same assertions, plus three concurrent first sales. Add red checks for each deny rule. Include the plan-record rule from F5 if that spec is ready. PR open by **16 December**.
+**What to do.** Stack on the B-1 head from 11 December; do not wait for the B-1 merge. Rewire the client through `services/ledgerApi.ts` (ID token, stable `requestId`). Cancel replaces Delete, including replacing #32's unpaid-invoice delete-with-restock; flip the money-guards unpaid-delete assertion to `permission-denied`. Stock edits and item create go through the API. Archive replaces delete for items and customers. Lock down `firestore.rules`: deny all client ledger writes; `items.quantity` is immutable including on create; deletes are denied; `cancelKeys` / `stockKeys` / `rateLimits` are locked. Declare indexes; do not deploy them. Export v2 and restore include credit notes; v1 exports still restore. Export v2 does not carry stock movements or audit events, so a restored shop's movement and audit history **restarts from an opening movement per item** (Fahad approved; acceptable for the pilot). Day-end follows the approved A9 rule (a credit note is a separate minus line on the issue day; refunds by method; closed days never change). Ship server-down UX in English and Bangla (message, kept form, `requestId`; no offline queue). Re-point gates 2–4 tests at the server with the same assertions, plus three concurrent first sales. Add red checks for each deny rule. Include the plan-record rule from F5 if that spec is ready. PR open by **16 December**.
 
 **Acceptance.** Verify and the emulator suites are green on the exact head, including unchanged gate behaviour, deny-rule checks, export→restore, and a phone-width check of the server-down banner. No deploy.
 
@@ -249,7 +259,7 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 
 **Acceptance.** A production-mode start without the secret or with a mismatched project refuses. A normal non-production build is unchanged. Tests cover refusal cases with fake values only.
 
-**Depends on:** the #31 design (already passed). **Files (estimate):** `server/stagingFirebase.ts` or a sibling production module, `server.ts`, `vite.config.ts`, `services/firebaseTarget.ts`, `.env.example` (names only), a unit test, `docs/STAGING_FIREBASE.md` or a short production note. **Needs Fahad OK:** yes (merge).
+**Depends on:** the #31 design (PASS WITH CONDITIONS). **Files (estimate):** `server/stagingFirebase.ts` or a sibling production module, `server.ts`, `vite.config.ts`, `services/firebaseTarget.ts`, `.env.example` (names only), a unit test, `docs/STAGING_FIREBASE.md` or a short production note. **Needs Fahad OK:** yes (merge).
 
 ### B6 — PM checkpoint 2 on B-2
 
@@ -269,9 +279,9 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 
 ### B8 — Data migration checks
 
-**What to do.** Confirm the invariant script (from B-1) is in CI, opening stock movements run on first server touch (from B-2), dry-run migration on staging only after the approved preview (C2), and old v1 exports still restore.
+**What to do.** Confirm the invariant script (from B-1) is in CI, opening stock movements run on first server touch (from B-2), dry-run migration on staging only after the approved preview (C2), and old v1 exports still restore. Record that a restored shop's movement and audit history restarts from an opening movement per item (Fahad approved; not a hidden gap).
 
-**Acceptance.** Invariant check is clean on synthetic data; a staging dry run (when allowed) is recorded; v1 restore still works.
+**Acceptance.** Invariant check is clean on synthetic data; a staging dry run (when allowed) is recorded; v1 restore still works; the opening-movement restart after restore is documented in the evidence.
 
 **Depends on:** B4, C2. **Files (estimate):** invariant script, B-2 stock-movement code, evidence notes. **Needs Fahad OK:** yes before it touches staging data.
 
@@ -291,11 +301,11 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 
 **Depends on:** B4. **Files (estimate):** `docs/OPERATOR_GUIDE.md`, `docs/STAGING_FIREBASE.md`, `security_spec.md`, `CHANGELOG.md`. **Needs Fahad OK:** yes (merge).
 
-### B11 — Close issues #28 and #29 from B-1/B-2
+### B11 — Comment on already-closed issues #28 and #29
 
-**What to do.** After B-1 and B-2 are on `main`, close issue #28 (credit-note cancel restocks; invoices are not deleted) and issue #29 (shared limiter plus the restart test). #32 is already merged; do not re-close it. Point the issue comments at the merge SHAs.
+**What to do.** Issues #28 and #29 are **already closed** (Fahad, 5:29 AM Asia/Dhaka on 7 December, at the #32 merge). Do not close them again. After B-1 and B-2 are on `main`, comment on the closed issues (or reopen #28 if Fahad wants it tracked as open) to say: #32 did not satisfy the credit-note design, and the real #28 fix is B-2's numbered credit notes that replace unpaid-invoice delete; #29 still needed the fail-open/fail-closed policy and the restart test, which landed in B-1. Point the comments at the merge SHAs.
 
-**Acceptance.** #28 and #29 are closed with links to the work that actually satisfied the design, not only the #32 delete path.
+**Acceptance.** The closed issues carry a comment that states what #32 did and did not finish, and which later PRs completed the design. Nobody is asked to close #28 or #29 again.
 
 **Depends on:** B3, B7. **Files (estimate):** none in the repo. **Needs Fahad OK:** yes (GitHub write).
 
@@ -401,7 +411,7 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 
 **Acceptance.** The core flow is usable in Bangla on a phone-width viewport with synthetic data. `npm run verify` stays green.
 
-**Depends on:** the #31 design (already passed); B7 for files B-2 changes. **Files (estimate):** `i18n.ts`, the listed screen components, server-down and error strings. **Needs Fahad OK:** yes (merge).
+**Depends on:** the #31 design (PASS WITH CONDITIONS); B7 for files B-2 changes. **Files (estimate):** `i18n.ts`, the listed screen components, server-down and error strings. **Needs Fahad OK:** yes (merge).
 
 ### E2 — Privacy policy and terms pages
 
@@ -598,7 +608,7 @@ Roughly 7–8 hours over 3½ weeks, in short daily windows, longer on 21–24 De
 | Date | Fahad actions |
 | --- | --- |
 | 8–9 Dec | Finish staging Firebase console setup (A4); open the bKash Personal Retail Account (A5); close #15 if he agrees (A7); standing merge instruction (A8); billing method (F1) |
-| 11–12 Dec | Confirm credit-note day-end presentation (A9); decision batch (A6); review privacy and terms drafts (E2) |
+| 11–12 Dec | Decision batch (A6); review privacy and terms drafts (E2). Day-end credit-note rule (A9) is already approved. |
 | 12–14 Dec | Merge B-1, or a pre-authorized merge (B3); Vercel Preview env; approve the early smoke preview (C0) |
 | 18–20 Dec | Merge B-2 and the production guard (B7); approve legal pages; payment account live (F3); Bangla i18n merge (E1) as it is ready |
 | 21–23 Dec | Staging rules/index deploy (C1); staging preview (C2); two test accounts (C3); #30 session (E6) if approved |
