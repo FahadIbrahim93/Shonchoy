@@ -261,6 +261,8 @@ export const TRANSLATIONS: Record<Locale, Record<string, string>> = {
     wsConfirmRichPdfDesc: 'Renders full Unicode/Bangla typography via Google Docs, downloads the PDF, and removes the temporary Doc.',
     wsConfirmBulkRemindersTitle: 'Send Bulk Overdue Reminders via Gmail?',
     wsConfirmBulkRemindersDesc: 'Each selected customer will receive an individualized invoice reminder with PDF attachment.',
+    paymentExceedsDue: 'The payment cannot be more than the amount due',
+    amountDueLabel: 'Due',
   },
   bn: {
     brand: 'সঞ্চয়',
@@ -522,6 +524,8 @@ export const TRANSLATIONS: Record<Locale, Record<string, string>> = {
     wsConfirmRichPdfDesc: 'সম্পূর্ণ ইউনিকোড/বাংলা ফন্টসহ PDF ডাউনলোড করবে।',
     wsConfirmBulkRemindersTitle: 'জিমেইলে একযোগে বকেয়া রিমাইন্ডার পাঠাবেন?',
     wsConfirmBulkRemindersDesc: 'নির্বাচিত প্রতিটি গ্রাহককে PDF সংযুক্তিসহ বকেয়া ইনভয়েস রিমাইন্ডার পাঠানো হবে।',
+    paymentExceedsDue: 'পেমেন্ট বকেয়ার চেয়ে বেশি হতে পারে না',
+    amountDueLabel: 'বকেয়া',
   },
 };
 

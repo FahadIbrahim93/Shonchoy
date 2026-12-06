@@ -10,6 +10,7 @@ import { cert, getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { applyEmulatorEnvironment, resolveFirebaseTarget, STAGING_MARKER_FILE } from './services/firebaseTarget.ts';
 import { resolveStagingRuntime } from './server/stagingFirebase.ts';
+import { createRateLimiter, securityHeaders } from './server/httpGuards.ts';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
 dotenv.config();
@@ -132,12 +133,18 @@ function sanitizeSnapshot(raw: unknown) {
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
-  app.use((_req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    next();
-  });
-  app.post('/api/v1/restore', requireAuth, express.json({ limit: '4mb' }), async (req: AuthRequest, res) => {
+  app.use(
+    securityHeaders({
+      production: process.env.NODE_ENV === 'production',
+      enforceCsp: process.env.SHONCHOY_CSP_ENFORCE === '1',
+    })
+  );
+  // Per-owner limits held in this process's memory. They slow a runaway client
+  // on one instance; on Vercel each instance counts separately, so they are not
+  // a security boundary (see server/httpGuards.ts).
+  const perOwner = (windowMs: number, max: number) =>
+    createRateLimiter({ windowMs, max, key: (req) => (req as AuthRequest).user?.uid });
+  app.post('/api/v1/restore', requireAuth, perOwner(10 * 60_000, 5), express.json({ limit: '4mb' }), async (req: AuthRequest, res) => {
     if (!req.user?.email_verified) return res.status(403).json({error: 'A verified owner account is required.'});
     try {
       const database =
@@ -154,7 +161,16 @@ async function startServer() {
   app.use(express.json({ limit: '100kb' }));
 
   // Authenticated Server-Side Gemini AI Assistant Endpoint
-  app.post('/api/v1/assistant', requireAuth, async (req: AuthRequest, res: Response) => {
+  // The advisor sends shop data to an outside model provider, so it stays off
+  // until SHONCHOY_ENABLE_ADVISOR=1 is set after a data-handling review.
+  const advisorEnabled = process.env.SHONCHOY_ENABLE_ADVISOR === '1';
+  app.post('/api/v1/assistant', requireAuth, perOwner(60 * 60_000, 20), async (req: AuthRequest, res: Response) => {
+    if (!advisorEnabled) {
+      return res.status(503).json({ error: 'The business advisor is turned off for this shop.' });
+    }
+    if (!req.user?.email_verified) {
+      return res.status(403).json({ error: 'A verified owner account is required.' });
+    }
     const { question, locale = 'en', snapshot: rawSnapshot } = req.body ?? {};
     const cleanQuestion = sanitizeText(question, 1000);
     if (!cleanQuestion) {

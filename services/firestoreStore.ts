@@ -33,6 +33,7 @@ import type {
   UserBusinessProfile,
 } from '../types';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
+import { resolveInvoiceCustomer } from './customerMatch.ts';
 
 function makeId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID()}`;
@@ -143,6 +144,29 @@ function invoiceFromRecord(id: string, data: Record<string, unknown>): Invoice {
         ? method
         : undefined,
     createdAt: toIsoString(data.createdAt),
+  };
+}
+
+function customerFromRecord(id: string, data: Record<string, unknown>): Customer {
+  const history: CustomerAddressEntry[] = Array.isArray(data.addressHistory)
+    ? data.addressHistory.map((h: Record<string, unknown>) => ({
+        address: String(h.address || ''),
+        recordedAt: toIsoString(h.recordedAt),
+        note: h.note ? String(h.note) : undefined,
+      }))
+    : [];
+  return {
+    id,
+    name: String(data.name || ''),
+    phone: String(data.phone || ''),
+    email:
+      typeof data.email === 'string' && data.email.trim()
+        ? data.email.trim()
+        : undefined,
+    currentAddress: String(data.currentAddress || ''),
+    addressHistory: history,
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
   };
 }
 
@@ -475,29 +499,7 @@ export function subscribeOwnerStore(
   const unsubCustomers = onSnapshot(
     query(collection(db, 'customers'), where('ownerId', '==', uid)),
     (snap) => {
-      const list: Customer[] = snap.docs.map((d) => {
-        const data = d.data();
-        const history: CustomerAddressEntry[] = Array.isArray(data.addressHistory)
-          ? data.addressHistory.map((h: Record<string, unknown>) => ({
-              address: String(h.address || ''),
-              recordedAt: toIsoString(h.recordedAt),
-              note: h.note ? String(h.note) : undefined,
-            }))
-          : [];
-        return {
-          id: d.id,
-          name: String(data.name || ''),
-          phone: String(data.phone || ''),
-          email:
-            typeof data.email === 'string' && data.email.trim()
-              ? data.email.trim()
-              : undefined,
-          currentAddress: String(data.currentAddress || ''),
-          addressHistory: history,
-          createdAt: toIsoString(data.createdAt),
-          updatedAt: toIsoString(data.updatedAt),
-        };
-      });
+      const list: Customer[] = snap.docs.map((d) => customerFromRecord(d.id, d.data()));
       callbacks.onCustomers(sortByIsoDesc(list, (c) => c.updatedAt));
     },
     (error) => emitError(error, 'customers')
@@ -1123,6 +1125,17 @@ export async function createInvoiceAtomic(
       }
       inventory.set(id, { id, quantity, name, sku, price });
     }
+    // Customers are matched after stock is confirmed, so a sale that cannot be
+    // filled always reports the stock problem first. Match against the shop's
+    // stored customers, not the caller's snapshot: a stale or empty snapshot
+    // must not hide an existing customer of the same name.
+    const book = await getDocsFromServer(
+      query(collection(db, 'customers'), where('ownerId', '==', uid))
+    );
+    const matchedCustomer = resolveInvoiceCustomer(
+      book.docs.map((d) => customerFromRecord(d.id, d.data())),
+      { customerId: body.customerId, name: cleanName, phone: cleanPhone, email: cleanEmail }
+    );
     const counterRef = doc(db, 'users', uid, 'counters', 'invoice');
     const counterSnap = await tx.get(counterRef);
 
@@ -1147,15 +1160,6 @@ export async function createInvoiceAtomic(
     });
 
     // 2. Link or create Customer atomically
-    const matchedCustomer = body.customerId
-      ? state.customers.find((c) => c.id === body.customerId)
-      : state.customers.find(
-          (c) =>
-            c.name.toLowerCase() === cleanName.toLowerCase() ||
-            (cleanPhone && c.phone === cleanPhone) ||
-            (cleanEmail && (c.email || '').toLowerCase() === cleanEmail.toLowerCase())
-        );
-
     let resolvedCustomerId: string;
     let resolvedPhone = cleanPhone;
     let resolvedEmail = cleanEmail;
@@ -1328,21 +1332,26 @@ export async function createInvoiceAtomic(
   });
 }
 
-export async function deleteInvoiceAndPayments(
-  invoiceId: string,
+/**
+ * Deletes an invoice that has no money recorded against it. Receipts are
+ * permanent: an invoice with any payment (including one paid at sale time)
+ * keeps its receipts and cannot be deleted from the browser. The rules
+ * enforce the same thing.
+ */
+export async function deleteInvoiceWithoutPayments(
+  invoice: Invoice,
   payments: Payment[]
 ): Promise<void> {
-  const batch = writeBatch(db);
-  batch.delete(doc(db, 'invoices', invoiceId));
-  for (const p of payments) {
-    if (p.invoiceId === invoiceId) {
-      batch.delete(doc(db, 'payments', p.id));
-    }
+  if (invoice.paid || (invoice.amountPaid ?? 0) > 0 || payments.some((p) => p.invoiceId === invoice.id)) {
+    throw Object.assign(
+      new Error('This invoice has a recorded payment, so it cannot be deleted. Receipts are kept for the books.'),
+      { code: 'shonchoy/invoice-has-payments' }
+    );
   }
   try {
-    await batch.commit();
+    await deleteDoc(doc(db, 'invoices', invoice.id));
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `invoices/${invoiceId}`);
+    handleFirestoreError(error, OperationType.DELETE, `invoices/${invoice.id}`);
   }
 }
 
@@ -1385,9 +1394,22 @@ export async function recordPaymentAtomic(
       const snap = await tx.get(invoiceRef);
       if (!snap.exists()) throw new Error('Invoice not found.');
       const invoice = snap.data();
-      if (invoice.paid) throw new Error('This invoice is already marked as paid.');
+      if (invoice.paid) {
+        throw Object.assign(new Error('This invoice is already marked as paid.'), {
+          code: 'shonchoy/invoice-settled',
+        });
+      }
+      // Work in whole poisha. A receipt may never take the invoice past its total.
+      const dueCents = Math.round(invoice.total * 100) - Math.round((invoice.amountPaid ?? 0) * 100);
+      if (Math.round(amount * 100) > dueCents) {
+        const remaining = Math.max(0, dueCents) / 100;
+        throw Object.assign(
+          new Error(`The payment is more than the ৳${remaining.toFixed(2)} still due on this invoice.`),
+          { code: 'shonchoy/payment-exceeds-due', details: { due: remaining } }
+        );
+      }
       const amountPaid = (Math.round((invoice.amountPaid ?? 0) * 100) + Math.round(amount * 100)) / 100;
-      const paid = amountPaid >= invoice.total;
+      const paid = Math.round(amountPaid * 100) >= Math.round(invoice.total * 100);
       tx.update(invoiceRef, {
         amountPaid, paid, lastPaymentId: paymentId,
         paymentMethod: paid ? body.method : '', updatedAt: serverTimestamp(),

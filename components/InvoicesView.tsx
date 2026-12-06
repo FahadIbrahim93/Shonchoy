@@ -1,4 +1,4 @@
-import { due } from '../services/invoiceBalance';
+import { collected, due } from '../services/invoiceBalance';
 import { invoiceCsvDate, toLocalDateString } from '../services/invoiceDates';
 import React, { useMemo, useState } from 'react';
 import {
@@ -437,14 +437,16 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                         >
                           <Eye size={15} />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteInvoice(inv.id)}
-                          title={t.delete}
-                          className="p-1.5 text-slate-400 hover:text-red-600 rounded-md hover:bg-slate-100"
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {collected(inv) === 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteInvoice(inv.id)}
+                            title={t.delete}
+                            className="p-1.5 text-slate-400 hover:text-red-600 rounded-md hover:bg-slate-100"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
