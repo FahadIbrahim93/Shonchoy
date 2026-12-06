@@ -50,3 +50,23 @@ test('duePoisha never goes negative and matches payment caps', () => {
   assert.equal(duePoisha(100, 100), 0);
   assert.equal(duePoisha(100, 120), 0);
 });
+
+test('ordinary two-decimal prices keep poisha totals stable under half-up VAT rounding', () => {
+  // Property-style samples: server VAT is launch-off (0), but the shared math
+  // must still match main's client formula when a rate is later re-enabled.
+  const prices = [0.01, 0.1, 1, 1.25, 9.99, 100, 250.5, 999.99];
+  const qtys = [1, 2, 3, 7];
+  const rates = [0, 5, 15];
+  for (const price of prices) {
+    for (const quantity of qtys) {
+      for (const rate of rates) {
+        const totals = computeInvoiceTotals([{ quantity, price }], rate);
+        const subtotal = Math.round(quantity * price * 100) / 100;
+        const vat = Math.round(subtotal * (normalizeVatRate(rate) / 100) * 100) / 100;
+        assert.equal(totals.subtotalPoisha, toPoisha(subtotal));
+        assert.equal(totals.vatPoisha, toPoisha(vat));
+        assert.equal(totals.totalPoisha, toPoisha(subtotal) + toPoisha(vat));
+      }
+    }
+  }
+});

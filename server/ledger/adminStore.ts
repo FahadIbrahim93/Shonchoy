@@ -284,7 +284,8 @@ export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
           itemId: line.itemId,
           quantity: Math.trunc(line.quantity),
         })),
-        vatRate: input.vatRate ?? 0,
+        // VAT is server-owned (launch: always 0; body vatRate is ignored).
+        vatRate: 0,
         paid: Boolean(input.paid),
         paymentMethod: input.paymentMethod ?? null,
         transactionId: input.transactionId
@@ -403,7 +404,7 @@ export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
             price: invItem.price,
           };
         });
-        const totals = computeInvoiceTotals(resolvedLines, input.vatRate ?? 0);
+        const totals = computeInvoiceTotals(resolvedLines, 0);
 
         if (input.expectedTotal !== undefined) {
           if (
@@ -936,13 +937,31 @@ export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
     async adjustStock(uid, input): Promise<AdjustStockResult> {
       const retryKey = invoiceRequestKey(input.requestId);
       const keyRef = db.doc(`users/${uid}/stockKeys/${retryKey}`);
-      const to = safeInt(input.quantity, 0, 10_000_000);
-      const payloadHash = fingerprint({
-        itemId: input.itemId,
-        quantity: to,
-        reason: input.reason,
-      });
       const kind = movementKindForAdjust(input.reason);
+      let payloadHash: string;
+      switch (input.reason) {
+        case 'damage':
+        case 'received':
+          payloadHash = fingerprint({
+            itemId: input.itemId,
+            reason: input.reason,
+            delta: Math.trunc(input.delta),
+          });
+          break;
+        case 'count':
+        case 'opening':
+          payloadHash = fingerprint({
+            itemId: input.itemId,
+            reason: input.reason,
+            expectedFrom: Math.trunc(input.expectedFrom),
+            quantity: Math.trunc(input.quantity),
+          });
+          break;
+        default: {
+          const _exhaustive: never = input;
+          return assertNever(_exhaustive);
+        }
+      }
 
       return db.runTransaction(async (tx) => {
         const marker = await tx.get(keyRef);
@@ -965,6 +984,64 @@ export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
         const snap = await tx.get(itemRef);
         const item = requireOwnerDoc(snap, uid, 'Inventory item not found.');
         const from = Math.trunc(Number(item.quantity));
+        if (!Number.isFinite(from) || from < 0) {
+          throw new LedgerError(
+            'shonchoy/invalid-request',
+            'Stock for this item is not a valid quantity.',
+            409
+          );
+        }
+
+        let to: number;
+        switch (input.reason) {
+          case 'damage':
+          case 'received': {
+            const delta = Math.trunc(input.delta);
+            if (input.reason === 'damage' && delta >= 0) {
+              throw new LedgerError(
+                'shonchoy/invalid-request',
+                'Damage adjustments require a negative delta.',
+                400
+              );
+            }
+            if (input.reason === 'received' && delta <= 0) {
+              throw new LedgerError(
+                'shonchoy/invalid-request',
+                'Received adjustments require a positive delta.',
+                400
+              );
+            }
+            to = from + delta;
+            if (to < 0) {
+              throw new LedgerError(
+                'shonchoy/insufficient-stock',
+                `Insufficient stock for adjustment (available: ${from}).`,
+                409,
+                { available: from, delta }
+              );
+            }
+            break;
+          }
+          case 'count':
+          case 'opening': {
+            const expectedFrom = Math.trunc(input.expectedFrom);
+            if (from !== expectedFrom) {
+              throw new LedgerError(
+                'shonchoy/stock-conflict',
+                `Stock changed since this count (expected ${expectedFrom}, found ${from}).`,
+                409,
+                { expectedFrom, actual: from }
+              );
+            }
+            to = safeInt(input.quantity, 0, 10_000_000);
+            break;
+          }
+          default: {
+            const _exhaustive: never = input;
+            return assertNever(_exhaustive);
+          }
+        }
+
         const hasMovement = await itemHasMovement(tx, db, input.itemId);
         seedOpeningIfNeeded(tx, db, {
           ownerId: uid,

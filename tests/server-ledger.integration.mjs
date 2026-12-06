@@ -193,6 +193,45 @@ test('server ledger: concurrent stock race, payment retry, cancel, keys, and cou
     (err) => isLedgerError(err) && err.code === 'shonchoy/key-conflict'
   );
 
+  // Stock count is compare-and-set: a concurrent sale must win over a stale count.
+  const stockShop = adminDb('stock-cas');
+  const stockOwner = `stock-${crypto.randomUUID()}`;
+  await stockShop.db.doc(`users/${stockOwner}`).set({ invoicePrefix: 'INV-2026' });
+  const stockItem = await seedLegacyItem(stockShop.db, stockOwner, {
+    name: 'Count widget',
+    sku: 'CNT-1',
+    quantity: 10,
+    price: 5,
+  });
+  const salePromise = stockShop.store.createSale(stockOwner, {
+    requestId: 'stock-sale',
+    customerName: 'Buyer',
+    items: [{ itemId: stockItem, quantity: 3 }],
+    paid: false,
+  });
+  await salePromise;
+  await assert.rejects(
+    () =>
+      stockShop.store.adjustStock(stockOwner, {
+        requestId: 'stale-count',
+        itemId: stockItem,
+        reason: 'count',
+        expectedFrom: 10,
+        quantity: 10,
+      }),
+    (err) => isLedgerError(err) && err.code === 'shonchoy/stock-conflict'
+  );
+  const afterSale = await stockShop.db.collection('items').doc(stockItem).get();
+  assert.equal(Number(afterSale.data()?.quantity), 7);
+  const received = await stockShop.store.adjustStock(stockOwner, {
+    requestId: 'receive-3',
+    itemId: stockItem,
+    reason: 'received',
+    delta: 3,
+  });
+  assert.equal(received.from, 7);
+  assert.equal(received.to, 10);
+
   const loops = Number(process.env.SERVER_LEDGER_COUNTER_LOOPS || 20);
   for (let i = 0; i < loops; i += 1) {
     const { db: cdb, store: cstore } = adminDb(`counter-${i}`);

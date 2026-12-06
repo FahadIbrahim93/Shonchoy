@@ -23,7 +23,7 @@ export const saleBodySchema = z.object({
     )
     .min(1)
     .max(50),
-  vatRate: z.number().finite().min(0).max(100).optional().default(0),
+  // Client vatRate is ignored; the server owns VAT (launch: always 0).
   paid: z.boolean(),
   paymentMethod: paymentMethod.optional(),
   transactionId: z.string().max(64).optional(),
@@ -43,12 +43,26 @@ export const cancelBodySchema = z.object({
   refundMethod: paymentMethod.optional(),
 });
 
-export const stockAdjustBodySchema = z.object({
+/** Count/opening: absolute quantity with expectedFrom compare-and-set. */
+const stockCountSchema = z.object({
   requestId,
   itemId: id,
+  reason: z.enum(['count', 'opening']),
+  expectedFrom: nonNegInt,
   quantity: nonNegInt,
-  reason: z.enum(['count', 'damage', 'received', 'opening']),
 });
+
+/** Damage/received: signed delta applied to live quantity. */
+const stockDeltaSchema = z.object({
+  requestId,
+  itemId: id,
+  reason: z.enum(['damage', 'received']),
+  delta: z.number().int().min(-10_000_000).max(10_000_000).refine((n) => n !== 0, {
+    message: 'delta must be non-zero',
+  }),
+});
+
+export const stockAdjustBodySchema = z.union([stockCountSchema, stockDeltaSchema]);
 
 export const createItemBodySchema = z.object({
   requestId,

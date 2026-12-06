@@ -27,7 +27,6 @@ export type SaleInput = {
   customerEmail?: string;
   customerAddress?: string;
   items: SaleLineInput[];
-  vatRate?: number;
   paid: boolean;
   paymentMethod?: PaymentMethod;
   transactionId?: string;
@@ -72,12 +71,20 @@ export type CancelResult = {
   replayed: boolean;
 };
 
-export type AdjustStockInput = {
-  requestId: string;
-  itemId: string;
-  quantity: number;
-  reason: StockAdjustReason;
-};
+export type AdjustStockInput =
+  | {
+      requestId: string;
+      itemId: string;
+      reason: 'count' | 'opening';
+      expectedFrom: number;
+      quantity: number;
+    }
+  | {
+      requestId: string;
+      itemId: string;
+      reason: 'damage' | 'received';
+      delta: number;
+    };
 
 export type AdjustStockResult = {
   itemId: string;
