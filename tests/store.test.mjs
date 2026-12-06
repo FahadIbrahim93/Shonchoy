@@ -79,3 +79,46 @@ test('an invoice with any recorded payment cannot be deleted', async () => {
   }
   await assert.rejects(deleteInvoiceWithoutPayments(unpaid, [{ id: 'p', invoiceId: 'a' }]), { code: 'shonchoy/invoice-has-payments' });
 });
+
+test('deleting an unpaid invoice restores its stock in one transaction', async () => {
+  rows.clear();
+  const item = { id: 'item', name: 'Fixture', sku: 'F', quantity: 5, price: 250, ownerId: 'merchant' };
+  rows.set('items/item', item);
+  const state = { items: [item], invoices: [], customers: [], payments: [] };
+  const sale = await createInvoiceAtomic('merchant', state, {
+    customerName: 'Synthetic', items: [{ itemId: 'item', quantity: 2 }], paid: false, vatRate: 0,
+  });
+  assert.equal(rows.get('items/item').quantity, 3);
+  await deleteInvoiceWithoutPayments(sale, []);
+  assert.equal(rows.has('invoices/' + sale.id), false);
+  assert.equal(rows.get('items/item').quantity, 5);
+  await assert.rejects(
+    deleteInvoiceWithoutPayments({ ...sale, paid: true, amountPaid: sale.total }, []),
+    { code: 'shonchoy/invoice-has-payments' }
+  );
+});
+
+test('a concurrent sale never observes half-restored stock while an unpaid invoice is deleted', async () => {
+  rows.clear();
+  const item = { id: 'item', name: 'Fixture', sku: 'F', quantity: 5, price: 100, ownerId: 'merchant' };
+  rows.set('items/item', item);
+  const state = { items: [item], invoices: [], customers: [], payments: [] };
+  const unpaid = await createInvoiceAtomic('merchant', state, {
+    customerName: 'Hold', items: [{ itemId: 'item', quantity: 2 }], paid: false, vatRate: 0,
+  });
+  assert.equal(rows.get('items/item').quantity, 3);
+  const live = { items: [{ ...item, quantity: 3 }], invoices: [unpaid], customers: [], payments: [] };
+  // Delete restores +2 while a sale takes the visible remaining 3. Whichever
+  // commits first, the other retries on the conflict and both succeed with
+  // stock ending at 2 — never a torn restore.
+  const attempts = await Promise.allSettled([
+    deleteInvoiceWithoutPayments(unpaid, []),
+    createInvoiceAtomic('merchant', live, {
+      customerName: 'Buyer', items: [{ itemId: 'item', quantity: 3 }], paid: true, vatRate: 0, paymentMethod: 'cash',
+    }),
+  ]);
+  assert.equal(attempts.filter((a) => a.status === 'fulfilled').length, 2);
+  assert.equal(rows.has('invoices/' + unpaid.id), false);
+  assert.equal(rows.get('items/item').quantity, 2);
+  assert.equal([...rows.keys()].filter((key) => key.startsWith('invoices/')).length, 1);
+});

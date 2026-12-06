@@ -1,38 +1,102 @@
 import type { NextFunction, Request, Response } from 'express';
+import type { Firestore } from 'firebase-admin/firestore';
 
-// A small fixed-window limiter kept in this process's memory. It bounds abuse
-// from one account on one server instance only. It is NOT a security boundary
-// on Vercel or any multi-instance host: each function instance keeps its own
-// counts, and a cold start resets them. A global limit needs a shared store,
-// which is a separate, approved change.
+export type RateLimitDecision =
+  | { ok: true }
+  | { ok: false; retryAfterSec: number };
+
+// Shared fixed-window counter used by every server instance. The document id is
+// uid + scope + window bucket, so two processes and a cold start share one count.
+export type RateLimitStore = {
+  consume(input: {
+    uid: string;
+    scope: string;
+    windowMs: number;
+    max: number;
+    now: number;
+  }): Promise<RateLimitDecision>;
+};
+
+function bucketId(uid: string, scope: string, bucket: number): string {
+  const raw = `${uid}_${scope}_${bucket}`;
+  return raw.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 700);
+}
+
+export function createMemoryRateLimitStore(): RateLimitStore {
+  const hits = new Map<string, { count: number; expiresAt: number }>();
+  return {
+    async consume({ uid, scope, windowMs, max, now }) {
+      const bucket = Math.floor(now / windowMs);
+      const id = bucketId(uid, scope, bucket);
+      if (hits.size > 10_000) {
+        for (const [key, value] of hits) if (value.expiresAt <= now) hits.delete(key);
+      }
+      const entry = hits.get(id);
+      const count = entry && entry.expiresAt > now ? entry.count : 0;
+      if (count >= max) {
+        return { ok: false, retryAfterSec: Math.max(1, Math.ceil(((bucket + 1) * windowMs - now) / 1000)) };
+      }
+      hits.set(id, { count: count + 1, expiresAt: (bucket + 1) * windowMs });
+      return { ok: true };
+    },
+  };
+}
+
+export function createFirestoreRateLimitStore(db: Firestore): RateLimitStore {
+  return {
+    async consume({ uid, scope, windowMs, max, now }) {
+      const bucket = Math.floor(now / windowMs);
+      const ref = db.collection('rateLimits').doc(bucketId(uid, scope, bucket));
+      const expiresAt = new Date((bucket + 1) * windowMs);
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const count = snap.exists ? Number(snap.data()?.count || 0) : 0;
+        if (count >= max) {
+          return {
+            ok: false as const,
+            retryAfterSec: Math.max(1, Math.ceil(((bucket + 1) * windowMs - now) / 1000)),
+          };
+        }
+        tx.set(ref, { count: count + 1, expiresAt, scope, uid }, { merge: true });
+        return { ok: true as const };
+      });
+    },
+  };
+}
+
+// Per-owner fixed-window limiter. Pass a shared store (Firestore or an in-memory
+// store that outlives one middleware instance) so counts survive process
+// restarts and multiple instances. Without a store, a private in-memory map is
+// used for local/unit paths only.
 export function createRateLimiter(options: {
   windowMs: number;
   max: number;
+  scope: string;
   key: (req: Request) => string | undefined;
   now?: () => number;
+  store?: RateLimitStore;
 }) {
-  const hits = new Map<string, { start: number; count: number }>();
+  const store = options.store ?? createMemoryRateLimitStore();
   const now = options.now ?? Date.now;
   return (req: Request, res: Response, next: NextFunction) => {
-    const key = options.key(req);
-    if (!key) return next();
-    const t = now();
-    // Drop expired windows so the map cannot grow without bound.
-    if (hits.size > 10_000) {
-      for (const [k, v] of hits) if (t - v.start >= options.windowMs) hits.delete(k);
-    }
-    const entry = hits.get(key);
-    if (!entry || t - entry.start >= options.windowMs) {
-      hits.set(key, { start: t, count: 1 });
-      return next();
-    }
-    entry.count += 1;
-    if (entry.count > options.max) {
-      const retryAfter = Math.ceil((entry.start + options.windowMs - t) / 1000);
-      res.setHeader('Retry-After', String(Math.max(1, retryAfter)));
-      return res.status(429).json({ error: 'Too many requests. Please wait and try again.' });
-    }
-    return next();
+    const uid = options.key(req);
+    if (!uid) return next();
+    store
+      .consume({
+        uid,
+        scope: options.scope,
+        windowMs: options.windowMs,
+        max: options.max,
+        now: now(),
+      })
+      .then((decision) => {
+        if (decision.ok === false) {
+          res.setHeader('Retry-After', String(decision.retryAfterSec));
+          return res.status(429).json({ error: 'Too many requests. Please wait and try again.' });
+        }
+        return next();
+      })
+      .catch(next);
   };
 }
 

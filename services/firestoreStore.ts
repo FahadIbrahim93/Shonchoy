@@ -1333,10 +1333,10 @@ export async function createInvoiceAtomic(
 }
 
 /**
- * Deletes an invoice that has no money recorded against it. Receipts are
- * permanent: an invoice with any payment (including one paid at sale time)
- * keeps its receipts and cannot be deleted from the browser. The rules
- * enforce the same thing.
+ * Deletes an invoice that has no money recorded against it and restores the
+ * stock it decremented, in one transaction. Receipts are permanent: an invoice
+ * with any payment (including one paid at sale time) keeps its receipts and
+ * cannot be deleted from the browser. The rules enforce the same payment guard.
  */
 export async function deleteInvoiceWithoutPayments(
   invoice: Invoice,
@@ -1349,8 +1349,59 @@ export async function deleteInvoiceWithoutPayments(
     );
   }
   try {
-    await deleteDoc(doc(db, 'invoices', invoice.id));
+    await runTransaction(db, async (tx) => {
+      const invoiceRef = doc(db, 'invoices', invoice.id);
+      const snap = await tx.get(invoiceRef);
+      if (!snap.exists()) return;
+
+      const data = snap.data();
+      if (data.paid || Number(data.amountPaid || 0) > 0) {
+        throw Object.assign(
+          new Error('This invoice has a recorded payment, so it cannot be deleted. Receipts are kept for the books.'),
+          { code: 'shonchoy/invoice-has-payments' }
+        );
+      }
+
+      const restoreByItem = new Map<string, number>();
+      for (const line of Array.isArray(data.items) ? data.items : []) {
+        const itemId = String(line?.itemId || '');
+        const qty = Math.trunc(Number(line?.quantity));
+        if (!itemId || !Number.isFinite(qty) || qty <= 0) {
+          throw new Error('This invoice has an incomplete line, so stock cannot be restored safely.');
+        }
+        restoreByItem.set(itemId, (restoreByItem.get(itemId) || 0) + qty);
+      }
+
+      const inventory = new Map<string, number>();
+      for (const [itemId, restore] of restoreByItem) {
+        const itemSnap = await tx.get(doc(db, 'items', itemId));
+        if (!itemSnap.exists()) {
+          throw Object.assign(
+            new Error('An inventory item from this invoice is missing, so stock cannot be restored.'),
+            { code: 'shonchoy/stock-restore-missing-item' }
+          );
+        }
+        const current = Math.trunc(Number(itemSnap.data().quantity));
+        if (!Number.isFinite(current) || current < 0) {
+          throw new Error('Stock for a restored item is not a valid quantity.');
+        }
+        inventory.set(itemId, current + restore);
+      }
+
+      // Firestore requires every transaction read to precede its first write.
+      for (const [itemId, quantity] of inventory) {
+        tx.update(doc(db, 'items', itemId), {
+          quantity,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      tx.delete(invoiceRef);
+    });
   } catch (error) {
+    if ((error as { code?: string })?.code === 'shonchoy/invoice-has-payments'
+      || (error as { code?: string })?.code === 'shonchoy/stock-restore-missing-item') {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.DELETE, `invoices/${invoice.id}`);
   }
 }
