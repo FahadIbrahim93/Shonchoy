@@ -98,14 +98,18 @@ test('payments are capped at the due, receipts are permanent, names never merge 
     await assert.rejects(upfront(140), denied, 'a paid-at-sale receipt above the total');
     await upfront(100);
 
-    // An invoice without money on it can still be deleted.
+    // An invoice without money on it can still be deleted, and its stock returns.
+    const stockBeforeUnpaid = (await getDoc(doc(db, 'items', item.id))).data().quantity;
     const unpaid = await store.createInvoiceAtomic(uid, stale, {
       customerName: 'Guard customer', customerPhone: '+880 1700-000001',
-      items: [{ itemId: item.id, quantity: 1 }], vatRate: 0, paid: false,
+      items: [{ itemId: item.id, quantity: 2 }], vatRate: 0, paid: false,
     });
     assert.equal(unpaid.customerId, invoice.customerId, 'a matching phone links the same customer');
+    assert.equal((await getDoc(doc(db, 'items', item.id))).data().quantity, stockBeforeUnpaid - 2);
     await store.deleteInvoiceWithoutPayments(unpaid, []);
     assert.equal((await own('invoices')).some((row) => row.id === unpaid.id), false);
+    assert.equal((await getDoc(doc(db, 'items', item.id))).data().quantity, stockBeforeUnpaid,
+      'deleting an unpaid invoice restores the exact quantities it decremented');
 
     // A repeated name without a phone asks instead of merging, from a stale snapshot.
     const stockBefore = (await getDoc(doc(db, 'items', item.id))).data().quantity;

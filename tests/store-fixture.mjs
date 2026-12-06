@@ -8,10 +8,15 @@ export const doc = (_, ...parts) => parts.join('/');
 export const serverTimestamp = () => new Date();
 export function writeBatch() {
   const writes = new Map();
+  const deletes = new Set();
   return {
-    set(key, value) { writes.set(key, value); },
-    update(key, patch) { writes.set(key, { ...rows.get(key), ...patch }); },
-    commit() { for (const [key, value] of writes) rows.set(key, value); },
+    set(key, value) { deletes.delete(key); writes.set(key, value); },
+    update(key, patch) { deletes.delete(key); writes.set(key, { ...rows.get(key), ...patch }); },
+    delete(key) { writes.delete(key); deletes.add(key); },
+    commit() {
+      for (const [key, value] of writes) rows.set(key, value);
+      for (const key of deletes) rows.delete(key);
+    },
   };
 }
 export async function runTransaction(_, callback) {

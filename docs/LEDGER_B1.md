@@ -62,7 +62,7 @@ B-1 builds the server ledger from the ledger PR B design (PR #31, rev 2) and mee
 
 ## Rate limits (C7)
 
-The limiter is the Firestore fixed-window code from PR #32 (commit `986c81f`), plus a fail policy per scope. Limits are counted per verified uid in `rateLimits/{uid}_{scope}_{bucket}`.
+The limiter is the Firestore fixed-window code from PR #32 (now on main as `b77b022`), plus a fail policy per scope. Limits are counted per verified uid in `rateLimits/{uid}_{scope}_{bucket}`.
 
 | Scope | Limit | If the limiter's store fails |
 | --- | --- | --- |
@@ -74,7 +74,7 @@ The limiter is the Firestore fixed-window code from PR #32 (commit `986c81f`), p
 
 - **Logging.** A failure logs `{"event":"ratelimit-unavailable","scope",…,"uidHash"}`, a 16-hex sha256 prefix rather than the uid.
 - **Outside the ledger transaction.** The limiter is middleware with its own short transaction, so a limiter failure can't abort or retry a sale.
-- **Restore.** PR A's in-memory limiter is removed. Restore uses the Firestore limiter.
+- **Restore.** #32 (merged to main as `b77b022`) already replaced PR A's in-memory limiter on restore and the advisor. B-1 keeps restore on the Firestore limiter through the `server/app.ts` refactor, adds the fail policy (closed), and tests that the sixth restore in the window is refused after a restart.
 
 ## Vercel (C3)
 
@@ -90,4 +90,5 @@ The limiter is the Firestore fixed-window code from PR #32 (commit `986c81f`), p
   - customers: `archived`, `archivedAt`;
   - invoices: `cancelled`, `cancelledAt`, `creditNoteId`, `creditNoteNumber`.
 - **Effect.** The browser rules in B-1 list allowed fields with `hasOnly`, so the old browser path is refused if it edits a document carrying one of these fields. It fails safe and is refused rather than corrupted. B-2's rules allow these fields as server-owned.
+- **Main's browser delete (#32) cannot double-restock.** It restores stock when it deletes an unpaid invoice. Because a server-touched item carries `lastMovementId`, the unchanged rules refuse that item update, so the browser transaction aborts. The invoice is kept and nothing is restocked twice. `tests/ledger-coexistence.integration.mjs` covers this for both a server-cancelled and an open server sale. B-2 removes browser invoice delete in favour of cancel.
 - **No browser reads yet.** New server collections (`creditNotes`, `stockMovements`, `auditEvents`, the key stores and `rateLimits`) have no rules yet, so the browser can't read them (default deny).

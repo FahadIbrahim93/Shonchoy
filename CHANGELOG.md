@@ -5,7 +5,7 @@ All notable changes to Shonchoy are listed here, newest first, in the style of [
 ## [Unreleased]
 
 ### Added
-- Ledger PR B-1 (review, unmerged): additive server ledger routes with numbered credit notes, stock movements and audit events, server-owned VAT and poisha rounding, a shared Firestore rate limiter (from #32) with per-scope fail policy, the Vercel function entry with a fail-closed guard, and a real Auth-emulator ID-token CI test. Not called by the browser yet; rules unchanged. See [docs/LEDGER_B1.md](docs/LEDGER_B1.md).
+- Ledger PR B-1 (review, unmerged): additive server ledger routes with numbered credit notes, stock movements and audit events, server-owned VAT and poisha rounding, the shared Firestore rate limiter (#32) extended to the ledger routes with a per-scope fail policy, the Vercel function entry with a fail-closed guard, and a real Auth-emulator ID-token CI test. Not called by the browser yet; rules unchanged. See [docs/LEDGER_B1.md](docs/LEDGER_B1.md).
 - Fail-closed staging Firebase guard: staging builds and the Express runtime must name a distinct staging project through environment variables and refuse the production project ([#25](https://github.com/FahadIbrahim93/Shonchoy/pull/25), 2026-12-05; originally #20). Verified locally only.
 - Simple day-end report on the Payments screen, using Asia/Dhaka days and a CSV download ([#16](https://github.com/FahadIbrahim93/Shonchoy/pull/16), 2026-12-05).
 - Product-first Quick Sale for cash checkout ([#21](https://github.com/FahadIbrahim93/Shonchoy/pull/21), 2026-12-05).
