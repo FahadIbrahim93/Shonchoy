@@ -6,21 +6,22 @@ This is the pickup list for remaining work. Each package is written so an AI age
 
 Dates are in Asia/Dhaka. This document describes the plan as of 7 December 2026. It is not evidence that a gate has passed. **Gate 5 (hosted rehearsal) is still unverified.** No production deployment has been made.
 
-Related reading: [pilot readiness](PILOT_READINESS.md), [hosted release runbook](HOSTED_RELEASE.md), [staging Firebase](STAGING_FIREBASE.md), and the ledger PR B design in [draft #31](https://github.com/FahadIbrahim93/Shonchoy/pull/31) (revision 2).
+Related reading: [pilot readiness](PILOT_READINESS.md), [hosted release runbook](HOSTED_RELEASE.md), [staging Firebase](STAGING_FIREBASE.md), the ledger PR B design in [draft #31](https://github.com/FahadIbrahim93/Shonchoy/pull/31) (revision 2), the [principal audit @ b77b022](AUDIT_2026-12-06.md), and the [scorecard plan to ≥ 9/10](SCORECARD_TO_NINE.md).
 
 ---
 
 ## Current status (7 December 2026)
 
-- **`main`** is [`b77b022`](https://github.com/FahadIbrahim93/Shonchoy/commit/b77b022), which includes ledger PR A ([#27](https://github.com/FahadIbrahim93/Shonchoy/pull/27)) and [#32](https://github.com/FahadIbrahim93/Shonchoy/pull/32) (client-side restock when an unpaid invoice is deleted, plus a shared Firestore rate limiter).
-- **The #31 design passed (revision 2).** Build ledger work from that design, not from earlier drafts. Invoices are never deleted: a mistake is cancelled with a numbered credit note, with restock, a stock movement and an audit event, written by the server. The host stays Vercel. Staging uses a Firebase project **different from** the public production ID `gen-lang-client-0316658005`, supplied only through the #25 env vars, never hard-coded. VAT mode stays off. The AI advisor stays off. Workspace screens stay in the app.
-- **B-1 is in progress.** The B-1 PR is due by 10 December. Do not start a second B-1 branch.
-- **#32 is already on `main`.** B-1 should extend the limiter already in the tree (per-scope fail policy, extra ledger scopes, and the restart test), not re-implement it from scratch. The #32 delete-and-restock path conflicts with the settled credit-note rule. B-2 still replaces Delete with Cancel and closes issue #28 that way. Do not treat the #32 delete path as the long-term fix.
+- **`main`** is [`b77b022`](https://github.com/FahadIbrahim93/Shonchoy/commit/b77b022), which includes ledger PR A ([#27](https://github.com/FahadIbrahim93/Shonchoy/pull/27)) and [#32](https://github.com/FahadIbrahim93/Shonchoy/pull/32) (client-side restock when an unpaid invoice is deleted, plus a shared Firestore rate limiter). Post-merge CI [47716487149](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47716487149) is green. Local verify on that SHA: **50/50** unit tests; emulator suite **15** cases pass.
+- **Principal audit (6 Dec)** scored overall **5.9/10** on `b77b022` ([AUDIT_2026-12-06.md](AUDIT_2026-12-06.md)). Critical residual risk: rules still allow fabricated invoice totals and unpaid deletes without stock restore. The path to every dimension ≥ 9/10 is [SCORECARD_TO_NINE.md](SCORECARD_TO_NINE.md) (roadmap packages B/C/D/E/F plus accelerations N1–N4 for god-file splits, lazy chunks, listener paging, and structured ledger logs).
+- **The #31 design passed (revision 2).** Build ledger work from that design, not from earlier drafts. Invoices are never deleted: a mistake is cancelled with a numbered credit note, with restock, a stock movement and an audit event, written by the server. The host stays Vercel. Staging uses a Firebase project **different from** the public production ID `gen-lang-client-0316658005`, supplied only through the #25 env vars, never hard-coded. VAT mode stays off. The AI advisor stays off. Workspace screens stay in the app until E3.
+- **B-1 is the next engineering build.** Due by 10 December. **Do not start a second B-1 branch** — take the single implementation branch from current `main` against #31 rev 2. No B-1 code was on `origin` when this status line was written; the builder who opens `cursor/ledger-b1-server-*` owns B-1.
+- **#32 is already on `main`.** B-1 should extend the limiter already in the tree (per-scope fail policy, extra ledger scopes, and the restart test), not re-implement it from scratch. The #32 delete-and-restock path conflicts with the settled credit-note rule. B-2 still replaces Delete with Cancel and closes issue #28 that way. Do not treat the #32 delete path as the long-term fix. Issues **#28** and **#29** were closed after #32; reopen or comment them open for B-1/B-2 if trackers must stay accurate until B11.
 - Draft [#15](https://github.com/FahadIbrahim93/Shonchoy/pull/15) (Workspace narrowing) stays unmerged and unused. The Docs, Gmail, Calendar and Tasks screens remain in the app.
 - A dedicated staging Firebase project has been created but is **not yet configured**. The Vercel project `shonchoy-staging` has no deployment and no env vars in the last recorded check. Do not write the staging project ID, keys, or env **values** into the repo; use placeholders such as `<isolated-firebase-project>`.
-- Issues still open until later packages close them: **#28** (stock restore on a cancelled sale — closes with B-2 credit notes), **#29** (limiter as a real boundary on Vercel — extend in B-1), **#30** (repeat-customer picker and Bangla copy with a real owner).
+- Issue **#30** (repeat-customer picker and Bangla copy with a real owner) stays open until E6.
 
-**Deferred past the 1 January launch** (do not take these as launch blockers): PR C (offline Quick Sale / outbox, receipt text and print/share, performance and paging, the 120-day day-end window); payment-gateway automation (billing at launch is manual bKash/Nagad); VAT/Mushak mode; the AI advisor; Bangla on secondary screens; Workspace narrowing and Google scope verification; in-app entitlement enforcement as a hard launch item (stretch before launch, hard date 10 January); first real-shop onboarding (from 2 January, only with Fahad's OK).
+**Deferred past the 1 January launch** in the base roadmap (do not take these as launch blockers unless SCORECARD N1–N4 pulled them forward for a literal ≥ 9 on every audit dimension): PR C remainder (offline Quick Sale / outbox, receipt text and print/share, 120-day day-end window); payment-gateway automation (billing at launch is manual bKash/Nagad); VAT/Mushak mode; the AI advisor; Bangla on secondary screens; Workspace narrowing and Google scope verification; in-app entitlement enforcement as a hard launch item (stretch before launch, hard date 10 January); first real-shop onboarding (from 2 January, only with Fahad's OK).
 
 ---
 
@@ -139,7 +140,11 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 | F6 | Entitlement banner and server-side write check | B7, F5 | Stretch 24 Dec (**hard 10 Jan**) | ⚪ for launch | **Yes** (merge) |
 | F7 | Tax and bookkeeping check | — | 30 Dec | 🟡 | **Yes** |
 | F8 | Admin `plan:set` tool and gateway automation | first 15–20 shops | after launch | ⚪ | **Yes** (money) |
-| POST-1 | PR C: receipts, performance, paging, 120-day window | after launch | after 1 Jan | ⚪ | **Yes** (merge) |
+| N1 | Split WorkspaceView / Modals god files | B4 parallel | 18 Dec (26 Dec) | 🟡 (≥9 code quality) | **Yes** (merge) |
+| N2 | Lazy routes + Vite chunks | #31 passed | 22 Dec (26 Dec) | 🟡 (≥9 performance) | **Yes** (merge) |
+| N3 | Invoice/payment listener window or paging | B4 | before prod freeze | 🟡 (≥9 performance) | **Yes** (merge; indexes with C1) |
+| N4 | Structured ledger request logs | B1 | with B1/B3 | 🟡 (≥9 ops) | **Yes** (merge) |
+| POST-1 | PR C: receipts, performance remainder, 120-day window | after launch | after 1 Jan | ⚪ | **Yes** (merge) |
 | POST-2 | Offline Quick Sale / outbox, only after the lost-sale fix | after launch, unless E6 forces a recut | after 1 Jan (or 15 Jan if brought forward) | ⚪ | **Yes** (merge; recut with Fahad) |
 | POST-3 | Payment gateway automation (bKash PGW, Subscriptions, SSLCommerz) | after launch | ~15–20 paying shops | ⚪ | **Yes** (money) |
 | POST-4 | VAT / Mushak mode | after launch | after consultant review | ⚪ | **Yes** |
