@@ -143,6 +143,7 @@ function invoiceFromRecord(id: string, data: Record<string, unknown>): Invoice {
       method === 'bkash' || method === 'nagad' || method === 'cash'
         ? method
         : undefined,
+    ...(data.cancelled === true ? { cancelled: true, creditNoteNumber: String(data.creditNoteNumber || '') } : {}),
     createdAt: toIsoString(data.createdAt),
   };
 }
@@ -537,6 +538,7 @@ export function subscribeOwnerStore(
             method === 'bkash' || method === 'nagad' || method === 'cash'
               ? method
               : undefined,
+          ...(data.cancelled === true ? { cancelled: true, creditNoteNumber: String(data.creditNoteNumber || '') } : {}),
           createdAt: toIsoString(data.createdAt),
         };
       });

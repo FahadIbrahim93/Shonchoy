@@ -70,6 +70,23 @@ export interface Invoice {
   total: number;
   paid: boolean;
   paymentMethod?: PaymentMethod;
+  /** Set only by the server ledger's cancel route (a numbered credit note). A legacy invoice without it is not cancelled. */
+  cancelled?: boolean;
+  creditNoteNumber?: string;
+  createdAt: string;
+}
+
+/** A numbered credit note (CN-1001...) written by the server ledger's cancel route. */
+export interface CreditNote {
+  id: string;
+  number: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  /** The cancelled invoice's total (taka). */
+  total: number;
+  /** Money that had been collected and is refunded (taka). */
+  collected: number;
+  refundMethod: PaymentMethod | '';
   createdAt: string;
 }
 

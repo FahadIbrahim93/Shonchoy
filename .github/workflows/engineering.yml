@@ -25,6 +25,11 @@ jobs:
           curl --fail --retry 3 -o "$jar" https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar
           echo "9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d  $jar" | sha256sum --check
           bash scripts/test-firestore-ci.sh "$jar" "$RUNNER_TEMP/firestore-ci"
+      - name: Real ID-token test (Auth emulator, pinned firebase-tools@15.38.1)
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8713
+          FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
+        run: bash scripts/test-auth-ci.sh "$RUNNER_TEMP/firestore-emulator.jar" "$RUNNER_TEMP/firestore-ci"
       - name: Upload failed emulator logs
         if: failure()
         uses: actions/upload-artifact@v4

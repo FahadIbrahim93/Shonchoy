@@ -25,7 +25,14 @@ try {
   }
   const denied = await fetch('http://127.0.0.1:' + port + '/api/v1/restore', { method: 'POST' });
   assert.equal(denied.status, 401);
-  console.log('Production home, deep link, security headers and restore authentication passed.');
+  const health = await fetch('http://127.0.0.1:' + port + '/api/health');
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { ok: true });
+  for (const route of ['/api/v1/ledger/sales', '/api/v1/ledger/payments', '/api/v1/ledger/stock-adjustments', '/api/v1/ledger/items']) {
+    const ledger = await fetch('http://127.0.0.1:' + port + route, { method: 'POST' });
+    assert.equal(ledger.status, 401, route);
+  }
+  console.log('Production home, deep link, security headers, health, and restore and ledger authentication passed.');
 } finally {
   child.kill();
   await stopped;
