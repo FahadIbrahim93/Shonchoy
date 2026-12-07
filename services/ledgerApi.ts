@@ -1,5 +1,3 @@
-import { auth } from './firebase';
-
 export type LedgerApiError = Error & {
   code: string;
   status?: number;
@@ -26,26 +24,16 @@ async function readJson(response: Response): Promise<Record<string, unknown>> {
 }
 
 /**
- * Authenticated POST to `/api/v1/ledger/*`. Keeps `requestId` on the caller;
- * maps transport failures to `shonchoy/server-unavailable` for the server-down banner.
+ * Authenticated POST to `/api/v1/ledger/*`. The caller supplies the Firebase ID
+ * token so this module has no `./firebase` import (emulator fixtures only hook
+ * that binding for `firestoreStore.ts`).
  */
 export async function ledgerPost<T>(
   path: string,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  idToken: string
 ): Promise<T> {
-  const user = auth.currentUser;
-  if (!user) {
-    throw apiError(
-      'shonchoy/unauthorized',
-      'Your session has expired. Sign in again.',
-      401
-    );
-  }
-
-  let idToken: string;
-  try {
-    idToken = await user.getIdToken();
-  } catch {
+  if (!idToken) {
     throw apiError(
       'shonchoy/unauthorized',
       'Your session has expired. Sign in again.',
@@ -133,27 +121,46 @@ export type ArchiveApiResult = {
   replayed: boolean;
 };
 
+type TokenFn = () => Promise<string>;
+
+let resolveIdToken: TokenFn = async () => {
+  throw apiError(
+    'shonchoy/unauthorized',
+    'Your session has expired. Sign in again.',
+    401
+  );
+};
+
+/** Wired once from firestoreStore so ledger calls reuse the same auth binding. */
+export function bindLedgerAuth(getIdToken: TokenFn): void {
+  resolveIdToken = getIdToken;
+}
+
+async function post<T>(path: string, body: Record<string, unknown>): Promise<T> {
+  return ledgerPost<T>(path, body, await resolveIdToken());
+}
+
 export const ledgerApi = {
   createSale: (body: Record<string, unknown>) =>
-    ledgerPost<SaleApiResult>('/api/v1/ledger/sales', body),
+    post<SaleApiResult>('/api/v1/ledger/sales', body),
   recordPayment: (body: Record<string, unknown>) =>
-    ledgerPost<PaymentApiResult>('/api/v1/ledger/payments', body),
+    post<PaymentApiResult>('/api/v1/ledger/payments', body),
   cancelInvoice: (invoiceId: string, body: Record<string, unknown>) =>
-    ledgerPost<CancelApiResult>(
+    post<CancelApiResult>(
       `/api/v1/ledger/invoices/${encodeURIComponent(invoiceId)}/cancel`,
       body
     ),
   adjustStock: (body: Record<string, unknown>) =>
-    ledgerPost<StockAdjustApiResult>('/api/v1/ledger/stock-adjustments', body),
+    post<StockAdjustApiResult>('/api/v1/ledger/stock-adjustments', body),
   createItem: (body: Record<string, unknown>) =>
-    ledgerPost<CreateItemApiResult>('/api/v1/ledger/items', body),
+    post<CreateItemApiResult>('/api/v1/ledger/items', body),
   archiveItem: (id: string, body: Record<string, unknown>) =>
-    ledgerPost<ArchiveApiResult>(
+    post<ArchiveApiResult>(
       `/api/v1/ledger/items/${encodeURIComponent(id)}/archive`,
       body
     ),
   archiveCustomer: (id: string, body: Record<string, unknown>) =>
-    ledgerPost<ArchiveApiResult>(
+    post<ArchiveApiResult>(
       `/api/v1/ledger/customers/${encodeURIComponent(id)}/archive`,
       body
     ),

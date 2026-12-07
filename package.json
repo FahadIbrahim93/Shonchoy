@@ -11,7 +11,7 @@
     "lint": "tsc --noEmit",
     "lint:rules": "eslint firestore.rules",
     "test": "SHONCHOY_CLIENT_LEDGER=1 node --test tests/*.test.mjs",
-    "test:emulator": "SHONCHOY_CLIENT_LEDGER=1 node --test tests/owner-ledger.integration.mjs tests/invoice-numbering.integration.mjs tests/invoice-form-sequence.integration.mjs tests/invoice-counter-recovery.integration.mjs tests/day-end-report.integration.mjs tests/pilot-gates.integration.mjs tests/money-guards.integration.mjs tests/server-ledger.integration.mjs tests/rate-limit.integration.mjs tests/rules-deny.integration.mjs",
+    "test:emulator": "node --import ./scripts/set-client-ledger.mjs --test tests/owner-ledger.integration.mjs tests/invoice-numbering.integration.mjs tests/invoice-form-sequence.integration.mjs tests/invoice-counter-recovery.integration.mjs tests/day-end-report.integration.mjs tests/pilot-gates.integration.mjs tests/money-guards.integration.mjs tests/server-ledger.integration.mjs tests/rate-limit.integration.mjs tests/rules-deny.integration.mjs",
     "test:auth-emulator": "node --test tests/auth-token.integration.mjs",
     "check:invariants": "tsx scripts/check-invariants.ts",
     "verify": "npm run lint && npm run lint:rules && npm test && npm run build && node scripts/smoke-production.mjs"

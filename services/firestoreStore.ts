@@ -35,13 +35,31 @@ import type {
 } from '../types';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { resolveInvoiceCustomer } from './customerMatch.ts';
-import { ledgerApi } from './ledgerApi.ts';
+import { bindLedgerAuth, ledgerApi } from './ledgerApi.ts';
 
 /** Unit/emulator suites keep the client write path until they are re-pointed. */
 function useServerLedger(): boolean {
   if (process.env.SHONCHOY_CLIENT_LEDGER === '1') return false;
   return Boolean(auth.currentUser);
 }
+
+bindLedgerAuth(async () => {
+  const user = auth.currentUser;
+  if (!user) {
+    throw Object.assign(new Error('Your session has expired. Sign in again.'), {
+      code: 'shonchoy/unauthorized',
+      status: 401,
+    });
+  }
+  try {
+    return await user.getIdToken();
+  } catch {
+    throw Object.assign(new Error('Your session has expired. Sign in again.'), {
+      code: 'shonchoy/unauthorized',
+      status: 401,
+    });
+  }
+});
 
 function makeId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID()}`;
