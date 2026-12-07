@@ -325,6 +325,7 @@ function defaultUserProfileFields(userEmail: string) {
     paymentTermsDays: 7,
     invoiceTemplateStyle: 'classic' as InvoiceTemplateStyle,
     showCustomerAddressOnInvoice: true,
+    workspaceScreensEnabled: false,
     linkedSpreadsheetId: '',
     driveFolderId: '',
   };
@@ -367,6 +368,8 @@ function mapUserProfileDoc(
       typeof data.showCustomerAddressOnInvoice === 'boolean'
         ? data.showCustomerAddressOnInvoice
         : defaults.showCustomerAddressOnInvoice,
+    // Strict true only — missing / legacy profiles stay launch-default-off.
+    workspaceScreensEnabled: data.workspaceScreensEnabled === true,
     linkedSpreadsheetId: sanitizeGoogleResourceId(data.linkedSpreadsheetId),
     driveFolderId: sanitizeGoogleResourceId(data.driveFolderId),
     createdAt: toIsoString(data.createdAt),
@@ -451,6 +454,7 @@ export async function ensureUserProfile(user: User): Promise<void> {
         typeof raw.showCustomerAddressOnInvoice === 'boolean'
           ? raw.showCustomerAddressOnInvoice
           : defaults.showCustomerAddressOnInvoice,
+      workspaceScreensEnabled: raw.workspaceScreensEnabled === true,
       linkedSpreadsheetId: sanitizeGoogleResourceId(raw.linkedSpreadsheetId),
       driveFolderId: sanitizeGoogleResourceId(raw.driveFolderId),
     };
@@ -747,6 +751,9 @@ export async function updateUserBusinessProfile(
     payload.showCustomerAddressOnInvoice = Boolean(
       updates.showCustomerAddressOnInvoice
     );
+  }
+  if (updates.workspaceScreensEnabled !== undefined) {
+    payload.workspaceScreensEnabled = Boolean(updates.workspaceScreensEnabled);
   }
   if (updates.linkedSpreadsheetId !== undefined) {
     payload.linkedSpreadsheetId = sanitizeGoogleResourceId(

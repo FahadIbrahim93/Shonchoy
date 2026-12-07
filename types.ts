@@ -152,6 +152,8 @@ export interface UserBusinessProfile {
   paymentTermsDays: number;
   invoiceTemplateStyle: InvoiceTemplateStyle;
   showCustomerAddressOnInvoice: boolean;
+  /** Launch opt-in for Workspace hub + consent surfaces. Default false (E3). */
+  workspaceScreensEnabled: boolean;
   linkedSpreadsheetId: string;
   driveFolderId: string;
   createdAt: string;
