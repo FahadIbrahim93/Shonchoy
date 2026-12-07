@@ -2,7 +2,12 @@ import path from 'path';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { firebaseClientDefines, STAGING_MARKER_FILE } from './services/firebaseTarget.ts';
+import hostedConfig from './firebase-applet-config.json' with { type: 'json' };
+import {
+  firebaseClientDefines,
+  PRODUCTION_MARKER_FILE,
+  STAGING_MARKER_FILE,
+} from './services/firebaseTarget.ts';
 
 export default defineConfig(({ mode }) => {
   const fileEnv = loadEnv(mode, process.cwd(), '');
@@ -17,7 +22,7 @@ export default defineConfig(({ mode }) => {
       SHONCHOY_ALLOW_HOSTED_FIREBASE: pick('SHONCHOY_ALLOW_HOSTED_FIREBASE'),
       FIRESTORE_EMULATOR_HOST: pick('FIRESTORE_EMULATOR_HOST'),
       FIREBASE_AUTH_EMULATOR_HOST: pick('FIREBASE_AUTH_EMULATOR_HOST'),
-  });
+    });
   const stageProjectId = JSON.parse(define.__SHONCHOY_STAGE_PROJECT_ID__);
   return {
     define,
@@ -27,13 +32,28 @@ export default defineConfig(({ mode }) => {
       hmr: false,
     },
     plugins: [react(), tailwindcss(), {
-      name: 'shonchoy-staging-target',
+      name: 'shonchoy-firebase-target-markers',
       apply: 'build',
       generateBundle() {
-        if (stageProjectId) this.emitFile({
-          type: 'asset', fileName: STAGING_MARKER_FILE,
-          source: JSON.stringify({ projectId: stageProjectId, databaseId: JSON.parse(define.__SHONCHOY_STAGE_DATABASE_ID__) }),
-        });
+        if (stageProjectId) {
+          this.emitFile({
+            type: 'asset', fileName: STAGING_MARKER_FILE,
+            source: JSON.stringify({
+              projectId: stageProjectId,
+              databaseId: JSON.parse(define.__SHONCHOY_STAGE_DATABASE_ID__),
+            }),
+          });
+          return;
+        }
+        if (mode === 'production') {
+          this.emitFile({
+            type: 'asset', fileName: PRODUCTION_MARKER_FILE,
+            source: JSON.stringify({
+              projectId: hostedConfig.projectId,
+              databaseId: hostedConfig.firestoreDatabaseId,
+            }),
+          });
+        }
       },
     }],
     resolve: {

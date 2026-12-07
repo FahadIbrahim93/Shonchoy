@@ -1,11 +1,32 @@
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout } from 'node:timers/promises';
+import hostedConfig from '../firebase-applet-config.json' with { type: 'json' };
+import { HOSTED_PROJECT_ID, PRODUCTION_MARKER_FILE } from '../services/firebaseTarget.ts';
 
 const port = process.env.SMOKE_PORT ?? '18724';
+assert.deepEqual(JSON.parse(readFileSync(`dist/${PRODUCTION_MARKER_FILE}`, 'utf8')), {
+  projectId: HOSTED_PROJECT_ID,
+  databaseId: hostedConfig.firestoreDatabaseId,
+});
+// Ephemeral RSA PEM so Admin cert() accepts the JSON. Never used against hosted APIs.
+const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const smokeAdmin = {
+  type: 'service_account',
+  project_id: HOSTED_PROJECT_ID,
+  client_email: `smoke@${HOSTED_PROJECT_ID}.iam.gserviceaccount.com`,
+  private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+};
 const child = spawn(process.execPath, ['server.ts'], {
-  env: { ...process.env, PORT: port, NODE_ENV: 'production' },
+  env: {
+    ...process.env,
+    PORT: port,
+    NODE_ENV: 'production',
+    SHONCHOY_PROD_ADMIN_CREDENTIALS_JSON: JSON.stringify(smokeAdmin),
+  },
   stdio: 'inherit',
 });
 const stopped = once(child, 'exit');

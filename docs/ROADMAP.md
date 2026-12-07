@@ -69,7 +69,7 @@ Never trim from the launch cut: stock-quantity writes through the server, credit
 
 ## Known risks (not already closed)
 
-1. **No production credential path on `main`.** Only the staging branch loads an Admin credential (`SHONCHOY_STAGING_ADMIN_CREDENTIALS_JSON`). The production path expects Application Default Credentials, which Vercel does not provide. B5 adds a fail-closed production loader.
+1. **Production credential path (B5).** Staging uses `SHONCHOY_STAGING_ADMIN_CREDENTIALS_JSON`. Production Express loads `SHONCHOY_PROD_ADMIN_CREDENTIALS_JSON` fail-closed (see [PRODUCTION_FIREBASE.md](PRODUCTION_FIREBASE.md)); ADC alone is not accepted. Landed on the B-2 branch pending Fahad merge (B7).
 2. **Vercel SSO on `shonchoy-staging`** can block a tester who is not on the Vercel team. Decide a protection-bypass link for the rehearsal, or have Fahad run it on his device. The public production URL must not sit behind Vercel SSO; the app's own sign-in is the gate.
 3. **bKash account lead time.** Fahad opens a bKash Personal Retail Account by 9 December. Approval can take days to weeks.
 4. **Vercel packaging is unproven** until a real preview exists (Express as one function, assets in `public/**`, staging marker included). That is why C0 exists, and why it needs Fahad's approval.
