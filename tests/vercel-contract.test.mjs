@@ -14,6 +14,18 @@ test('vercel.json disables Git auto-deploy and has no deploy hooks', () => {
   assert.equal(raw.env, undefined);
   assert.equal(raw.aliases, undefined);
   assert.ok(Array.isArray(raw.rewrites));
+  // Static SPA is platform-served (serveSpa:false); mirror Express report-only headers.
+  const spaHeaders = raw.headers?.find((entry) => entry.source === '/((?!api/).*)')?.headers;
+  assert.ok(Array.isArray(spaHeaders));
+  assert.ok(spaHeaders.some((h) => h.key === 'X-Frame-Options' && h.value === 'DENY'));
+  assert.ok(
+    spaHeaders.some(
+      (h) =>
+        h.key === 'Content-Security-Policy-Report-Only' &&
+        typeof h.value === 'string' &&
+        h.value.includes("frame-ancestors 'none'")
+    )
+  );
   // Bundled ESM entry (scripts/bundle-vercel-api.mjs); markers are fs-read at runtime.
   const includeFiles = raw.functions?.['api/index.js']?.includeFiles;
   assert.equal(typeof includeFiles, 'string');

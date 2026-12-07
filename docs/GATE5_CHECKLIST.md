@@ -67,15 +67,30 @@ A miss is **FAIL** or **BLOCKED**, never a silent skip. Defects → C4 fix PRs �
 
 ---
 
-## 3. Current blockers (update when staging moves)
+## 3. Current status (update when staging moves)
 
-As of PR [#50](https://github.com/FahadIbrahim93/Shonchoy/pull/50) smoke against READY deploy `dpl_mX4s7R5ZaGdW3oWfqznTk1pdpznx` (SHA `920621a`, 7 Dec 2026 UTC):
+### C0 green — 7 Dec 2026 UTC · tip `c7cda17` · deploy `dpl_44giZSihbS8Z82Cw49swGTUpksiL`
 
-1. **Antigravity / A4:** Staging Firebase console still needs Google sign-in, authorized domain, and public web config out-of-band (not proven by this deploy).
-2. **Antigravity / C0 — packaging root cause (runtime logs):** `/api/health` 500 was `ERR_MODULE_NOT_FOUND: Cannot find module '/var/task/server/app.ts'` — Vercel compiled `api/index.ts` → `api/index.js` but left the `.ts` import and did not ship `server/`. Fix on this branch: bundle `api/entry.ts` → `api/index.js` during `npm run build`, `includeFiles` for staging/production markers, `engines.node=24.x`. After redeploy of this SHA, re-smoke.
-3. **Antigravity / C0 — env still required:** Preview must set staging target + client config + `SHONCHOY_STAGING_ADMIN_CREDENTIALS_JSON` (see [STAGING_FIREBASE.md](STAGING_FIREBASE.md)). An earlier READY deploy built the **production** marker when staging env was missing; a later deploy can show the staging marker and still 500 until packaging is fixed.
-4. **Protection:** Anonymous hit on the raw deployment host returns **302** Vercel Authentication (expected). Agents need an approved bypass or authorized session for repeatable smoke after C0 is fixed.
-5. **Fahad / C1:** Hosted rules/indexes not deployed to staging; production untouched.
-6. **Fahad / C3–C5:** Two synthetic Google owners; Quick Sale / restore / server-down; sign-off — still blocked until C0 is green.
+| Field | Value |
+| --- | --- |
+| Candidate SHA | [`c7cda173e3758f359c9c9f9cbc8f681efabec1b2`](https://github.com/FahadIbrahim93/Shonchoy/commit/c7cda173e3758f359c9c9f9cbc8f681efabec1b2) (`main` after #50+#52+#53) |
+| Deployment | `dpl_44giZSihbS8Z82Cw49swGTUpksiL` · **READY** · project `shonchoy-staging` · Vercel target **preview** (`null`, not prod) |
+| Preview URL | `https://shonchoy-staging-3d9dfyfqm-hopetheorybd-2156s-projects.vercel.app` |
+| `/api/health` | **200** `{"ok":true}` |
+| Unauth API | `/api/v1/restore` + `/api/v1/ledger/sales` → **401** |
+| SPA | `/` + `/invoices` → **200** with `#root` |
+| Express headers on health | `X-Frame-Options: DENY` + CSP report-only with `frame-ancestors 'none'` |
+| Packaging trail | #50 API bundle → #52 commit `api/index.js` → #53 `jose@4.15.9` override (fixed `ERR_REQUIRE_ESM`) |
 
-When C0 health is green, re-run `npm run smoke:staging`, then execute section 1 with Fahad’s accounts, then paste evidence into PILOT_READINESS.
+Historical FAIL (do not reuse as current C0): `dpl_mX4s7R5…` / `920621a` health **500** (`server/app.ts` missing).
+
+### Still open
+
+1. **Antigravity / A4:** Confirm staging Firebase Google sign-in + authorized domain for the preview host (out-of-band; do not commit project IDs/secrets).
+2. **Protection:** Raw host is Vercel Authentication (**302** anonymous). Repeatable agent smoke needs an approved bypass or share/authorized session (values never committed).
+3. **Alias:** `shonchoy-staging.vercel.app` may still point at an older artifact until intentionally reassigned — prefer the tip deployment URL above for Gate 5 rows.
+4. **Fahad / C1:** Deploy `firestore.rules` + `firestore.indexes.json` to **staging only** + TTL; production untouched.
+5. **Fahad / C3 rows 2–8 + 10:** Two synthetic Google owners; identity sign-in; A→B isolation; Quick Sale / partial receipt / credit-note / restore / server-down; named rollback owner. Agents cannot invent Google accounts.
+6. **Fahad / C5:** Sign-off line in [PILOT_READINESS.md](PILOT_READINESS.md) after the template rows are filled.
+
+Agents: keep updating evidence after each tip redeploy; do **not** self-declare Gate 5 PASS.

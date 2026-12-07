@@ -104,17 +104,19 @@ try {
 
   assert.equal(health.status, 200, `/api/health expected 200, got ${health.status}`);
   assert.deepEqual(await health.json(), { ok: true });
+  // Express owns /api/* (api/entry.ts serveSpa:false). Security headers are asserted
+  // on health JSON, not on static SPA HTML (Vercel rewrite → index.html).
+  assert.equal(health.headers.get('x-frame-options'), 'DENY');
+  assert.match(
+    health.headers.get('content-security-policy-report-only') ?? '',
+    /frame-ancestors 'none'/
+  );
 
   for (const route of ['/', '/invoices']) {
     const response = await fetchPath(route);
     assert.equal(response.status, 200, `${route} expected 200, got ${response.status}`);
     const body = await response.text();
     assert.match(body, /id="root"/, `${route} missing root mount`);
-    assert.equal(response.headers.get('x-frame-options'), 'DENY');
-    assert.match(
-      response.headers.get('content-security-policy-report-only') ?? '',
-      /frame-ancestors 'none'/
-    );
   }
 
   const deniedRestore = await fetchPath('/api/v1/restore', { method: 'POST' });
