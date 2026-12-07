@@ -2,7 +2,7 @@
 
 Bangla and English billing, stock, and customer dues for small shops. Shonchoy records cash, bKash, and Nagad receipts; it does not move money.
 
-**Status: pre-pilot.** The code on `main` has passed CI and synthetic browser checks. No production deployment or live Google recovery has been verified. Do not onboard real records yet. See [pilot readiness](docs/PILOT_READINESS.md).
+**Status: pre-pilot.** The code on `main` has passed CI and synthetic browser checks. No production deployment or live Google recovery has been verified. Do not onboard real records yet. The top priority is to make Shonchoy enterprise-grade and sellable-ready before the Hope Theory Labs launch on 1 January 2027; see the [roadmap](docs/ROADMAP.md) and the [scorecard plan to ≥ 9/10](docs/SCORECARD_TO_NINE.md). Latest evidence-based review: [principal audit @ b77b022](docs/AUDIT_2026-12-06.md). See also [pilot readiness](docs/PILOT_READINESS.md).
 
 ## Available on main
 
@@ -18,6 +18,9 @@ First pilot: **one owner, one shop, one shared stock pool**. The concurrent sale
 | --- | --- |
 | Set up a test shop or run a checkout and close the day | [Operator guide](docs/OPERATOR_GUIDE.md) |
 | Install, develop, or reproduce CI locally | [Development](docs/DEVELOPMENT.md) |
+| Follow the path to sellable-ready for the 1 Jan 2027 launch | [Roadmap](docs/ROADMAP.md) |
+| Raise every audit dimension to ≥ 9/10 before selling | [Scorecard plan](docs/SCORECARD_TO_NINE.md) |
+| Read the principal audit of current `main` | [Audit 2026-12-06](docs/AUDIT_2026-12-06.md) |
 | See what shipped, what passed, and what still blocks rollout | [Pilot readiness](docs/PILOT_READINESS.md) |
 | Prepare protected staging, verify release, or roll back | [Hosted release runbook](docs/HOSTED_RELEASE.md) |
 | Open or review a pull request | [Contributing](CONTRIBUTING.md) and [agent handoff](AGENTS.md) |
