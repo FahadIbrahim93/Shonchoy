@@ -395,5 +395,39 @@ service cloud.firestore {
       // Receipts are permanent records of money taken.
       allow delete: if false;
     }
+
+    // Credit notes, stock movements, and audit events are Admin-only writes.
+    // Owners may list/get their own rows for day-end and history; clients never write.
+    match /creditNotes/{creditNoteId} {
+      allow get: if isSignedIn() && isValidId(creditNoteId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    match /stockMovements/{movementId} {
+      allow get: if isSignedIn() && isValidId(movementId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    match /auditEvents/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // Cancel / stock / item / rate-limit keys are Admin-only; clients never touch them.
+    match /users/{userId}/cancelKeys/{key} {
+      allow read, write: if false;
+    }
+    match /users/{userId}/stockKeys/{key} {
+      allow read, write: if false;
+    }
+    match /users/{userId}/itemKeys/{key} {
+      allow read, write: if false;
+    }
+    match /users/{userId}/rateLimits/{key} {
+      allow read, write: if false;
+    }
   }
 }

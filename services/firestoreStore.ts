@@ -22,6 +22,7 @@ import {
 import type {
   BrandAccent,
   BusinessType,
+  CreditNote,
   Customer,
   CustomerAddressEntry,
   InventoryItem,
@@ -454,6 +455,23 @@ export async function ensureUserProfile(user: User): Promise<void> {
   });
 }
 
+function creditNoteFromRecord(id: string, data: Record<string, unknown>): CreditNote {
+  const method = String(data.refundMethod || '');
+  return {
+    id,
+    number: String(data.number || ''),
+    invoiceId: String(data.invoiceId || ''),
+    invoiceNumber: String(data.invoiceNumber || ''),
+    customerName: String(data.customerName || ''),
+    total: Number(data.total || 0),
+    collected: Number(data.collected || 0),
+    refundMethod:
+      method === 'bkash' || method === 'nagad' || method === 'cash' ? method : null,
+    reason: data.reason ? String(data.reason) : undefined,
+    createdAt: toIsoString(data.createdAt),
+  };
+}
+
 export function subscribeOwnerStore(
   uid: string,
   callbacks: {
@@ -462,6 +480,7 @@ export function subscribeOwnerStore(
     onCustomers: (customers: Customer[]) => void;
     onInvoices: (invoices: Invoice[]) => void;
     onPayments: (payments: Payment[]) => void;
+    onCreditNotes?: (creditNotes: CreditNote[]) => void;
     onError: (error: Error) => void;
   }
 ): Unsubscribe {
@@ -520,38 +539,9 @@ export function subscribeOwnerStore(
   const unsubInvoices = onSnapshot(
     query(collection(db, 'invoices'), where('ownerId', '==', uid)),
     (snap) => {
-      const list: Invoice[] = snap.docs.map((d) => {
-        const data = d.data();
-        const method = String(data.paymentMethod || '');
-        return {
-          id: d.id,
-          invoiceNumber: String(data.invoiceNumber || ''),
-          customerId: data.customerId ? String(data.customerId) : undefined,
-          customerName: String(data.customerName || ''),
-          customerPhone: data.customerPhone ? String(data.customerPhone) : undefined,
-          customerAddress: data.customerAddress ? String(data.customerAddress) : undefined,
-          items: Array.isArray(data.items)
-            ? data.items.map((l: Record<string, unknown>) => ({
-                itemId: String(l.itemId || ''),
-                name: String(l.name || ''),
-                sku: String(l.sku || ''),
-                quantity: Number(l.quantity || 0),
-                price: Number(l.price || 0),
-              }))
-            : [],
-          subtotal: Number(data.subtotal || 0),
-          vatRate: Number(data.vatRate || 0),
-          vat: Number(data.vat || 0),
-          total: Number(data.total || 0),
-          paid: Boolean(data.paid),
-          amountPaid: data.amountPaid,
-          paymentMethod:
-            method === 'bkash' || method === 'nagad' || method === 'cash'
-              ? method
-              : undefined,
-          createdAt: toIsoString(data.createdAt),
-        };
-      });
+      const list: Invoice[] = snap.docs.map((d) =>
+        invoiceFromRecord(d.id, d.data() as Record<string, unknown>)
+      );
       callbacks.onInvoices(sortByIsoDesc(list, (inv) => inv.createdAt));
     },
     (error) => emitError(error, 'invoices')
@@ -588,12 +578,26 @@ export function subscribeOwnerStore(
     (error) => emitError(error, 'payments')
   );
 
+  const unsubCreditNotes = callbacks.onCreditNotes
+    ? onSnapshot(
+        query(collection(db, 'creditNotes'), where('ownerId', '==', uid)),
+        (snap) => {
+          const list: CreditNote[] = snap.docs.map((d) =>
+            creditNoteFromRecord(d.id, d.data() as Record<string, unknown>)
+          );
+          callbacks.onCreditNotes!(sortByIsoDesc(list, (cn) => cn.createdAt));
+        },
+        (error) => emitError(error, 'creditNotes')
+      )
+    : () => {};
+
   return () => {
     unsubProfile();
     unsubItems();
     unsubCustomers();
     unsubInvoices();
     unsubPayments();
+    unsubCreditNotes();
   };
 }
 

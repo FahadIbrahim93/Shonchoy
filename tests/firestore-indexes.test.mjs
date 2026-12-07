@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-test('Firebase config declares the owner-scoped invoice number index and loopback emulators', async () => {
+test('Firebase config declares ledger indexes and loopback emulators', async () => {
   const configUrl = new URL('../firebase.json', import.meta.url);
   const config = JSON.parse(await readFile(configUrl, 'utf8'));
   assert.equal(config.firestore.rules, 'firestore.rules');
@@ -15,15 +15,25 @@ test('Firebase config declares the owner-scoped invoice number index and loopbac
   });
 
   const indexUrl = new URL(config.firestore.indexes, configUrl);
-  assert.deepEqual(JSON.parse(await readFile(indexUrl, 'utf8')), {
-    indexes: [{
-      collectionGroup: 'invoices',
-      queryScope: 'COLLECTION',
-      fields: [
-        { fieldPath: 'ownerId', order: 'ASCENDING' },
-        { fieldPath: 'invoiceNumber', order: 'ASCENDING' },
-      ],
-    }],
-    fieldOverrides: [],
-  });
+  const indexes = JSON.parse(await readFile(indexUrl, 'utf8'));
+  assert.deepEqual(indexes.fieldOverrides, []);
+  const groups = indexes.indexes.map((entry) => entry.collectionGroup).sort();
+  assert.deepEqual(groups, [
+    'auditEvents',
+    'creditNotes',
+    'invoices',
+    'stockMovements',
+    'stockMovements',
+  ]);
+  const invoiceIndex = indexes.indexes.find(
+    (entry) =>
+      entry.collectionGroup === 'invoices' &&
+      entry.fields?.[1]?.fieldPath === 'invoiceNumber'
+  );
+  assert.ok(invoiceIndex, 'owner-scoped invoice number index is required');
+  assert.equal(invoiceIndex.queryScope, 'COLLECTION');
+  assert.deepEqual(invoiceIndex.fields, [
+    { fieldPath: 'ownerId', order: 'ASCENDING' },
+    { fieldPath: 'invoiceNumber', order: 'ASCENDING' },
+  ]);
 });

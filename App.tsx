@@ -18,6 +18,7 @@ import {
 import type { User } from 'firebase/auth';
 import type {
   ActiveView,
+  CreditNote,
   Customer,
   InventoryItem,
   Invoice,
@@ -144,6 +145,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [creditNotes, setCreditNotes] = useState<CreditNote[]>([]);
   const [loading, setLoading] = useState(true);
   const [bannerError, setBannerError] = useState('');
   const [bannerNotice, setBannerNotice] = useState('');
@@ -173,7 +175,14 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     ensureUserProfile(user)
       .then(() => {
         if (!active) return;
-        const pending = new Set(['profile', 'items', 'customers', 'invoices', 'payments']);
+        const pending = new Set([
+          'profile',
+          'items',
+          'customers',
+          'invoices',
+          'payments',
+          'creditNotes',
+        ]);
         function receive<T>(name: string, setter: (value: T) => void) {
           return (value: T) => {
             if (!active) return;
@@ -188,6 +197,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
           onCustomers: receive('customers', setCustomers),
           onInvoices: receive('invoices', setInvoices),
           onPayments: receive('payments', setPayments),
+          onCreditNotes: receive('creditNotes', setCreditNotes),
           onError: (err) => {
             setBannerError(
               formatReadableError(err, 'Unable to load Shonchoy store data.', locale)
@@ -229,19 +239,20 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
   const forecast = useMemo(() => buildForecast(invoices), [invoices]);
 
   const summary: ShonchoySummary = useMemo(() => {
-    const paidInvoices = invoices.filter((i) => i.paid);
-    const unpaidInvoices = invoices.filter((i) => !i.paid);
+    const activeInvoices = invoices.filter((i) => !i.cancelled);
+    const paidInvoices = activeInvoices.filter((i) => i.paid);
+    const unpaidInvoices = activeInvoices.filter((i) => !i.paid);
     const lowStock = items.filter((it) => it.quantity <= it.lowStockThreshold);
 
     return {
-      totalRevenue: invoices.reduce((s, i) => s + collected(i), 0),
+      totalRevenue: activeInvoices.reduce((s, i) => s + collected(i), 0),
       unpaidAmount: unpaidInvoices.reduce((s, i) => s + due(i), 0),
       unpaidCount: unpaidInvoices.length,
       inventoryValue: items.reduce((s, it) => s + it.quantity * it.price, 0),
       totalItems: items.length,
       lowStockCount: lowStock.length,
       paidInvoicesCount: paidInvoices.length,
-      totalInvoicesCount: invoices.length,
+      totalInvoicesCount: activeInvoices.length,
     };
   }, [invoices, items]);
 
@@ -780,6 +791,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   locale={locale}
                   invoices={invoices}
                   payments={payments}
+                  creditNotes={creditNotes}
                 />
               )}
 
