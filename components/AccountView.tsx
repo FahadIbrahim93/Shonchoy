@@ -8,6 +8,7 @@ import {
   Layers,
   LogOut,
   Palette,
+  Smartphone,
   UserCheck,
 } from 'lucide-react';
 import type {
@@ -24,6 +25,10 @@ import type {
 } from '../types';
 import { TRANSLATIONS } from '../i18n';
 import { ACCENT_THEMES, getAccentTheme } from '../services/theme';
+import {
+  SHONCHOY_SUBSCRIPTION_RECEIVE_NUMBER,
+  subscriptionPayInstructions,
+} from '../services/subscriptionBilling';
 import { isWorkspaceScreensEnabled } from '../services/workspaceLaunch';
 
 const BUSINESS_TYPES: BusinessType[] = [
@@ -795,6 +800,44 @@ export const AccountView: React.FC<AccountViewProps> = ({
             </button>
           </div>
         </form>
+      </section>
+
+      {/* Shonchoy subscription (manual interim billing — A6) */}
+      <section
+        className="bg-white border border-slate-200 rounded-xl p-6"
+        lang="en"
+        aria-labelledby="shonchoy-subscription-heading"
+      >
+        <div className="flex items-start gap-3 pb-4 border-b border-slate-100">
+          <div className="p-2 bg-slate-100 text-slate-700 rounded-lg shrink-0">
+            <Smartphone size={18} />
+          </div>
+          <div>
+            <h2
+              id="shonchoy-subscription-heading"
+              className="text-base font-semibold text-slate-900"
+            >
+              Shonchoy subscription
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              How to pay for Shonchoy (manual bKash / Nagad — no in-app checkout).
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-5 space-y-3 text-sm text-slate-700">
+          <p>{subscriptionPayInstructions()}</p>
+          <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm text-slate-900">
+            bKash / Nagad receive number:{' '}
+            <span className="font-semibold tracking-wide">
+              {SHONCHOY_SUBSCRIPTION_RECEIVE_NUMBER}
+            </span>
+          </p>
+          <p className="text-xs text-slate-500">
+            Shop merchant wallet fields above are for your customers paying you —
+            not for Shonchoy subscription.
+          </p>
+        </div>
       </section>
 
       {/* Account & Backup Management */}

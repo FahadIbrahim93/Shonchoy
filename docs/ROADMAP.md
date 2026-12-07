@@ -497,7 +497,7 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 
 **What to do.** After the PRA (or agreed alternative) is approved, go live and test with a small self-payment. Write payment instructions (number or QR, TrxID capture). Hard date 22 December.
 
-**Acceptance.** A test receipt with a TrxID exists, and shops can be told how to pay. Do not put the real number into the public repo until Fahad approves the instructions text.
+**Acceptance.** A test receipt with a TrxID exists, and shops can be told how to pay. Hope Theory authorized interim personal number **01670944800** for product/docs copy (7 Dec 2026); keep gateway automation out of launch.
 
 **Depends on:** A5. **Files (estimate):** instructions draft. **Needs Fahad OK:** yes (money).
 
@@ -594,6 +594,8 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 ## Billing at ৳500/month or ৳5,000/year
 
 Launch billing is **manual bKash/Nagad**, a subscription sheet, and a plan field Fahad sets. That is enough for the first shops. Gateway automation is POST-3 / F8.
+
+**Interim receive number (Hope Theory A6, 7 Dec 2026):** personal bKash/Nagad **01670944800** (same for both for now). Product copy lives in Account → Shonchoy subscription and the Terms draft; shops send TrxID + shop name to hopetheorylabs@gmail.com / 01718463471. No payment-gateway API at launch.
 
 Needed for the first paying shop: F1–F5, E2, F7. The entitlement PR (F6) can wait until 10 January. Yearly-plan mechanics beyond the stated price can wait.
 
