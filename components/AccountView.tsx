@@ -880,6 +880,29 @@ export const AccountView: React.FC<AccountViewProps> = ({
             <LogOut size={14} /> {t.signOut}
           </button>
         </div>
+
+        <nav
+          aria-label="Legal drafts"
+          className="mt-5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600"
+          lang="en"
+        >
+          <a
+            href="/privacy"
+            className="font-medium text-slate-700 underline-offset-2 hover:underline"
+          >
+            Privacy Policy (draft)
+          </a>
+          <span aria-hidden="true">·</span>
+          <a
+            href="/terms"
+            className="font-medium text-slate-700 underline-offset-2 hover:underline"
+          >
+            Terms of Service (draft)
+          </a>
+          <span className="basis-full text-slate-500">
+            Draft pages pending Fahad approval — not published legal finality.
+          </span>
+        </nav>
       </section>
     </div>
   );
