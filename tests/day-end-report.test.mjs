@@ -108,7 +108,9 @@ test('an empty day reports zeros for every method', () => {
   assert.deepEqual([report.salesTotal, report.invoiceCount, report.collectedTotal, report.paymentCount,
     report.remainingOnDayInvoices], [0, 0, 0, 0, 0]);
   assert.deepEqual(report.collectedByMethod, zero);
-  assert.ok(dayEndCsv(report, true).endsWith('Date,Time,Transaction ID,Invoice Number,Customer Name,Method,Amount (BDT)'));
+  const csv = dayEndCsv(report, true);
+  assert.match(csv, /Date,Time,Transaction ID,Invoice Number,Customer Name,Method,Amount \(BDT\)/);
+  assert.match(csv, /Date,Time,Credit Note,Invoice Number,Customer Name,Refund Method,Total \(BDT\),Refunded \(BDT\)/);
 });
 
 test('pending, failed and repeated receipt rows are not collected', () => {
@@ -162,9 +164,76 @@ test('CSV file name carries the day, labels past balances as current, and escape
     [{ ...payment('p1', '1001', 400, DEC5_11AM), customerName: '=Rahim, "Store"' }]);
   const past = dayEndCsv(report, false);
   assert.ok(past.startsWith('\uFEFFDay-end report,2026-12-05\r\nTime zone,Asia/Dhaka\r\nGross sales invoiced (BDT),1000'));
+  assert.match(past, /Credit notes issued \(BDT\),0/);
+  assert.match(past, /Net sales \(BDT\),1000/);
   assert.match(past, /Current remaining balance on this day's invoices as of export \(BDT\),600/);
   assert.match(dayEndCsv(report, true), /Remaining balance on today's invoices \(BDT\),600/);
-  assert.match(past, /2026-12-05,11:00,TXN-p1,INV-2026-1001,"'=Rahim, ""Store""",Cash,400$/);
+  assert.match(past, /2026-12-05,11:00,TXN-p1,INV-2026-1001,"'=Rahim, ""Store""",Cash,400/);
+});
+
+test('A9: credit note is a minus line on issue day; prior day sales stay; refunds cut collections by method', () => {
+  const invoices = [
+    { ...invoice('1001', 1000, DEC5_10AM, 1000), paid: true },
+    { ...invoice('1002', 500, DEC5_11AM, 0), cancelled: true },
+  ];
+  const payments = [payment('p1', '1001', 1000, DEC5_11AM, 'cash')];
+  const sameDayNote = {
+    id: 'cn1',
+    number: 'CN-2026-100001',
+    invoiceId: '1002',
+    invoiceNumber: 'INV-2026-1002',
+    customerName: 'Synthetic Buyer',
+    total: 500,
+    collected: 0,
+    refundMethod: null,
+    createdAt: DEC5_3PM,
+  };
+  const sameDay = buildDayEndReport('2026-12-05', invoices, payments, [sameDayNote]);
+  assert.equal(sameDay.salesTotal, 1500);
+  assert.equal(sameDay.creditNotesTotal, 500);
+  assert.equal(sameDay.netSalesTotal, 1000);
+  assert.equal(sameDay.remainingOnDayInvoices, 0, 'cancelled invoice is out of dues');
+  assert.equal(sameDay.collectedTotal, 1000);
+
+  const laterRefund = {
+    id: 'cn2',
+    number: 'CN-2026-100002',
+    invoiceId: '1001',
+    invoiceNumber: 'INV-2026-1001',
+    customerName: 'Synthetic Buyer',
+    total: 1000,
+    collected: 1000,
+    refundMethod: 'cash',
+    createdAt: DEC6_10AM,
+  };
+  const cancelledPaid = {
+    ...invoice('1001', 1000, DEC5_10AM, 1000),
+    paid: true,
+    cancelled: true,
+  };
+  const dec5AfterLaterCancel = buildDayEndReport(
+    '2026-12-05',
+    [cancelledPaid, invoices[1]],
+    payments,
+    [sameDayNote, laterRefund]
+  );
+  assert.equal(dec5AfterLaterCancel.salesTotal, 1500, 'prior day gross sales never change');
+  assert.equal(dec5AfterLaterCancel.creditNotesTotal, 500);
+  assert.equal(dec5AfterLaterCancel.netSalesTotal, 1000);
+  assert.equal(dec5AfterLaterCancel.collectedTotal, 1000, 'refund counted on issue day only');
+
+  const dec6 = buildDayEndReport(
+    '2026-12-06',
+    [cancelledPaid, invoices[1]],
+    payments,
+    [sameDayNote, laterRefund]
+  );
+  assert.equal(dec6.salesTotal, 0);
+  assert.equal(dec6.creditNotesTotal, 1000);
+  assert.equal(dec6.netSalesTotal, -1000);
+  assert.equal(dec6.collectedTotal, -1000);
+  assert.deepEqual(dec6.collectedByMethod, { cash: -1000, bkash: 0, nagad: 0 });
+  assert.deepEqual(dec6.refundedByMethod, { cash: 1000, bkash: 0, nagad: 0 });
 });
 
 test('collection cards and day-end report exclude unclassified and unfinished receipts', async () => {

@@ -1,7 +1,12 @@
 // Day-end report: what one shop sold and collected on one Asia/Dhaka calendar
 // day, computed only from the ledger the app already loads (the shop's own
-// invoices and payment receipts). No second ledger, no writes.
-import type { Invoice, Payment, PaymentMethod } from '../types';
+// invoices, payment receipts, and credit notes). No second ledger, no writes.
+//
+// A9 (Fahad approved): a credit note is a separate minus line on the day it is
+// issued. Closed days never change. Refunds reduce collections by method on
+// that issue day. Net sales = gross sales that day minus credit notes issued
+// that day. Cancelled invoices are out of dues.
+import type { CreditNote, Invoice, Payment, PaymentMethod } from '../types';
 import { completedReceipts, PAYMENT_METHODS, sumCollectedByMethod } from './paymentCollections.ts';
 import { due } from './invoiceBalance.ts';
 
@@ -34,18 +39,27 @@ export interface DayEndReport {
   day: string;
   /** Gross total of invoices issued (created) on the day, paid or on credit. */
   salesTotal: number;
+  /** Sum of credit notes issued on the day (minus line). */
+  creditNotesTotal: number;
+  /** Gross sales minus credit notes issued that day. */
+  netSalesTotal: number;
   invoiceCount: number;
-  /** Completed receipts recorded on the day, whatever day their invoice is from. */
+  creditNoteCount: number;
+  /** Completed receipts recorded on the day, minus refunds from credit notes issued that day. */
   collectedTotal: number;
   collectedByMethod: Record<PaymentMethod, number>;
+  /** Refund totals by method from credit notes issued that day. */
+  refundedByMethod: Record<PaymentMethod, number>;
   paymentCount: number;
   /**
-   * What is still unpaid NOW on the invoices issued that day. For a past day
-   * this is the current balance, not a historical closing balance.
+   * What is still unpaid NOW on the invoices issued that day. Cancelled
+   * invoices contribute zero. For a past day this is the current balance, not
+   * a historical closing balance.
    */
   remainingOnDayInvoices: number;
   invoices: Invoice[];
   payments: Payment[];
+  creditNotes: CreditNote[];
 }
 
 const toCents = (amount: number) => Math.round((Number(amount) || 0) * 100);
@@ -53,33 +67,72 @@ const fromCents = (cents: number) => cents / 100;
 const sum = <T>(list: T[], pick: (x: T) => number) =>
   fromCents(list.reduce((s, x) => s + toCents(pick(x)), 0));
 
+function emptyMethods(): Record<PaymentMethod, number> {
+  return { cash: 0, bkash: 0, nagad: 0 };
+}
+
 export function buildDayEndReport(
   day: string,
   invoices: Invoice[],
-  payments: Payment[]
+  payments: Payment[],
+  creditNotes: CreditNote[] = []
 ): DayEndReport {
   const dayInvoices = invoices
     .filter((inv) => dhakaDay(inv.createdAt) === day)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
-  const dayPayments = completedReceipts(payments.filter((p) => !p.needsReview && p.status === 'completed' && dhakaDay(p.createdAt) === day))
+  const dayCreditNotes = creditNotes
+    .filter((cn) => dhakaDay(cn.createdAt) === day)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+  const dayPayments = completedReceipts(
+    payments.filter(
+      (p) => !p.needsReview && p.status === 'completed' && dhakaDay(p.createdAt) === day
+    )
+  ).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
   const collectedByMethod = sumCollectedByMethod(dayPayments);
+  const refundedByMethod = emptyMethods();
+  for (const note of dayCreditNotes) {
+    const method = note.refundMethod;
+    const amount = Number(note.collected || 0);
+    if (!method || !(method in refundedByMethod) || !(amount > 0)) continue;
+    refundedByMethod[method] = fromCents(
+      toCents(refundedByMethod[method]) + toCents(amount)
+    );
+    collectedByMethod[method] = fromCents(
+      toCents(collectedByMethod[method]) - toCents(amount)
+    );
+  }
+
+  const salesTotal = sum(dayInvoices, (inv) => inv.total);
+  const creditNotesTotal = sum(dayCreditNotes, (cn) => cn.total);
+  const grossCollected = sum(dayPayments, (p) => p.amount);
+  const refundedTotal = sum(dayCreditNotes, (cn) => Number(cn.collected || 0));
 
   return {
     day,
-    salesTotal: sum(dayInvoices, (inv) => inv.total),
+    salesTotal,
+    creditNotesTotal,
+    netSalesTotal: fromCents(toCents(salesTotal) - toCents(creditNotesTotal)),
     invoiceCount: dayInvoices.length,
-    collectedTotal: sum(dayPayments, (p) => p.amount),
+    creditNoteCount: dayCreditNotes.length,
+    collectedTotal: fromCents(toCents(grossCollected) - toCents(refundedTotal)),
     collectedByMethod,
+    refundedByMethod,
     paymentCount: dayPayments.length,
     remainingOnDayInvoices: sum(dayInvoices, due),
     invoices: dayInvoices,
     payments: dayPayments,
+    creditNotes: dayCreditNotes,
   };
 }
 
-export const METHOD_LABEL: Record<PaymentMethod, string> = { cash: 'Cash', bkash: 'bKash', nagad: 'Nagad' };
+export const METHOD_LABEL: Record<PaymentMethod, string> = {
+  cash: 'Cash',
+  bkash: 'bKash',
+  nagad: 'Nagad',
+};
 
 function escapeCsvCell(value: string | number | undefined | null): string {
   const raw = value == null ? '' : String(value);
@@ -97,16 +150,36 @@ export function dayEndCsv(report: DayEndReport, isToday: boolean): string {
     ['Day-end report', report.day],
     ['Time zone', REPORT_TIME_ZONE],
     ['Gross sales invoiced (BDT)', report.salesTotal],
+    ['Credit notes issued (BDT)', report.creditNotesTotal],
+    ['Net sales (BDT)', report.netSalesTotal],
     ['Invoices issued', report.invoiceCount],
-    ['Collected (BDT)', report.collectedTotal],
-    ...PAYMENT_METHODS.map((m) => [`Collected ${METHOD_LABEL[m]} (BDT)`, report.collectedByMethod[m]]),
+    ['Credit notes', report.creditNoteCount],
+    ['Collected after refunds (BDT)', report.collectedTotal],
+    ...PAYMENT_METHODS.map((m) => [
+      `Collected ${METHOD_LABEL[m]} (BDT)`,
+      report.collectedByMethod[m],
+    ]),
+    ...PAYMENT_METHODS.map((m) => [
+      `Refunded ${METHOD_LABEL[m]} (BDT)`,
+      report.refundedByMethod[m],
+    ]),
     ['Payments', report.paymentCount],
-    [isToday
-      ? 'Remaining balance on today\'s invoices (BDT)'
-      : 'Current remaining balance on this day\'s invoices as of export (BDT)',
-      report.remainingOnDayInvoices],
+    [
+      isToday
+        ? "Remaining balance on today's invoices (BDT)"
+        : "Current remaining balance on this day's invoices as of export (BDT)",
+      report.remainingOnDayInvoices,
+    ],
     [],
-    ['Date', 'Time', 'Transaction ID', 'Invoice Number', 'Customer Name', 'Method', 'Amount (BDT)'],
+    [
+      'Date',
+      'Time',
+      'Transaction ID',
+      'Invoice Number',
+      'Customer Name',
+      'Method',
+      'Amount (BDT)',
+    ],
     ...report.payments.map((p) => [
       dhakaDay(p.createdAt),
       dhakaTime(p.createdAt),
@@ -115,6 +188,27 @@ export function dayEndCsv(report: DayEndReport, isToday: boolean): string {
       p.customerName,
       METHOD_LABEL[p.method],
       p.amount,
+    ]),
+    [],
+    [
+      'Date',
+      'Time',
+      'Credit Note',
+      'Invoice Number',
+      'Customer Name',
+      'Refund Method',
+      'Total (BDT)',
+      'Refunded (BDT)',
+    ],
+    ...report.creditNotes.map((cn) => [
+      dhakaDay(cn.createdAt),
+      dhakaTime(cn.createdAt),
+      cn.number,
+      cn.invoiceNumber,
+      cn.customerName,
+      cn.refundMethod ? METHOD_LABEL[cn.refundMethod] : '',
+      cn.total,
+      cn.collected,
     ]),
   ];
   return '\uFEFF' + rows.map((r) => r.map(escapeCsvCell).join(',')).join('\r\n');

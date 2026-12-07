@@ -2,9 +2,13 @@
 
 Start with the [current pilot readiness](docs/PILOT_READINESS.md) and [hosted release checklist](docs/HOSTED_RELEASE.md). The notes below preserve older work and may describe features as pending that are now on main. Historical machine paths and commands are not current setup instructions.
 
-## Ledger B-1 server path (in progress)
+## Ledger B-2 cutover (in progress)
 
-Branch `cursor/ledger-b1-server-3706` from `main` `b77b022`. Additive Admin ledger only; browser Firestore writes and `firestore.rules` unchanged. Local evidence (not a CI claim until the PR head run finishes): `npm run verify` green (59 unit tests, build, smoke with `/api/health` + ledger 401); Firestore emulator suites including `server-ledger` and `rate-limit`; Auth-emulator `auth-token` via `scripts/test-auth-ci.sh` with pinned `firebase-tools@15.38.1`. Merge, Vercel preview, and Firebase changes still need Fahad OK (roadmap B3 / C0). Docs audit/scorecard live on `docs/sellable-roadmap` / PR #33.
+Branch `cursor/ledger-b2-cutover-3706` (draft PR #37) stacked on B-1 head `0cbb1b7`. Client routes sales/payments/cancel/item create/stock/archives through `ledgerApi` when signed in. Cancel replaces Delete; A9 day-end credit notes; export/restore v2. Emulator suites re-pointed to Admin via `tests/admin-ledger-harness.mjs`. Full rules lockdown: clients cannot create/update/delete invoices, payments, counters, paymentKeys, invoiceKeys, item create/delete, or mutate `items.quantity`; customers cannot be deleted; credit notes / movements / audit / cancelKeys / stockKeys / itemKeys / rateLimits stay Admin-only. Local evidence on lockdown head (this commit): `npm run lint:rules` green; `bash scripts/test-firestore-ci.sh` all suites green including `rules-deny` (2) and `money-guards` (1); `npm run verify` green (63 unit tests + build + smoke). B5 production Admin fail-closed loader (`SHONCHOY_PROD_ADMIN_CREDENTIALS_JSON` + production build marker) is on this branch; see `docs/PRODUCTION_FIREBASE.md`. Emulator CI no longer sets `SHONCHOY_CLIENT_LEDGER` (unit tests still do). Phone-width Quick Sale server-down footer tightened (`break-words`, full-width Retry); fixture + unit test + 390px screenshot evidence. N2 lazy routes + firebase/charts chunks on this branch (entry JS ~132 kB gzip). Still open before B6/B7: N1/N3 (Fahad OK); Gate 5 / merges remain Fahad. N4 structured ledger logs already exist from B-1. Do not deploy rules.
+
+## Ledger B-1 server path
+
+Branch `cursor/ledger-b1-server-3706` from `main` `b77b022` (PR #34). Additive Admin ledger; browser writes and rules unchanged on that PR. Verified head `0cbb1b7`: `npm run verify` green; emulator suites including `server-ledger` and `rate-limit`; Auth-emulator `auth-token` via `scripts/test-auth-ci.sh`. Merge, Vercel preview, and Firebase changes still need Fahad OK (roadmap B3 / C0). Audit/scorecard docs also land on this B-2 branch from the sellable roadmap.
 
 ---
 

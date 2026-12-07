@@ -13,6 +13,7 @@ import {
 import type {
   BrandAccent,
   BusinessType,
+  CreditNote,
   Customer,
   InventoryItem,
   Invoice,
@@ -48,6 +49,7 @@ interface AccountViewProps {
   customers: Customer[];
   invoices: Invoice[];
   payments: Payment[];
+  creditNotes?: CreditNote[];
   onUpdateProfile: (
     updates: Partial<
       Omit<UserBusinessProfile, 'uid' | 'email' | 'role' | 'createdAt' | 'updatedAt'>
@@ -64,6 +66,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
   customers,
   invoices,
   payments,
+  creditNotes = [],
   onUpdateProfile,
   onOpenWorkspace,
   onSignOut,
@@ -273,6 +276,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
   const handleExportBackup = () => {
     const payload = {
+      version: 2 as const,
       exportedAt: new Date().toISOString(),
       businessProfile: profile,
       summary: {
@@ -280,11 +284,13 @@ export const AccountView: React.FC<AccountViewProps> = ({
         customersCount: customers.length,
         invoicesCount: invoices.length,
         paymentsCount: payments.length,
+        creditNotesCount: creditNotes.length,
       },
       items,
       customers,
       invoices,
       payments,
+      creditNotes,
     };
 
     const blob = new Blob([JSON.stringify(payload, null, 2)], {

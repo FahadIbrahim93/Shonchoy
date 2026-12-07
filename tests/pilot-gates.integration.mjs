@@ -1,5 +1,7 @@
 // Pilot gates 1-4 against disposable loopback emulators with synthetic records.
 // Every shop is a fresh random owner; nothing here can reach a hosted project.
+// Ledger writes go through the Admin store; client sessions remain for reads,
+// profiles, and subscribeOwnerStore under firestore.rules.
 //
 // FIRESTORE_EMULATOR_HOST (required) is the Firestore emulator under
 // firestore.rules. When FIREBASE_AUTH_EMULATOR_HOST is also set, each session
@@ -15,8 +17,6 @@ import { writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { initializeApp as adminApp, deleteApp as deleteAdmin } from 'firebase-admin/app';
-import { getFirestore as adminStore } from 'firebase-admin/firestore';
 import {
   getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, query, where, updateDoc,
   setDoc, serverTimestamp, terminate,
@@ -24,6 +24,8 @@ import {
 import { restoreLedger } from '../server/restoreLedger.ts';
 import { collected, due } from '../services/invoiceBalance.ts';
 import { invoiceCsvDate } from '../services/invoiceDates.ts';
+import { createAdminLedger } from './admin-ledger-harness.mjs';
+import { isLedgerError } from '../server/ledger/errors.ts';
 
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 assert.match(host ?? '', /^127\.0\.0\.1:\d+$/, 'A disposable loopback emulator is required.');
@@ -34,7 +36,8 @@ const port = Number(host.split(':')[1]);
 const attempts = Number(process.env.PILOT_GATE1_ATTEMPTS || 5);
 const evidence = { firestore: host, auth: authHost || 'mockUserToken', timeZone: process.env.TZ, gates: {} };
 
-// Each session imports its own copy of the store module, bound to its own app.
+// Each session imports its own copy of the store module, bound to its own app
+// (profile + subscribeOwnerStore only).
 globalThis.pilotSessions = {};
 registerHooks({ resolve(spec, ctx, next) {
   const owner = /firestoreStore\.ts\?session=([\w-]+)$/.exec(ctx.parentURL || '');
@@ -48,7 +51,6 @@ registerHooks({ resolve(spec, ctx, next) {
 const opened = [];
 const admins = [];
 const sha = (value) => createHash('sha256').update(value).digest('hex');
-const sequenceOf = (n) => Number(/(\d+)$/.exec(n || '')?.[1] ?? Number.NaN);
 const rand = () => crypto.randomUUID().replaceAll('-', '').slice(0, 20);
 
 async function authAccount(project, email, password) {
@@ -73,6 +75,8 @@ async function shop(label, { sessions = 1, project = projectId, uid: fixedUid, e
   let uid = fixedUid;
   if (authHost && !uid) uid = await authAccount(project, email, password);
   uid ??= label + rand();
+  const ledger = createAdminLedger(`pilot-${label}`, { projectId: project });
+  admins.push(ledger);
   const clients = [];
   for (let i = 0; i < sessions; i++) {
     const name = `${label}-${i}-${rand()}`;
@@ -109,15 +113,36 @@ async function shop(label, { sessions = 1, project = projectId, uid: fixedUid, e
     return { items: await rows('items'), customers: await rows('customers'), invoices: await rows('invoices'),
       payments: await rows('payments'), invoicePrefix: 'INV-2026' };
   };
-  return { uid, email, clients, store: clients[0].store, db: clients[0].db, own, snapshot };
+  return { uid, email, clients, store: clients[0].store, db: clients[0].db, ledger: ledger.store, adminDb: ledger.db, own, snapshot };
 }
 
 async function addItem(owner, fields) {
-  await owner.store.createInventoryItem(owner.uid, [], {
-    category: 'Synthetic', lowStockThreshold: 1, ...fields,
+  const created = await owner.ledger.createItem(owner.uid, {
+    requestId: crypto.randomUUID(),
+    category: 'Synthetic',
+    lowStockThreshold: 1,
+    ...fields,
   });
   const items = await owner.own('items');
-  return items.docs.map((d) => ({ id: d.id, ...d.data() })).find((it) => it.sku === fields.sku);
+  return items.docs.map((d) => ({ id: d.id, ...d.data() })).find((it) => it.id === created.itemId);
+}
+
+function sell(owner, body) {
+  return owner.ledger.createSale(owner.uid, {
+    requestId: body.requestId || crypto.randomUUID(),
+    customerName: body.customerName,
+    customerPhone: body.customerPhone,
+    customerId: body.customerId,
+    items: body.items,
+    paid: Boolean(body.paid),
+    paymentMethod: body.paymentMethod,
+    transactionId: body.transactionId,
+    expectedTotal: body.expectedTotal,
+  });
+}
+
+function pay(owner, { invoiceId, method = 'cash', transactionId, amount }) {
+  return owner.ledger.recordPayment(owner.uid, { invoiceId, method, transactionId, amount });
 }
 
 // Mirrors App.tsx `summary` (Overview), CustomersView dues, PaymentsView method
@@ -193,7 +218,7 @@ async function closeClient(client) {
 test.after(async () => {
   if (process.env.PILOT_GATES_EVIDENCE) writeFileSync(process.env.PILOT_GATES_EVIDENCE, JSON.stringify(evidence, null, 2));
   for (const c of [...opened]) await withinGateDeadline('Global Firestore cleanup', () => closeClient(c));
-  for (const a of admins) await deleteAdmin(a);
+  for (const a of admins) await a.dispose();
 });
 
 test('gate 1: two signed-in sessions selling 4 of 5 units commit exactly one sale', async () => {
@@ -206,7 +231,8 @@ test('gate 1: two signed-in sessions selling 4 of 5 units commit exactly one sal
         addItem(owner, { name: 'Gate 1 widget', sku: 'G1-WIDGET', quantity: 5, price: 100 }));
       assert.ok(item?.id, 'Seeded Gate 1 item must be visible before both sessions read');
       const requestIds = [crypto.randomUUID(), crypto.randomUUID()];
-      // Each session reads its own pre-sale snapshot, then both submit at once.
+      // Each session reads its own pre-sale snapshot, then both submit at once
+      // through the Admin ledger (B-2 write path).
       const states = await withinGateDeadline(
         'Gate 1 attempt ' + attempt + ' server read (Firestore transport)',
         () => Promise.all(owner.clients.map((c) => owner.snapshot(c, { serverOnly: true }))),
@@ -216,10 +242,10 @@ test('gate 1: two signed-in sessions selling 4 of 5 units commit exactly one sal
         assert.equal(observed?.quantity, 5, 'Gate 1 attempt ' + attempt + ' session ' + (index + 1) + ' must read 5 units from the server before the sale');
       }
       const results = await withinGateDeadline('Gate 1 attempt ' + attempt + ' simultaneous sale', () =>
-        Promise.allSettled(owner.clients.map((c, i) => c.store.createInvoiceAtomic(owner.uid, states[i], {
-          customerName: 'Gate 1 walk-in', items: [{ itemId: item.id, quantity: 4 }], vatRate: 0, paid: false,
-          requestId: requestIds[i],
-        }))));
+        Promise.allSettled(requestIds.map((requestId, i) => sell(owner, {
+          customerName: 'Gate 1 walk-in', items: [{ itemId: item.id, quantity: 4 }], paid: false,
+          requestId,
+        }).then((sale) => ({ ...sale, session: i })))));
       const after = await withinGateDeadline(
         'Gate 1 attempt ' + attempt + ' post-sale server read (Firestore transport)',
         () => owner.snapshot(owner.clients[0], { serverOnly: true }),
@@ -263,15 +289,17 @@ test('gate 1: two signed-in sessions selling 4 of 5 units commit exactly one sal
 test('gate 2: BDT 1,000 invoice, 400 + retry + 600, and the existing reports agree', async () => {
   const owner = await shop('gate2');
   const item = await addItem(owner, { name: 'Gate 2 rice sack', sku: 'G2-RICE', quantity: 3, price: 1000 });
-  const invoice = await owner.store.createInvoiceAtomic(owner.uid, await owner.snapshot(), {
-    customerName: 'Gate 2 customer', items: [{ itemId: item.id, quantity: 1 }], vatRate: 0, paid: false,
+  const sale = await sell(owner, {
+    customerName: 'Gate 2 customer', items: [{ itemId: item.id, quantity: 1 }], paid: false,
     requestId: crypto.randomUUID(),
   });
-  assert.equal(invoice.total, 1000);
+  assert.equal(sale.total, 1000);
+  const invoiceId = sale.invoiceId;
+  const invoiceNumber = sale.invoiceNumber;
   const reportDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date());
   const read = async () => {
     const state = await subscribed(owner);
-    const inv = state.invoices.find((i) => i.id === invoice.id);
+    const inv = state.invoices.find((i) => i.id === invoiceId);
     return { state, inv, report: reports(state, reportDate) };
   };
   const steps = [];
@@ -282,36 +310,39 @@ test('gate 2: BDT 1,000 invoice, 400 + retry + 600, and the existing reports agr
     steps.push(row);
     return row;
   };
-  const pay = (state, transactionId, amount) => owner.store.recordPaymentAtomic(owner.uid, state,
-    { invoiceId: invoice.id, method: 'cash', transactionId, amount });
 
-  await pay({ invoices: [], payments: [] }, 'G2-FIRST', 400);
+  await pay(owner, { invoiceId, transactionId: 'G2-FIRST', amount: 400 });
   let row = await record('after 400');
   assert.deepEqual([row.paid, row.collected, row.due, row.sales], [false, 400, 600, 1000]);
 
   // The exact same request again: from a stale empty snapshot, from the current
   // snapshot, and two copies at once. None may add a receipt.
-  const current = (await read()).state;
-  await pay({ invoices: [], payments: [] }, 'G2-FIRST', 400);
-  await pay(current, 'G2-FIRST', 400);
-  await Promise.all([pay({ invoices: [], payments: [] }, 'G2-FIRST', 400), pay({ invoices: [], payments: [] }, 'G2-FIRST', 400)]);
+  await pay(owner, { invoiceId, transactionId: 'G2-FIRST', amount: 400 });
+  await pay(owner, { invoiceId, transactionId: 'G2-FIRST', amount: 400 });
+  await Promise.all([
+    pay(owner, { invoiceId, transactionId: 'G2-FIRST', amount: 400 }),
+    pay(owner, { invoiceId, transactionId: 'G2-FIRST', amount: 400 }),
+  ]);
   row = await record('after retrying 400 four times');
   assert.deepEqual([row.paid, row.collected, row.due, row.sales, row.paymentsTotal], [false, 400, 600, 1000, 400]);
   assert.deepEqual(row.payments, ['G2-FIRST 400']);
   assert.equal(row.overviewCollected, 400);
   assert.equal(row.overviewUnpaid, 600);
 
-  await pay({ invoices: [], payments: [] }, 'G2-SECOND', 600);
+  await pay(owner, { invoiceId, transactionId: 'G2-SECOND', amount: 600 });
   row = await record('after 600');
   assert.deepEqual([row.paid, row.collected, row.due, row.sales, row.paymentsTotal], [true, 1000, 0, 1000, 1000]);
   assert.deepEqual(row.payments, ['G2-FIRST 400', 'G2-SECOND 600']);
   assert.deepEqual([row.overviewCollected, row.overviewUnpaid], [1000, 0]);
-  assert.deepEqual(row.csvRows.map((r) => [r.number, r.total, r.status]), [[invoice.invoiceNumber, '1000.00', 'Paid']]);
-  await assert.rejects(pay({ invoices: [], payments: [] }, 'G2-THIRD', 1), /already marked as paid/);
+  assert.deepEqual(row.csvRows.map((r) => [r.number, r.total, r.status]), [[invoiceNumber, '1000.00', 'Paid']]);
+  await assert.rejects(
+    () => pay(owner, { invoiceId, transactionId: 'G2-THIRD', amount: 1 }),
+    /already marked as paid/,
+  );
 
   // This uses the same CSV date function as InvoicesView; a 00:30 Dhaka
   // sale must retain its selected local ledger day, not the previous UTC day.
-  const early = reports({ invoices: [{ ...invoice, createdAt: '2026-12-04T18:30:00.000Z', paid: true }], payments: [] }, '2026-12-05');
+  const early = reports({ invoices: [{ id: invoiceId, invoiceNumber, createdAt: '2026-12-04T18:30:00.000Z', paid: true, total: 1000 }], payments: [] }, '2026-12-05');
   assert.equal(early.csvRows.length, 1);
   assert.equal(early.csvRows[0].date, '2026-12-05');
   evidence.gates.gate2 = { reportDate, timeZone: 'Asia/Dhaka', steps,
@@ -334,17 +365,22 @@ test('gate 3: fresh shops start empty and cannot reach each other', async () => 
   const ledgers = {};
   for (const owner of [a, b]) {
     const item = await addItem(owner, { name: 'Gate 3 item', sku: 'G3-ITEM', quantity: 4, price: 250 });
-    const inv = await owner.store.createInvoiceAtomic(owner.uid, await owner.snapshot(), {
-      customerName: 'Gate 3 customer', items: [{ itemId: item.id, quantity: 2 }], vatRate: 0, paid: false,
+    const inv = await sell(owner, {
+      customerName: 'Gate 3 customer', items: [{ itemId: item.id, quantity: 2 }], paid: false,
     });
-    await owner.store.recordPaymentAtomic(owner.uid, { invoices: [], payments: [] },
-      { invoiceId: inv.id, method: 'cash', transactionId: 'G3-PAY', amount: 100 });
-    await owner.store.updateInventoryItem(item.id, { quantity: 3 });
+    await pay(owner, { invoiceId: inv.invoiceId, transactionId: 'G3-PAY', amount: 100 });
+    await owner.ledger.adjustStock(owner.uid, {
+      requestId: crypto.randomUUID(),
+      itemId: item.id,
+      reason: 'count',
+      expectedFrom: 2,
+      quantity: 3,
+    });
     const state = await owner.snapshot();
     assert.equal(state.invoices.length, 1);
     assert.equal(state.invoices[0].invoiceNumber, 'INV-2026-1001');
     assert.equal(state.items[0].quantity, 3);
-    ledgers[owner.uid] = { item: item.id, invoice: inv.id, customer: state.customers[0].id, payment: state.payments[0].id };
+    ledgers[owner.uid] = { item: item.id, invoice: inv.invoiceId, customer: state.customers[0].id, payment: state.payments[0].id };
   }
   const denied = (e) => e.code === 'permission-denied';
   const crossChecks = [];
@@ -362,11 +398,15 @@ test('gate 3: fresh shops start empty and cannot reach each other', async () => 
     await assert.rejects(getDoc(doc(me.db, 'users', other.uid)), denied);
     await assert.rejects(getDoc(doc(me.db, 'users', other.uid, 'counters', 'invoice')), denied);
     await assert.rejects(setDoc(doc(me.db, 'users', other.uid, 'counters', 'invoice'), { value: 50, updatedAt: serverTimestamp() }), denied);
-    // Selling the other shop's stock through the real service fails and writes nothing.
-    await assert.rejects(me.store.createInvoiceAtomic(me.uid, { items: [{ id: theirs.item, quantity: 4, name: 'x', sku: 'x', price: 1 }],
-      customers: [], invoices: [], payments: [] }, { customerName: 'Cross shop', items: [{ itemId: theirs.item, quantity: 1 }], vatRate: 0, paid: false }));
-    await assert.rejects(me.store.recordPaymentAtomic(me.uid, { invoices: [], payments: [] },
-      { invoiceId: theirs.invoice, method: 'cash', transactionId: 'G3-CROSS', amount: 1 }));
+    // Selling the other shop's stock through the Admin ledger fails and writes nothing.
+    await assert.rejects(
+      () => sell(me, { customerName: 'Cross shop', items: [{ itemId: theirs.item, quantity: 1 }], paid: false }),
+      (err) => isLedgerError(err) || denied(err),
+    );
+    await assert.rejects(
+      () => pay(me, { invoiceId: theirs.invoice, transactionId: 'G3-CROSS', amount: 1 }),
+      (err) => isLedgerError(err) || denied(err),
+    );
   }
   for (const owner of [a, b]) {
     const state = await owner.snapshot();
@@ -381,13 +421,12 @@ test('gate 4: export, restore into a separate empty shop, reconcile, then sell a
   const source = await shop('gate4');
   const rice = await addItem(source, { name: 'Gate 4 rice', sku: 'G4-RICE', quantity: 10, price: 250 });
   const oil = await addItem(source, { name: 'Gate 4 oil', sku: 'G4-OIL', quantity: 5, price: 500 });
-  const first = await source.store.createInvoiceAtomic(source.uid, await source.snapshot(), {
-    customerName: 'Gate 4 customer A', items: [{ itemId: rice.id, quantity: 4 }], vatRate: 0, paid: false,
+  const first = await sell(source, {
+    customerName: 'Gate 4 customer A', items: [{ itemId: rice.id, quantity: 4 }], paid: false,
   });
-  await source.store.recordPaymentAtomic(source.uid, { invoices: [], payments: [] },
-    { invoiceId: first.id, method: 'cash', transactionId: 'G4-A1', amount: 400 });
-  const second = await source.store.createInvoiceAtomic(source.uid, await source.snapshot(), {
-    customerName: 'Gate 4 customer B', items: [{ itemId: oil.id, quantity: 2 }], vatRate: 0, paid: true, paymentMethod: 'bkash',
+  await pay(source, { invoiceId: first.invoiceId, transactionId: 'G4-A1', amount: 400 });
+  const second = await sell(source, {
+    customerName: 'Gate 4 customer B', items: [{ itemId: oil.id, quantity: 2 }], paid: true, paymentMethod: 'bkash',
     transactionId: 'G4-B1',
   });
   // The Account screen export (AccountView handleExportBackup) built from the app's subscribed state.
@@ -412,10 +451,8 @@ test('gate 4: export, restore into a separate empty shop, reconcile, then sell a
   assert.equal(second.paid, true);
 
   // Never overwrite: the populated source shop and another owner are refused.
-  const sourceAdmin = adminApp({ projectId }, 'gate4-source-' + rand());
-  admins.push(sourceAdmin);
-  await assert.rejects(restoreLedger(adminStore(sourceAdmin), source.uid, backup), /empty shop ledger/);
-  await assert.rejects(restoreLedger(adminStore(sourceAdmin), 'gate4other' + rand(), backup), /belonging to this shop/);
+  await assert.rejects(restoreLedger(source.adminDb, source.uid, backup), /empty shop ledger/);
+  await assert.rejects(restoreLedger(source.adminDb, 'gate4other' + rand(), backup), /belonging to this shop/);
 
   // A separate, empty destination: its own emulator project under the same rules.
   const destProject = 'demo-restore-' + rand().slice(0, 10);
@@ -424,9 +461,9 @@ test('gate 4: export, restore into a separate empty shop, reconcile, then sell a
     method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rules: rules.rules ?? rules }),
   });
   assert.equal(put.status, 200, 'the destination must run under firestore.rules');
-  const destAdmin = adminApp({ projectId: destProject }, 'gate4-dest-' + rand());
+  const destAdmin = createAdminLedger('gate4-dest', { projectId: destProject });
   admins.push(destAdmin);
-  const destDb = adminStore(destAdmin);
+  const destDb = destAdmin.db;
   for (const group of ['items', 'customers', 'invoices', 'payments']) {
     assert.equal((await destDb.collection(group).where('ownerId', '==', source.uid).get()).size, 0);
   }
@@ -441,8 +478,8 @@ test('gate 4: export, restore into a separate empty shop, reconcile, then sell a
   await assert.rejects(setDoc(doc(dest.db, 'users', dest.uid, 'counters', 'invoice'), { value: 1, updatedAt: serverTimestamp() }),
     (e) => e.code === 'permission-denied');
 
-  const next = await dest.store.createInvoiceAtomic(dest.uid, await dest.snapshot(), {
-    customerName: 'Gate 4 customer C', items: [{ itemId: rice.id, quantity: 1 }], vatRate: 0, paid: false,
+  const next = await sell(dest, {
+    customerName: 'Gate 4 customer C', items: [{ itemId: rice.id, quantity: 1 }], paid: false,
     requestId: crypto.randomUUID(),
   });
   const final = ledger(await dest.snapshot());

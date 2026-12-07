@@ -21,6 +21,34 @@ const MESSAGES: Record<string, { en: Message; bn: Message }> = {
     en: () => 'This invoice has a recorded payment, so it cannot be deleted. Receipts are kept for the books.',
     bn: () => 'এই ইনভয়েসে পেমেন্ট নেওয়া হয়েছে, তাই এটি মোছা যাবে না। হিসাবের জন্য রসিদ রাখা হয়।',
   },
+  'shonchoy/invoice-cancelled': {
+    en: () => 'This invoice is already cancelled.',
+    bn: () => 'এই ইনভয়েস আগেই বাতিল করা হয়েছে।',
+  },
+  'shonchoy/refund-method-required': {
+    en: () => 'Choose a refund method for the money already collected on this invoice.',
+    bn: () => 'এই ইনভয়েসে নেওয়া টাকার জন্য রিফান্ডের মাধ্যম বাছাই করুন।',
+  },
+  'shonchoy/insufficient-stock': {
+    en: () => 'Not enough stock for this sale.',
+    bn: () => 'এই বিক্রির জন্য পর্যাপ্ত স্টক নেই।',
+  },
+  'shonchoy/stock-conflict': {
+    en: () => 'Stock changed since this count. Refresh and try again.',
+    bn: () => 'এই গণনার পর স্টক বদলে গেছে। রিফ্রেশ করে আবার চেষ্টা করুন।',
+  },
+  'shonchoy/server-unavailable': {
+    en: () => 'Not recorded yet. Nothing was saved. Check the connection and press Retry.',
+    bn: () => 'এখনও রেকর্ড হয়নি। কিছুই সেভ হয়নি। সংযোগ দেখে Retry চাপুন।',
+  },
+  'shonchoy/unauthorized': {
+    en: () => 'Your session has expired. Sign in again.',
+    bn: () => 'আপনার সেশন শেষ হয়ে গেছে। আবার সাইন ইন করুন।',
+  },
+  'shonchoy/rate-limited': {
+    en: () => 'Too many requests. Please wait and try again.',
+    bn: () => 'অনেকবার চেষ্টা হয়েছে। একটু অপেক্ষা করে আবার চেষ্টা করুন।',
+  },
   'shonchoy/customer-missing': {
     en: () => 'The selected customer no longer exists. Choose the customer again.',
     bn: () => 'বাছাই করা গ্রাহক আর নেই। আবার গ্রাহক বাছাই করুন।',

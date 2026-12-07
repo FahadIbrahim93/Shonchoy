@@ -4,6 +4,7 @@ import hostedConfig from '../firebase-applet-config.json' with { type: 'json' };
 export const HOSTED_PROJECT_ID = 'gen-lang-client-0316658005';
 
 export const STAGING_MARKER_FILE = 'shonchoy-staging-target.json';
+export const PRODUCTION_MARKER_FILE = 'shonchoy-production-target.json';
 
 export const DEMO_PROJECT_ID = 'demo-shonchoy';
 export const DEFAULT_FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';

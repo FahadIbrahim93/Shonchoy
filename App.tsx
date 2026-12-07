@@ -1,5 +1,5 @@
 import { collected, due } from './services/invoiceBalance';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Building2,
@@ -18,6 +18,7 @@ import {
 import type { User } from 'firebase/auth';
 import type {
   ActiveView,
+  CreditNote,
   Customer,
   InventoryItem,
   Invoice,
@@ -39,10 +40,10 @@ import { getAccentTheme } from './services/theme';
 import {
   createCustomerRecord,
   createInventoryItem,
+  cancelInvoiceAtomic,
   createInvoiceAtomic,
   deleteCustomerRecord,
   deleteInventoryItem,
-  deleteInvoiceWithoutPayments,
   ensureUserProfile,
   importCustomersBatch,
   importInventoryItemsBatch,
@@ -52,6 +53,7 @@ import {
   updateInventoryItem,
   updateUserBusinessProfile,
 } from './services/firestoreStore';
+import { errorCode, errorMessage } from './services/ledgerErrors';
 import { createTask, WorkspaceApiError } from './services/workspaceApi';
 import { AuthGate } from './components/AuthGate';
 import { OverviewView } from './components/OverviewView';
@@ -60,9 +62,6 @@ import { InvoicesView } from './components/InvoicesView';
 import { CustomersView } from './components/CustomersView';
 import { InventoryView } from './components/InventoryView';
 import { PaymentsView } from './components/PaymentsView';
-import { AnalyticsView } from './components/AnalyticsView';
-import { WorkspaceView } from './components/WorkspaceView';
-import { AccountView } from './components/AccountView';
 import { BusinessOnboardingModal } from './components/BusinessOnboardingModal';
 import {
   WorkspaceConfirmModal,
@@ -76,7 +75,18 @@ import {
   RecordPaymentModal,
 } from './components/Modals';
 
-function formatReadableError(err: unknown, fallback: string): string {
+const AnalyticsView = lazy(() =>
+  import('./components/AnalyticsView').then((m) => ({ default: m.AnalyticsView }))
+);
+const WorkspaceView = lazy(() =>
+  import('./components/WorkspaceView').then((m) => ({ default: m.WorkspaceView }))
+);
+const AccountView = lazy(() =>
+  import('./components/AccountView').then((m) => ({ default: m.AccountView }))
+);
+
+function formatReadableError(err: unknown, fallback: string, locale: Locale = 'en'): string {
+  if (errorCode(err)) return errorMessage(err, locale, fallback);
   if (!(err instanceof Error)) return fallback;
   try {
     const parsed = JSON.parse(err.message) as { error?: string };
@@ -142,6 +152,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [creditNotes, setCreditNotes] = useState<CreditNote[]>([]);
   const [loading, setLoading] = useState(true);
   const [bannerError, setBannerError] = useState('');
   const [bannerNotice, setBannerNotice] = useState('');
@@ -171,7 +182,14 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     ensureUserProfile(user)
       .then(() => {
         if (!active) return;
-        const pending = new Set(['profile', 'items', 'customers', 'invoices', 'payments']);
+        const pending = new Set([
+          'profile',
+          'items',
+          'customers',
+          'invoices',
+          'payments',
+          'creditNotes',
+        ]);
         function receive<T>(name: string, setter: (value: T) => void) {
           return (value: T) => {
             if (!active) return;
@@ -186,9 +204,10 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
           onCustomers: receive('customers', setCustomers),
           onInvoices: receive('invoices', setInvoices),
           onPayments: receive('payments', setPayments),
+          onCreditNotes: receive('creditNotes', setCreditNotes),
           onError: (err) => {
             setBannerError(
-              formatReadableError(err, 'Unable to load Shonchoy store data.')
+              formatReadableError(err, 'Unable to load Shonchoy store data.', locale)
             );
             setLoading(false);
           },
@@ -197,7 +216,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
       .catch((err) => {
         if (!active) return;
         setBannerError(
-          formatReadableError(err, 'Unable to initialize your store profile.')
+          formatReadableError(err, 'Unable to initialize your store profile.', locale)
         );
         setLoading(false);
       });
@@ -220,26 +239,27 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     try {
       await signOutWorkspace();
     } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to sign out.'));
+      setBannerError(formatReadableError(err, 'Failed to sign out.', locale));
     }
   };
 
   const forecast = useMemo(() => buildForecast(invoices), [invoices]);
 
   const summary: ShonchoySummary = useMemo(() => {
-    const paidInvoices = invoices.filter((i) => i.paid);
-    const unpaidInvoices = invoices.filter((i) => !i.paid);
+    const activeInvoices = invoices.filter((i) => !i.cancelled);
+    const paidInvoices = activeInvoices.filter((i) => i.paid);
+    const unpaidInvoices = activeInvoices.filter((i) => !i.paid);
     const lowStock = items.filter((it) => it.quantity <= it.lowStockThreshold);
 
     return {
-      totalRevenue: invoices.reduce((s, i) => s + collected(i), 0),
+      totalRevenue: activeInvoices.reduce((s, i) => s + collected(i), 0),
       unpaidAmount: unpaidInvoices.reduce((s, i) => s + due(i), 0),
       unpaidCount: unpaidInvoices.length,
       inventoryValue: items.reduce((s, it) => s + it.quantity * it.price, 0),
       totalItems: items.length,
       lowStockCount: lowStock.length,
       paidInvoicesCount: paidInvoices.length,
-      totalInvoicesCount: invoices.length,
+      totalInvoicesCount: activeInvoices.length,
     };
   }, [invoices, items]);
 
@@ -297,17 +317,17 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     try {
       await deleteCustomerRecord(id);
     } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to delete customer.'));
+      setBannerError(formatReadableError(err, 'Failed to delete customer.', locale));
     }
   };
 
-  const handleDeleteInvoice = async (id: string) => {
+  const handleCancelInvoice = async (id: string) => {
     try {
       const invoice = invoices.find((inv) => inv.id === id);
-      if (!invoice) return;
-      await deleteInvoiceWithoutPayments(invoice, payments);
+      if (!invoice || invoice.cancelled) return;
+      await cancelInvoiceAtomic(invoice, payments);
     } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to delete invoice.'));
+      setBannerError(formatReadableError(err, 'Failed to cancel invoice.', locale));
     }
   };
 
@@ -338,7 +358,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     try {
       await updateInventoryItem(item.id, { quantity: nextQty });
     } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to update stock.'));
+      setBannerError(formatReadableError(err, 'Failed to update stock.', locale));
     }
   };
 
@@ -346,7 +366,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     try {
       await deleteInventoryItem(id);
     } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to delete item.'));
+      setBannerError(formatReadableError(err, 'Failed to delete item.', locale));
     }
   };
 
@@ -380,7 +400,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
       });
     } catch (err) {
       setBannerError(
-        formatReadableError(err, 'Unable to connect Google Workspace.')
+        formatReadableError(err, 'Unable to connect Google Workspace.', locale)
       );
     }
   };
@@ -397,7 +417,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
         setBannerError(err.message);
       } else {
         setBannerError(
-          formatReadableError(err, 'Google Workspace request failed.')
+          formatReadableError(err, 'Google Workspace request failed.', locale)
         );
       }
     } finally {
@@ -733,7 +753,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   payments={payments}
                   onOpenCreate={() => setShowCreateInvoice(true)}
                   onSelectInvoice={setSelectedInvoice}
-                  onDeleteInvoice={handleDeleteInvoice}
+                  onCancelInvoice={handleCancelInvoice}
                 />
               )}
 
@@ -778,51 +798,60 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   locale={locale}
                   invoices={invoices}
                   payments={payments}
+                  creditNotes={creditNotes}
                 />
               )}
 
               {activeView === 'analytics' && (
-                <AnalyticsView
-                  locale={locale}
-                  forecast={forecast}
-                  items={items}
-                  invoices={invoices}
-                  payments={payments}
-                />
+                <Suspense fallback={<p className="p-4 text-sm text-slate-600">Loading…</p>}>
+                  <AnalyticsView
+                    locale={locale}
+                    forecast={forecast}
+                    items={items}
+                    invoices={invoices}
+                    payments={payments}
+                  />
+                </Suspense>
               )}
 
               {activeView === 'workspace' && (
-                <WorkspaceView
-                  locale={locale}
-                  userEmail={user.email || ''}
-                  profile={profile}
-                  summary={summary}
-                  items={items}
-                  customers={customers}
-                  invoices={invoices}
-                  payments={payments}
-                  onUpdateProfile={handleUpdateProfile}
-                  onImportInventoryRows={(rows) =>
-                    importInventoryItemsBatch(user.uid, items, rows)
-                  }
-                  onImportCustomerRows={(rows) =>
-                    importCustomersBatch(user.uid, customers, rows)
-                  }
-                />
+                <Suspense fallback={<p className="p-4 text-sm text-slate-600">Loading…</p>}>
+                  <WorkspaceView
+                    locale={locale}
+                    userEmail={user.email || ''}
+                    profile={profile}
+                    summary={summary}
+                    items={items}
+                    customers={customers}
+                    invoices={invoices}
+                    payments={payments}
+                    creditNotes={creditNotes}
+                    onUpdateProfile={handleUpdateProfile}
+                    onImportInventoryRows={(rows) =>
+                      importInventoryItemsBatch(user.uid, items, rows)
+                    }
+                    onImportCustomerRows={(rows) =>
+                      importCustomersBatch(user.uid, customers, rows)
+                    }
+                  />
+                </Suspense>
               )}
 
               {activeView === 'account' && (
-                <AccountView
-                  locale={locale}
-                  profile={profile}
-                  items={items}
-                  customers={customers}
-                  invoices={invoices}
-                  payments={payments}
-                  onUpdateProfile={handleUpdateProfile}
-                  onOpenWorkspace={() => setActiveView('workspace')}
-                  onSignOut={handleSignOut}
-                />
+                <Suspense fallback={<p className="p-4 text-sm text-slate-600">Loading…</p>}>
+                  <AccountView
+                    locale={locale}
+                    profile={profile}
+                    items={items}
+                    customers={customers}
+                    invoices={invoices}
+                    payments={payments}
+                    creditNotes={creditNotes}
+                    onUpdateProfile={handleUpdateProfile}
+                    onOpenWorkspace={() => setActiveView('workspace')}
+                    onSignOut={handleSignOut}
+                  />
+                </Suspense>
               )}
             </>
           )}

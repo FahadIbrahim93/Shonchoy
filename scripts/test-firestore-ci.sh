@@ -12,9 +12,17 @@ fi
 mkdir -p "$out"
 files="$(node --input-type=module -e '
   import fs from "node:fs";
-  const [command, flag, ...files] = JSON.parse(fs.readFileSync("package.json", "utf8"))
+  const tokens = JSON.parse(fs.readFileSync("package.json", "utf8"))
     .scripts["test:emulator"].trim().split(/\s+/);
-  if (command !== "node" || flag !== "--test" || !files.length ||
+  if (tokens[0] !== "node") {
+    throw new Error("CI must run every explicit integration file in test:emulator.");
+  }
+  let i = 1;
+  if (tokens[i] !== "--test") {
+    throw new Error("CI must run every explicit integration file in test:emulator.");
+  }
+  const files = tokens.slice(i + 1);
+  if (!files.length ||
       new Set(files).size !== files.length ||
       files.some(file => !/^tests\/[a-z0-9-]+\.integration\.mjs$/.test(file))) {
     throw new Error("CI must run every explicit integration file in test:emulator.");

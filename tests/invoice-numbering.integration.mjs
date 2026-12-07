@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { registerHooks } from 'node:module';
 import { initializeApp, deleteApp } from 'firebase/app';
-import { initializeApp as adminApp, deleteApp as deleteAdmin } from 'firebase-admin/app';
 import {
   getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, query, where, terminate,
 } from 'firebase/firestore';
+import { createAdminLedger, seedOwnerProfile, seedItem } from './admin-ledger-harness.mjs';
 
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 assert.match(host ?? '', /^127\.0\.0\.1:\d+$/, 'A disposable loopback emulator is required.');
@@ -23,36 +22,24 @@ test('concurrent first sales mint distinct invoice numbers and a retry reuses it
   connectFirestoreEmulator(db, '127.0.0.1', Number(host.split(':')[1]), {
     mockUserToken: { sub: uid, email_verified: true },
   });
-  const admin = adminApp({ projectId }, 'admin' + uid);
+  const admin = createAdminLedger('invoice-numbering');
   try {
-    globalThis.ownerFixture = { db, auth: {}, OperationType: {}, handleFirestoreError(e) { throw e; } };
-    registerHooks({ resolve(spec, ctx, next) {
-      if (spec === './firebase' && ctx.parentURL?.endsWith('firestoreStore.ts')) return {
-        url: 'data:text/javascript,export const {db,auth,OperationType,handleFirestoreError}=globalThis.ownerFixture',
-        shortCircuit: true };
-      return next(spec, ctx);
-    } });
-    const store = await import('../services/firestoreStore.ts');
-    await store.ensureUserProfile({ uid, email: 'counter@example.invalid' });
-
-    await store.createInventoryItem(uid, [], {
+    await seedOwnerProfile(admin.db, uid);
+    const item = await seedItem(admin.db, uid, {
       name: 'Counter fixture', sku: 'CNT-1', category: 'Hardware', quantity: 12, price: 100, lowStockThreshold: 1,
     });
-    const items = await getDocs(query(collection(db, 'items'), where('ownerId', '==', uid)));
-    assert.equal(items.size, 1);
-    const item = { id: items.docs[0].id, ...items.docs[0].data() };
-    // Both callers hold the same pre-sale snapshot, which is exactly the case
-    // that used to mint the same number twice.
-    const staleState = { items: [item], customers: [], invoices: [], payments: [], invoicePrefix: 'INV-2026' };
     // Distinct buyers: a repeated name without a phone asks the owner to
     // choose instead of merging customers.
     let buyer = 0;
-    const sell = () => store.createInvoiceAtomic(uid, staleState, {
-      customerName: `Counter fixture ${++buyer}`, items: [{ itemId: item.id, quantity: 1 }], vatRate: 0, paid: false,
+    const sell = () => admin.store.createSale(uid, {
+      requestId: crypto.randomUUID(),
+      customerName: `Counter fixture ${++buyer}`,
+      items: [{ itemId: item.id, quantity: 1 }],
+      paid: false,
     });
 
     const [first, second] = await Promise.all([sell(), sell()]);
-    assert.notEqual(first.id, second.id, 'both sales must persist their own invoice');
+    assert.notEqual(first.invoiceId, second.invoiceId, 'both sales must persist their own invoice');
     assert.notEqual(first.invoiceNumber, second.invoiceNumber, 'invoice numbers must not collide');
     const minted = [first.invoiceNumber, second.invoiceNumber].sort((a, b) => sequenceOf(a) - sequenceOf(b));
     assert.deepEqual(minted.map(sequenceOf), [1001, 1002], 'numbers must be consecutive from a fresh shop');
@@ -64,14 +51,17 @@ test('concurrent first sales mint distinct invoice numbers and a retry reuses it
 
     // A retried submission must return the invoice it already created.
     const body = {
-      customerName: 'Retry fixture', items: [{ itemId: item.id, quantity: 1 }], vatRate: 0, paid: false,
       requestId: crypto.randomUUID(),
+      customerName: 'Retry fixture',
+      items: [{ itemId: item.id, quantity: 1 }],
+      paid: false,
     };
-    const created = await store.createInvoiceAtomic(uid, staleState, body);
-    const retried = await store.createInvoiceAtomic(uid, staleState, body);
-    assert.equal(retried.id, created.id, 'a retry must reuse the original invoice');
+    const created = await admin.store.createSale(uid, body);
+    const retried = await admin.store.createSale(uid, body);
+    assert.equal(retried.invoiceId, created.invoiceId, 'a retry must reuse the original invoice');
     assert.equal(retried.invoiceNumber, created.invoiceNumber);
     assert.equal(retried.total, created.total);
+    assert.equal(retried.replayed, true);
 
     const invoices = await getDocs(query(collection(db, 'invoices'), where('ownerId', '==', uid)));
     assert.equal(invoices.size, 3, 'the retry must not persist a second invoice');
@@ -82,6 +72,6 @@ test('concurrent first sales mint distinct invoice numbers and a retry reuses it
   } finally {
     await terminate(db);
     await deleteApp(app);
-    await deleteAdmin(admin);
+    await admin.dispose();
   }
 });

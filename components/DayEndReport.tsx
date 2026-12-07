@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { CalendarCheck, Download } from 'lucide-react';
-import type { Invoice, Locale, Payment } from '../types';
+import type { CreditNote, Invoice, Locale, Payment } from '../types';
 import { formatBDT, TRANSLATIONS } from '../i18n';
 import {
   buildDayEndReport,
@@ -21,15 +21,24 @@ interface DayEndReportProps {
   locale: Locale;
   invoices: Invoice[];
   payments: Payment[];
+  creditNotes?: CreditNote[];
 }
 
-export const DayEndReport: React.FC<DayEndReportProps> = ({ locale, invoices, payments }) => {
+export const DayEndReport: React.FC<DayEndReportProps> = ({
+  locale,
+  invoices,
+  payments,
+  creditNotes = [],
+}) => {
   const t = TRANSLATIONS[locale];
   const todayStr = dhakaDay(new Date());
   const [day, setDay] = useState(todayStr);
   const isToday = day === todayStr;
 
-  const report = useMemo(() => buildDayEndReport(day, invoices, payments), [day, invoices, payments]);
+  const report = useMemo(
+    () => buildDayEndReport(day, invoices, payments, creditNotes),
+    [day, invoices, payments, creditNotes]
+  );
 
   const handleDownload = () => {
     const blob = new Blob([dayEndCsv(report, isToday)], { type: 'text/csv;charset=utf-8;' });
@@ -86,18 +95,27 @@ export const DayEndReport: React.FC<DayEndReportProps> = ({ locale, invoices, pa
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-lg bg-slate-50 px-4 py-3" data-testid="day-end-sales">
           <p className="text-xs text-slate-500">{t.dayEndSales}</p>
           <p className="mt-1 text-lg font-semibold text-slate-900 font-mono tabular-nums [overflow-wrap:anywhere]">{formatBDT(report.salesTotal)}</p>
           <p className="mt-0.5 text-xs text-slate-500 tabular-nums">{report.invoiceCount} {t.dayEndInvoiceCount}</p>
+        </div>
+        <div className="rounded-lg bg-slate-50 px-4 py-3" data-testid="day-end-credit-notes">
+          <p className="text-xs text-slate-500">{t.dayEndCreditNotes}</p>
+          <p className="mt-1 text-lg font-semibold text-slate-900 font-mono tabular-nums [overflow-wrap:anywhere]">{formatBDT(report.creditNotesTotal)}</p>
+          <p className="mt-0.5 text-xs text-slate-500 tabular-nums">{report.creditNoteCount} {t.dayEndCreditNoteCount}</p>
+        </div>
+        <div className="rounded-lg bg-slate-50 px-4 py-3" data-testid="day-end-net-sales">
+          <p className="text-xs text-slate-500">{t.dayEndNetSales}</p>
+          <p className="mt-1 text-lg font-semibold text-slate-900 font-mono tabular-nums [overflow-wrap:anywhere]">{formatBDT(report.netSalesTotal)}</p>
         </div>
         <div className="rounded-lg bg-slate-50 px-4 py-3" data-testid="day-end-collected">
           <p className="text-xs text-slate-500">{t.dayEndCollected}</p>
           <p className="mt-1 text-lg font-semibold text-slate-900 font-mono tabular-nums [overflow-wrap:anywhere]">{formatBDT(report.collectedTotal)}</p>
           <p className="mt-0.5 text-xs text-slate-500 tabular-nums">{report.paymentCount} {t.dayEndPaymentCount}</p>
         </div>
-        <div className="rounded-lg bg-slate-50 px-4 py-3" data-testid="day-end-remaining">
+        <div className="rounded-lg bg-slate-50 px-4 py-3 md:col-span-2 xl:col-span-4" data-testid="day-end-remaining">
           <p className="text-xs text-slate-500">{remainingLabel}</p>
           <p className="mt-1 text-lg font-semibold text-slate-900 font-mono tabular-nums [overflow-wrap:anywhere]">{formatBDT(report.remainingOnDayInvoices)}</p>
         </div>
@@ -111,7 +129,7 @@ export const DayEndReport: React.FC<DayEndReportProps> = ({ locale, invoices, pa
           </div>
         ))}
       </div>
-      {report.invoiceCount === 0 && report.paymentCount === 0 && (
+      {report.invoiceCount === 0 && report.paymentCount === 0 && report.creditNoteCount === 0 && (
         <p className="text-xs text-slate-500">{t.dayEndEmpty}</p>
       )}
       <p className="text-xs text-slate-600">{t.dayEndDueNote}</p>

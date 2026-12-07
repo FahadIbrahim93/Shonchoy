@@ -22,6 +22,7 @@ import {
 import type {
   BrandAccent,
   BusinessType,
+  CreditNote,
   Customer,
   CustomerAddressEntry,
   InventoryItem,
@@ -34,6 +35,35 @@ import type {
 } from '../types';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { resolveInvoiceCustomer } from './customerMatch.ts';
+import { bindLedgerAuth, ledgerApi } from './ledgerApi.ts';
+
+/**
+ * Signed-in browser sessions use the Admin ledger API.
+ * Unit tests set SHONCHOY_CLIENT_LEDGER=1 to exercise the temporary client
+ * helpers (e.g. deleteInvoiceWithoutPayments) without a live Express server.
+ */
+function useServerLedger(): boolean {
+  if (process.env.SHONCHOY_CLIENT_LEDGER === '1') return false;
+  return Boolean(auth.currentUser);
+}
+
+bindLedgerAuth(async () => {
+  const user = auth.currentUser;
+  if (!user) {
+    throw Object.assign(new Error('Your session has expired. Sign in again.'), {
+      code: 'shonchoy/unauthorized',
+      status: 401,
+    });
+  }
+  try {
+    return await user.getIdToken();
+  } catch {
+    throw Object.assign(new Error('Your session has expired. Sign in again.'), {
+      code: 'shonchoy/unauthorized',
+      status: 401,
+    });
+  }
+});
 
 function makeId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID()}`;
@@ -143,6 +173,11 @@ function invoiceFromRecord(id: string, data: Record<string, unknown>): Invoice {
       method === 'bkash' || method === 'nagad' || method === 'cash'
         ? method
         : undefined,
+    cancelled: data.cancelled === true,
+    cancelledAt: data.cancelledAt ? toIsoString(data.cancelledAt) : undefined,
+    creditNoteNumber: data.creditNoteNumber
+      ? String(data.creditNoteNumber)
+      : undefined,
     createdAt: toIsoString(data.createdAt),
   };
 }
@@ -442,6 +477,23 @@ export async function ensureUserProfile(user: User): Promise<void> {
   });
 }
 
+function creditNoteFromRecord(id: string, data: Record<string, unknown>): CreditNote {
+  const method = String(data.refundMethod || '');
+  return {
+    id,
+    number: String(data.number || ''),
+    invoiceId: String(data.invoiceId || ''),
+    invoiceNumber: String(data.invoiceNumber || ''),
+    customerName: String(data.customerName || ''),
+    total: Number(data.total || 0),
+    collected: Number(data.collected || 0),
+    refundMethod:
+      method === 'bkash' || method === 'nagad' || method === 'cash' ? method : null,
+    reason: data.reason ? String(data.reason) : undefined,
+    createdAt: toIsoString(data.createdAt),
+  };
+}
+
 export function subscribeOwnerStore(
   uid: string,
   callbacks: {
@@ -450,6 +502,7 @@ export function subscribeOwnerStore(
     onCustomers: (customers: Customer[]) => void;
     onInvoices: (invoices: Invoice[]) => void;
     onPayments: (payments: Payment[]) => void;
+    onCreditNotes?: (creditNotes: CreditNote[]) => void;
     onError: (error: Error) => void;
   }
 ): Unsubscribe {
@@ -508,38 +561,9 @@ export function subscribeOwnerStore(
   const unsubInvoices = onSnapshot(
     query(collection(db, 'invoices'), where('ownerId', '==', uid)),
     (snap) => {
-      const list: Invoice[] = snap.docs.map((d) => {
-        const data = d.data();
-        const method = String(data.paymentMethod || '');
-        return {
-          id: d.id,
-          invoiceNumber: String(data.invoiceNumber || ''),
-          customerId: data.customerId ? String(data.customerId) : undefined,
-          customerName: String(data.customerName || ''),
-          customerPhone: data.customerPhone ? String(data.customerPhone) : undefined,
-          customerAddress: data.customerAddress ? String(data.customerAddress) : undefined,
-          items: Array.isArray(data.items)
-            ? data.items.map((l: Record<string, unknown>) => ({
-                itemId: String(l.itemId || ''),
-                name: String(l.name || ''),
-                sku: String(l.sku || ''),
-                quantity: Number(l.quantity || 0),
-                price: Number(l.price || 0),
-              }))
-            : [],
-          subtotal: Number(data.subtotal || 0),
-          vatRate: Number(data.vatRate || 0),
-          vat: Number(data.vat || 0),
-          total: Number(data.total || 0),
-          paid: Boolean(data.paid),
-          amountPaid: data.amountPaid,
-          paymentMethod:
-            method === 'bkash' || method === 'nagad' || method === 'cash'
-              ? method
-              : undefined,
-          createdAt: toIsoString(data.createdAt),
-        };
-      });
+      const list: Invoice[] = snap.docs.map((d) =>
+        invoiceFromRecord(d.id, d.data() as Record<string, unknown>)
+      );
       callbacks.onInvoices(sortByIsoDesc(list, (inv) => inv.createdAt));
     },
     (error) => emitError(error, 'invoices')
@@ -576,12 +600,26 @@ export function subscribeOwnerStore(
     (error) => emitError(error, 'payments')
   );
 
+  const unsubCreditNotes = callbacks.onCreditNotes
+    ? onSnapshot(
+        query(collection(db, 'creditNotes'), where('ownerId', '==', uid)),
+        (snap) => {
+          const list: CreditNote[] = snap.docs.map((d) =>
+            creditNoteFromRecord(d.id, d.data() as Record<string, unknown>)
+          );
+          callbacks.onCreditNotes!(sortByIsoDesc(list, (cn) => cn.createdAt));
+        },
+        (error) => emitError(error, 'creditNotes')
+      )
+    : () => {};
+
   return () => {
     unsubProfile();
     unsubItems();
     unsubCustomers();
     unsubInvoices();
     unsubPayments();
+    unsubCreditNotes();
   };
 }
 
@@ -842,6 +880,19 @@ export async function createInventoryItem(
     throw new Error('An inventory item with this SKU already exists.');
   }
 
+  if (useServerLedger()) {
+    await ledgerApi.createItem({
+      requestId: crypto.randomUUID(),
+      name: cleanName,
+      sku: cleanSku,
+      category: cleanCategory,
+      quantity: safeInt(body.quantity, 0, 10_000_000),
+      price: safeMoney(body.price),
+      lowStockThreshold: safeInt(body.lowStockThreshold, 1, 1_000_000),
+    });
+    return;
+  }
+
   const itemId = makeId('itm');
   const path = `items/${itemId}`;
   try {
@@ -877,6 +928,54 @@ export async function updateInventoryItem(
   const keys = Object.keys(body).filter(
     (k) => body[k as keyof typeof body] !== undefined
   );
+
+  if (useServerLedger() && body.quantity !== undefined) {
+    const snap = await getDocFromServer(ref);
+    if (!snap.exists()) {
+      throw new Error('Inventory item no longer exists.');
+    }
+    const current = safeInt(Number(snap.data().quantity), 0, 10_000_000);
+    const next = safeInt(body.quantity, 0, 10_000_000);
+    if (current !== next) {
+      await ledgerApi.adjustStock({
+        requestId: crypto.randomUUID(),
+        itemId,
+        reason: 'count',
+        expectedFrom: current,
+        quantity: next,
+      });
+    }
+    // Non-quantity fields still update through the client until rules lock metadata.
+    const meta: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    let hasMeta = false;
+    if (body.name !== undefined) {
+      const cleanName = body.name.trim().slice(0, 160);
+      if (!cleanName) throw new Error('Item name cannot be empty.');
+      meta.name = cleanName;
+      hasMeta = true;
+    }
+    if (body.category !== undefined) {
+      meta.category = (body.category.trim() || 'General').slice(0, 80);
+      hasMeta = true;
+    }
+    if (body.price !== undefined) {
+      meta.price = safeMoney(body.price);
+      hasMeta = true;
+    }
+    if (body.lowStockThreshold !== undefined) {
+      meta.lowStockThreshold = safeInt(body.lowStockThreshold, 1, 1_000_000);
+      hasMeta = true;
+    }
+    if (hasMeta) {
+      try {
+        await updateDoc(ref, meta);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+    }
+    return;
+  }
+
   if (keys.length === 1 && body.quantity !== undefined) {
     try {
       await updateDoc(ref, {
@@ -918,6 +1017,10 @@ export async function updateInventoryItem(
 }
 
 export async function deleteInventoryItem(itemId: string): Promise<void> {
+  if (useServerLedger()) {
+    await ledgerApi.archiveItem(itemId, { requestId: crypto.randomUUID() });
+    return;
+  }
   const path = `items/${itemId}`;
   try {
     await deleteDoc(doc(db, 'items', itemId));
@@ -1032,6 +1135,10 @@ export async function updateCustomerRecord(
 }
 
 export async function deleteCustomerRecord(customerId: string): Promise<void> {
+  if (useServerLedger()) {
+    await ledgerApi.archiveCustomer(customerId, { requestId: crypto.randomUUID() });
+    return;
+  }
   const path = `customers/${customerId}`;
   try {
     await deleteDoc(doc(db, 'customers', customerId));
@@ -1064,6 +1171,33 @@ export async function createInvoiceAtomic(
     expectedTotal?: number;
   }
 ): Promise<Invoice> {
+  if (useServerLedger()) {
+    const requestId = (body.requestId || '').trim() || crypto.randomUUID();
+    const result = await ledgerApi.createSale({
+      requestId,
+      customerId: body.customerId,
+      customerName: body.customerName,
+      customerPhone: body.customerPhone,
+      customerEmail: body.customerEmail,
+      customerAddress: body.customerAddress,
+      items: body.items.map((line) => ({
+        itemId: line.itemId,
+        quantity: Math.trunc(Number(line.quantity)),
+      })),
+      paid: body.paid,
+      paymentMethod: body.paymentMethod,
+      transactionId: body.transactionId,
+      expectedTotal: body.expectedTotal,
+    });
+    const snap = await getDocFromServer(doc(db, 'invoices', result.invoiceId));
+    if (!snap.exists()) {
+      throw Object.assign(new Error('Sale was recorded but the invoice could not be loaded.'), {
+        code: 'shonchoy/server-unavailable',
+      });
+    }
+    return invoiceFromRecord(snap.id, snap.data());
+  }
+
   const cleanName = body.customerName.trim().slice(0, 160);
   if (!cleanName || body.items.length === 0 || body.items.length > 50) {
     throw new Error('Customer name and 1–50 line items are required.');
@@ -1333,10 +1467,49 @@ export async function createInvoiceAtomic(
 }
 
 /**
+ * Cancels an invoice through the Admin ledger (numbered credit note + restock).
+ * Unit tests with SHONCHOY_CLIENT_LEDGER=1 still fall back to the temporary
+ * unpaid delete-and-restock helper from #32.
+ */
+export async function cancelInvoiceAtomic(
+  invoice: Invoice,
+  payments: Payment[],
+  options?: {
+    requestId?: string;
+    reason?: string;
+    refundMethod?: PaymentMethod;
+  }
+): Promise<void> {
+  if (useServerLedger()) {
+    const collectedPoisha =
+      Math.round((invoice.amountPaid ?? 0) * 100) ||
+      (invoice.paid ? Math.round(invoice.total * 100) : 0) ||
+      (payments
+        .filter((p) => p.invoiceId === invoice.id)
+        .reduce((sum, p) => sum + Math.round(Number(p.amount || 0) * 100), 0));
+    const refundMethod =
+      options?.refundMethod ||
+      (collectedPoisha > 0
+        ? invoice.paymentMethod ||
+          payments.find((p) => p.invoiceId === invoice.id)?.method ||
+          'cash'
+        : undefined);
+    await ledgerApi.cancelInvoice(invoice.id, {
+      requestId: (options?.requestId || '').trim() || crypto.randomUUID(),
+      reason: options?.reason,
+      refundMethod,
+    });
+    return;
+  }
+  await deleteInvoiceWithoutPayments(invoice, payments);
+}
+
+/**
  * Deletes an invoice that has no money recorded against it and restores the
  * stock it decremented, in one transaction. Receipts are permanent: an invoice
  * with any payment (including one paid at sale time) keeps its receipts and
  * cannot be deleted from the browser. The rules enforce the same payment guard.
+ * Temporary client-ledger path until B-2 emulator suites call cancelInvoiceAtomic.
  */
 export async function deleteInvoiceWithoutPayments(
   invoice: Invoice,
@@ -1416,6 +1589,16 @@ export async function recordPaymentAtomic(
     amount: number;
   }
 ): Promise<void> {
+  if (useServerLedger()) {
+    await ledgerApi.recordPayment({
+      invoiceId: body.invoiceId,
+      method: body.method,
+      transactionId: body.transactionId,
+      amount: body.amount,
+    });
+    return;
+  }
+
   const cleanTxn = body.transactionId.trim().slice(0, 64).toUpperCase();
   if (!cleanTxn) throw new Error('Transaction ID is required.');
   const amount = Math.round(body.amount * 100) / 100;

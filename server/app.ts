@@ -13,10 +13,12 @@ import { cert, getApp, getApps, initializeApp, type App } from 'firebase-admin/a
 import { getAuth, type Auth, type DecodedIdToken } from 'firebase-admin/auth';
 import {
   applyEmulatorEnvironment,
+  PRODUCTION_MARKER_FILE,
   resolveFirebaseTarget,
   STAGING_MARKER_FILE,
   type FirebaseTarget,
 } from '../services/firebaseTarget.ts';
+import { resolveProductionRuntime } from './productionFirebase.ts';
 import { resolveStagingRuntime } from './stagingFirebase.ts';
 import { restoreLedger, RestoreConflict } from './restoreLedger.ts';
 import {
@@ -114,6 +116,11 @@ function initFirebase(env: NodeJS.ProcessEnv): {
   const staging = resolveStagingRuntime(target, env, () =>
     readFileSync(path.resolve(process.cwd(), 'dist', STAGING_MARKER_FILE), 'utf8')
   );
+  const production = staging
+    ? null
+    : resolveProductionRuntime(target, env, () =>
+        readFileSync(path.resolve(process.cwd(), 'dist', PRODUCTION_MARKER_FILE), 'utf8')
+      );
   let adminApp: App;
   if (staging) {
     try {
@@ -123,6 +130,15 @@ function initFirebase(env: NodeJS.ProcessEnv): {
       );
     } catch {
       throw new Error('Unable to initialize Firebase Admin with the dedicated staging service account.');
+    }
+  } else if (production) {
+    try {
+      adminApp = initializeApp(
+        { projectId: target.projectId, credential: cert(production) },
+        'shonchoy-production'
+      );
+    } catch {
+      throw new Error('Unable to initialize Firebase Admin with the dedicated production service account.');
     }
   } else {
     adminApp = getApps().length ? getApp() : initializeApp({ projectId: target.projectId });

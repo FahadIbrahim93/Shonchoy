@@ -70,6 +70,9 @@ export interface Invoice {
   total: number;
   paid: boolean;
   paymentMethod?: PaymentMethod;
+  cancelled?: boolean;
+  cancelledAt?: string;
+  creditNoteNumber?: string;
   createdAt: string;
 }
 
@@ -84,6 +87,20 @@ export interface Payment {
   transactionId: string;
   amount: number;
   status: PaymentStatus;
+  createdAt: string;
+}
+
+/** Numbered credit note issued when an invoice is cancelled (server-owned). */
+export interface CreditNote {
+  id: string;
+  number: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  customerName: string;
+  total: number;
+  collected: number;
+  refundMethod?: PaymentMethod | null;
+  reason?: string;
   createdAt: string;
 }
 

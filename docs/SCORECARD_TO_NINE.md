@@ -26,7 +26,7 @@ A dimension scores ≥ 9 only when **all** of the following are true for that di
 | **Architecture** | 5 | **B1, B4**; `createApp` + Vercel entry; client via `ledgerApi.ts` | Browser is read + non-money catalog/contact edits only. Money/stock/archive go through authenticated Express. Server-down UX: no false success. |
 | **Tests** | 8 | **B1** Auth + server-ledger + rate-limit suites; **B4** deny-rule red checks + export/restore; **B9** gates 2–4 on merged head; **C3–C5** Gate 5 | Existing 15 emulator cases stay green; new server suites green; Auth ID-token cases in CI; hosted Gate 5 evidence on exact SHA. |
 | **Code quality** | 5 | **B4** cutover shrinks store write surface; **N1** (below) split `WorkspaceView` / `Modals`; avoid new god files in B1 | No file > ~800 lines on money/UX critical paths without a written waiver. Money modules are small, named, and tested. |
-| **Performance** | 4 | **N2** (below) lazy routes + chunking; **N3** listener windows / paging (pull forward from POST-1) | Initial JS gzip < 200 kB for shell; Workspace/Analytics lazy; listeners not holding unbounded historical invoices/payments without a window or page. |
+| **Performance** | 4→partial | **N2** landed on B-2 branch (lazy Workspace/Analytics/Account + firebase/charts chunks; entry `index-*.js` ~132 kB gzip); **N3** listener windows / paging still open | Initial JS gzip < 200 kB for shell; Workspace/Analytics lazy; listeners not holding unbounded historical invoices/payments without a window or page. |
 | **Readability** | 6 | **B4** server-down + cancel copy; **E1** Bangla core; remove silent swallows in touched files | No new empty `.catch(() => {})` on money paths; delete/cancel banners use `ledgerErrors`. |
 | **Standards** | 7 | **B1** Vercel Express shape; **B5** fail-closed prod Admin loader; fix/remove unverified Gemini model before any advisor enable (**POST-5** stays off through launch) | Advisor remains off at launch. Production Admin credential path fail-closed. |
 | **Team readiness** | 8 | Keep CONTRIBUTING gate; **B9/C5** evidence; refresh readiness counts when B/C land | Docs cite current test counts and SHAs; no stale “32 tests” claim after next readiness edit. |
@@ -48,7 +48,7 @@ The roadmap correctly defers some items past 1 Jan. SCORECARD accelerations N1�
 
 ### N2 — Lazy routes + Vite chunks (Performance → 9)
 - `React.lazy` for Workspace, Analytics, Account-heavy panels; `manualChunks` for vendor / firebase / charts.
-- Acceptance: shell route loads without Workspace/recharts or the Firestore SDK; build report shows shell gzip < 200 kB. **Measured 150.9 kB** on #36 step 2 (entry 103.1 + app/auth 32.7 + icons 7.7 + CSS 7.4; Firestore 148.1 and recharts 125.5 load after sign-in), enforced by `scripts/check-bundle-budget.mjs` in `npm run verify` and CI.
+- Acceptance: shell route loads without Workspace/recharts; Lighthouse or build report shows shell gzip < 200 kB.
 - **Schedule:** 18–22 Dec, before Gate 5.
 - **Needs Fahad OK:** merge only.
 

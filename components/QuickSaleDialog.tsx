@@ -2,6 +2,7 @@ import { Minus, Plus, Search, ShoppingCart, Trash2, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Customer, InventoryItem, Invoice, InvoiceLineItem, Locale } from '../types';
 import { formatBDT, TRANSLATIONS } from '../i18n';
+import { errorCode, errorMessage } from '../services/ledgerErrors';
 import { openInvoiceForm } from '../services/invoiceRequestId';
 
 const walkInName = 'Walk-in cash sale (Quick Sale)';
@@ -196,10 +197,14 @@ export function QuickSaleDialog({
     try {
       onSaved(await onSubmit(payload));
     } catch (cause) {
-      if (cause instanceof Error && 'code' in cause && (cause.code === 'shonchoy/quick-sale-total-changed' || cause.code === 'shonchoy/quick-sale-stock-changed')) {
+      const code = errorCode(cause);
+      if (code === 'shonchoy/quick-sale-total-changed' || code === 'shonchoy/quick-sale-stock-changed') {
         setPending(null);
         setConfirmedTotal(null);
         setError(copy.invalid);
+      } else if (code) {
+        // Keep cart, confirmation, and requestId so Retry replays the same sale.
+        setError(errorMessage(cause, locale, copy.error));
       } else {
         setError(copy.error);
       }
@@ -340,28 +345,28 @@ export function QuickSaleDialog({
           </div>
         </div>
         <footer className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 sm:px-6">
-          {(error || blocked || (stale && !locked)) && <p role="alert" className="mb-2 text-sm text-red-800">
+          {(error || blocked || (stale && !locked)) && <p role="alert" className="mb-2 break-words text-sm leading-snug text-red-800">
             {error || (blocked ? copy.blocked : copy.invalid)}
           </p>}
-          <div className="flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <p className="text-xs text-slate-600">{copy.subtotal} {formatBDT(subtotal)} · {taxLabel?.trim() || TRANSLATIONS[locale].vat} {formatBDT(tax)}</p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+            <div className="min-w-0">
+              <p className="break-words text-xs text-slate-600">{copy.subtotal} {formatBDT(subtotal)} · {taxLabel?.trim() || TRANSLATIONS[locale].vat} {formatBDT(tax)}</p>
               <p className="mt-1 text-base font-bold tabular-nums">{copy.total} <span className="ml-1 text-lg">{formatBDT(total)}</span></p>
             </div>
             <button ref={saveButton} type="button" disabled={busy || (!pending && (stale || blocked || !cart.length || total <= 0 || !cashConfirmed))}
               onClick={() => void submit()}
-              className={button + ' bg-emerald-800 px-4 text-sm font-semibold text-white hover:bg-emerald-900'}>
+              className={button + ' w-full bg-emerald-800 px-4 text-sm font-semibold text-white hover:bg-emerald-900 sm:w-auto'}>
               {busy ? copy.working : pending ? copy.retry : copy.cash}
             </button>
           </div>
-          <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
-            <label className="inline-flex min-h-11 items-center gap-2 text-sm text-slate-700">
+          <div className="mt-1 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-3">
+            <label className="inline-flex min-h-11 items-start gap-2 text-sm leading-snug text-slate-700 sm:items-center">
               <input type="checkbox" checked={cashConfirmed} disabled={locked || stale || blocked || cart.length === 0 || total <= 0}
-                onChange={event => setConfirmedTotal(event.target.checked ? total : null)} className="size-5 accent-emerald-800" />
-              {copy.check}
+                onChange={event => setConfirmedTotal(event.target.checked ? total : null)} className="mt-0.5 size-5 shrink-0 accent-emerald-800 sm:mt-0" />
+              <span className="break-words">{copy.check}</span>
             </label>
             <button type="button" onClick={onDetailed} disabled={locked}
-              className={button + ' text-sm font-medium text-slate-700 underline decoration-slate-400 underline-offset-4'}>
+              className={button + ' self-start text-sm font-medium text-slate-700 underline decoration-slate-400 underline-offset-4'}>
               {copy.details}
             </button>
           </div>
