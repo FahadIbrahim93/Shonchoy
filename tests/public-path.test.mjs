@@ -36,10 +36,21 @@ test('App mounts draft legal pages for public routes without touching i18n', () 
     'utf8'
   );
   for (const source of [privacy, terms, shell]) {
-    assert.match(source, /Fahad approval/);
+    assert.match(source, /Fahad (approval|final legal OK)/);
     assert.match(source, /not published legal finality|DRAFT/i);
     assert.doesNotMatch(source, /TRANSLATIONS|i18n/);
   }
+
+  assert.match(privacy, /hopetheorylabs@gmail\.com/);
+  assert.match(privacy, /01718463471/);
+  assert.match(terms, /hopetheorylabs@gmail\.com/);
+  assert.match(terms, /01718463471/);
+  assert.match(terms, /7 days/);
+  assert.match(terms, /view-only/i);
+  assert.match(terms, /cannot sell or add/i);
+  assert.match(terms, /Grace after payment fail: 7 days/);
+  assert.match(terms, /not an open-source product/i);
+  assert.doesNotMatch(terms, /open-source license to the public/i);
 
   const authGate = readFileSync(join(root, 'components/AuthGate.tsx'), 'utf8');
   assert.match(authGate, /href="\/privacy"/);

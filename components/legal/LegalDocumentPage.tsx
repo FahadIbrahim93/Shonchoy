@@ -45,13 +45,13 @@ export const LegalDocumentPage: React.FC<LegalDocumentPageProps> = ({
           className="mb-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
         >
           <p className="font-semibold">
-            DRAFT — pending Fahad approval (not published legal finality)
+            DRAFT — pending Fahad final legal OK (not published legal finality)
           </p>
           <p className="mt-1 leading-relaxed">
-            This page is a placeholder draft for internal review. It is not
-            final legal advice, does not bind Hope Theory Labs or shop owners
-            yet, and must not be presented as an approved privacy policy or
-            terms of service until Fahad explicitly approves replacement copy.
+            This page reflects Hope Theory launch decisions for review. It is
+            not final legal advice, does not bind Hope Theory Labs or shop
+            owners yet, and must not be presented as an approved privacy policy
+            or terms of service until Fahad gives final legal OK.
           </p>
         </div>
 
