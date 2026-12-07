@@ -15,6 +15,14 @@ test('vercel.json disables Git auto-deploy and has no deploy hooks', () => {
   assert.equal(raw.aliases, undefined);
   assert.ok(Array.isArray(raw.rewrites));
   assert.ok(raw.functions?.['api/index.ts']?.includeFiles);
+  assert.match(raw.functions['api/index.ts'].includeFiles, /server-app\.mjs/);
+  const apiEntry = readFileSync(join(root, 'api', 'index.ts'), 'utf8');
+  const runtimeImports = apiEntry
+    .split(/\r?\n/)
+    .filter((line) => /^\s*import\b/.test(line) && !/^\s*import\s+type\b/.test(line));
+  for (const line of runtimeImports) {
+    assert.doesNotMatch(line, /\.tsx?['"]/, 'api/index.ts must not have runtime .ts imports');
+  }
 });
 
 test('CI workflows never invoke the Vercel CLI or hold a Vercel token name', () => {

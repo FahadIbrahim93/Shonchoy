@@ -8,7 +8,7 @@
   ],
   "functions": {
     "api/index.ts": {
-      "includeFiles": "dist/shonchoy-staging-target.json"
+      "includeFiles": "dist/{shonchoy-staging-target.json,server-app.mjs}"
     }
   }
 }

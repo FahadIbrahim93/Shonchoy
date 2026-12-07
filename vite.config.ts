@@ -1,4 +1,5 @@
 import path from 'path';
+import * as esbuild from 'esbuild';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -24,6 +25,7 @@ export default defineConfig(({ mode }) => {
       FIREBASE_AUTH_EMULATOR_HOST: pick('FIREBASE_AUTH_EMULATOR_HOST'),
     });
   const stageProjectId = JSON.parse(define.__SHONCHOY_STAGE_PROJECT_ID__);
+  let outDir = path.resolve(__dirname, 'dist');
   return {
     define,
     build: {
@@ -45,6 +47,9 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss(), {
       name: 'shonchoy-firebase-target-markers',
       apply: 'build',
+      configResolved(config) {
+        outDir = path.resolve(config.root, config.build.outDir);
+      },
       generateBundle() {
         if (stageProjectId) {
           this.emitFile({
@@ -65,6 +70,17 @@ export default defineConfig(({ mode }) => {
             }),
           });
         }
+      },
+      async closeBundle() {
+        await esbuild.build({
+          entryPoints: [path.resolve(__dirname, 'server/app.ts')],
+          outfile: path.resolve(outDir, 'server-app.mjs'),
+          bundle: true,
+          platform: 'node',
+          format: 'esm',
+          target: 'node20',
+          packages: 'external',
+        });
       },
     }],
     resolve: {

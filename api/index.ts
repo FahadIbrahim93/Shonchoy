@@ -1,9 +1,15 @@
 import dotenv from 'dotenv';
 import path from 'path';
-import { createApp } from '../server/app.ts';
+import { pathToFileURL } from 'url';
+import type { createApp as CreateAppFn } from '../server/app.ts';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
 dotenv.config();
+
+const serverAppPath = path.resolve(process.cwd(), 'dist', 'server-app.mjs');
+const { createApp } = (await import(pathToFileURL(serverAppPath).href)) as {
+  createApp: typeof CreateAppFn;
+};
 
 // Vercel Express entry: export the app; do not call listen.
 const app = await createApp({
