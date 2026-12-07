@@ -73,7 +73,7 @@ const MESSAGES: Record<string, { en: Message; bn: Message }> = {
   },
   'shonchoy/refund-method-required': {
     en: () => 'Money was collected on this invoice. Choose how it was refunded (cash, bKash or Nagad).',
-    bn: () => 'এই ইনভয়েসে টাকা নেওয়া হয়েছে। কীভাবে ফেরত দেওয়া হলো বাছাই করুন (নগদ টাকা, বিকাশ বা নগদ)।',
+    bn: () => 'এই ইনভয়েসে টাকা নেওয়া হয়েছে। কীভাবে ফেরত দেওয়া হলো বাছাই করুন (ক্যাশ, বিকাশ বা নগদ)।',
   },
   'shonchoy/invoice-cancelled': {
     en: () => 'This invoice was cancelled with a credit note. It cannot take payments or be cancelled again.',

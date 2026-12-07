@@ -350,7 +350,7 @@ export const TRANSLATIONS: Record<Locale, Record<string, string>> = {
     dayEndRemainingToday: 'আজকের ইনভয়েসে বাকি',
     dayEndRemainingPast: 'এই দিনের ইনভয়েসে এখন পর্যন্ত বাকি',
     dayEndEmpty: 'এই দিনে কোনো বিক্রি বা পেমেন্ট নেই।',
-    dayEndDueNote: 'বিক্রি মানে ওই দিনে তৈরি ইনভয়েস, নগদ বা বাকিতে। আদায় মানে ওই দিনে রেকর্ড করা সম্পন্ন পেমেন্ট, যেকোনো ইনভয়েসের।',
+    dayEndDueNote: 'বিক্রি মানে ওই দিনে তৈরি ইনভয়েস, ক্যাশে বা বাকিতে। আদায় মানে ওই দিনে রেকর্ড করা সম্পন্ন পেমেন্ট, যেকোনো ইনভয়েসের।',
     clearSearch: 'অনুসন্ধান মুছুন',
     print: 'প্রিন্ট',
     addCustomer: 'গ্রাহক যোগ করুন',

@@ -11,7 +11,7 @@ import { getFirestore, connectFirestoreEmulator, terminate } from 'firebase/fire
 import { initializeApp as adminApp, deleteApp as deleteAdmin } from 'firebase-admin/app';
 import { getFirestore as adminStore } from 'firebase-admin/firestore';
 import { restoreLedger } from '../server/restoreLedger.ts';
-import { checkShop } from '../scripts/check-invariants.ts';
+import { checkShop, checkBackup } from '../scripts/check-invariants.ts';
 import { requestKey } from '../server/ledger/shared.ts';
 import { buildBackupExport } from '../services/backupExport.ts';
 import { startEmulatorLedger } from './emulator-ledger.mjs';
@@ -120,6 +120,7 @@ test('a v2 export restores into an empty ledger, reconciles, and a repeat is a n
   })));
   assert.equal(backup.schemaVersion, 2);
   assert.deepEqual(backup.counters, { invoice: 2, creditNote: 1 });
+  assert.deepEqual(checkBackup(backup).violations, [], 'the offline check of the real export is clean');
   const before = summary(live);
   assert.deepEqual(before, {
     counts: [2, 2, 2, 2, 1], numbers: ['INV-2026-1001', 'INV-2026-1002'],
@@ -157,6 +158,8 @@ test('a v2 export restores into an empty ledger, reconciles, and a repeat is a n
   const destStore = await session(dest, uid);
   const restored = await subscribed(destStore, uid);
   assert.deepEqual(summary(restored), before, 'totals reconcile after restore');
+  const reExport = JSON.parse(JSON.stringify(buildBackupExport({ ...restored, counters: await destStore.readLedgerCounters(uid) })));
+  assert.deepEqual(checkBackup(reExport).violations, [], 'and of the restored shop\'s export');
 
   // And it keeps trading: the next invoice and credit note continue the numbering.
   const next = await destStore.createInvoiceAtomic(uid, restored, { customerName: 'After restore', customerPhone: '01700000023',

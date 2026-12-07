@@ -1,6 +1,6 @@
 # Ledger PR B-1: the additive server ledger
 
-B-1 builds the server ledger from the ledger PR B design (PR #31, rev 2) and meets the PM review r2 conditions C1–C10. It is **additive**. The browser does not call these routes yet, and `firestore.rules` is unchanged. The cutover and the browser-rules lockdown are B-2, which waits for PM Checkpoint 1. Nothing here is deployed.
+B-1 builds the server ledger from the ledger PR B design (PR #31, rev 2) and meets the PM review r2 conditions C1–C10. On its own it is **additive**. **B-2** ([#39](https://github.com/FahadIbrahim93/Shonchoy/pull/39), stacked on B-1) cuts the browser over to these routes and locks browser ledger writes in `firestore.rules`; see [B-2](#b-2-cutover-and-browser-rules-lockdown) below. Nothing here is deployed.
 
 ## Decided (Fahad, via PM)
 
@@ -11,7 +11,7 @@ B-1 builds the server ledger from the ledger PR B design (PR #31, rev 2) and mee
   - Refunds show by payment method.
   - Drawer cash = net cash.
   - A same-day cancel nets to zero. An unpaid cancel has no refund line. A part-paid cancel refunds only what was collected. Dues exclude cancelled invoices.
-  - Implemented in `services/dayEndReport.ts` (an optional `creditNotes` argument). The screen gets credit notes in B-2.
+  - Implemented in `services/dayEndReport.ts` (an optional `creditNotes` argument). The day-end screen shows credit notes from B-2, and the Payments screen's all-time totals use the same refund rule (collected before refunds, refunded, net).
 - **Restore** may reset movement and audit history to opening balances. A restored shop's stock history starts again with an `opening` movement per item, on the server's first touch.
 
 ## Routes (`/api/v1/ledger`, POST, JSON, one Firestore transaction each)
@@ -49,7 +49,7 @@ B-1 builds the server ledger from the ledger PR B design (PR #31, rev 2) and mee
   - `damage` (a negative delta) and `received` (a positive delta) compose with concurrent sales.
 - **Movement chain (C5).** Every stock change writes `stockMovements/{id}`: `{ ownerId, itemId, sku, kind, from, to, delta, ref, reason?, seq, prev, createdAt }`. The item carries `lastMovementId` and `movementSeq`, updated in the same transaction. The latest movement is therefore one read with no index, and the chain is walked through `prev`.
 - **First touch.** The server's first touch of an item writes `opening` (0 → quantity).
-- **Resync.** Until B-2 closes browser stock writes, a quantity changed outside the server gets a `resync` movement first.
+- **Resync.** A quantity changed outside the server gets a `resync` movement first. After B-2 the browser can't change quantities, so this only covers data written before the cutover.
 
 ## Counters and migration (C4)
 
@@ -58,7 +58,9 @@ B-1 builds the server ledger from the ledger PR B design (PR #31, rev 2) and mee
   - A line whose item no longer exists isn't restocked. It's listed in `skippedRestock` on the credit note and in the audit event, and the credit note is still issued.
   - Archived items are restocked.
   - A legacy invoice with no lines is cancelled with no restock.
-- **Invariant check.** `scripts/check-invariants.ts` is a read-only check. It refuses to run without `FIRESTORE_EMULATOR_HOST`, and it runs in CI on the emulator fixtures (`tests/server-ledger.integration.mjs`).
+- **Invariant check.** `scripts/check-invariants.ts` is a read-only check with two modes:
+  - **offline, on a backup file:** `node scripts/check-invariants.ts --file=<backup.json>` (v1 or v2). No Firebase access or credentials. It checks receipts, totals, paid flags, credit notes (including a credit note whose invoice is missing or not cancelled), numbering, counters and negative stock. An export has no stock movements, so the movement chain is reported as not checked. Exit 0 clean, 1 violations, 2 unreadable.
+  - **emulator:** it refuses to run without `FIRESTORE_EMULATOR_HOST`, and it runs in CI on the emulator fixtures (`tests/server-ledger.integration.mjs`, `tests/export-restore.integration.mjs`). A hosted mode would need a separate approval.
 
 ## Rate limits (C7)
 
@@ -83,7 +85,7 @@ The limiter is the Firestore fixed-window code from PR #32 (now on main as `b77b
 - **Runtime.** On Vercel (`VERCEL` or `VERCEL_ENV` set), anything but the staging target fails closed before any Admin call. `VERCEL_ENV=production` with no staging variables refuses to start.
 - **Production.** The production credential and guard are out of scope here. They're planned as B5.
 
-## Server-written fields and the unchanged browser rules
+## Server-written fields and the B-1 browser rules (historical)
 
 - **Fields the browser rules don't allow yet.** Server writes keep main's document shapes, plus a few server-only fields:
   - items: `lastMovementId`, `movementSeq`, `archived`, `archivedAt`;
@@ -92,3 +94,29 @@ The limiter is the Firestore fixed-window code from PR #32 (now on main as `b77b
 - **Effect.** The browser rules in B-1 list allowed fields with `hasOnly`, so the old browser path is refused if it edits a document carrying one of these fields. It fails safe and is refused rather than corrupted. B-2's rules allow these fields as server-owned.
 - **Main's browser delete (#32) cannot double-restock.** It restores stock when it deletes an unpaid invoice. Because a server-touched item carries `lastMovementId`, the unchanged rules refuse that item update, so the browser transaction aborts. The invoice is kept and nothing is restocked twice. `tests/ledger-coexistence.integration.mjs` covers this for both a server-cancelled and an open server sale. B-2 removes browser invoice delete in favour of cancel.
 - **No browser reads yet.** New server collections (`creditNotes`, `stockMovements`, `auditEvents`, the key stores and `rateLimits`) have no rules yet, so the browser can't read them (default deny).
+
+These two bullets describe B-1 alone. B-2 gives the owner `get`/`list` on `creditNotes`, `stockMovements` and `auditEvents`, and `get` on its counters and keys.
+
+## B-2: cutover and browser-rules lockdown
+
+[#39](https://github.com/FahadIbrahim93/Shonchoy/pull/39), stacked on B-1. Not deployed.
+
+- **Cutover.** The browser's sales, payments, cancels, stock counts, item creation (including imports) and item/customer archiving call these routes through `services/ledgerApi.ts`, which attaches the ID token and uses a 10 s timeout. `requestId` is required on `/sales`, and the forms keep one per form session.
+- **Lockdown.** `firestore.rules` denies every browser create, update and delete on:
+  - `invoices`, `payments`, `creditNotes`, `stockMovements` and `auditEvents`;
+  - the counters and all six key stores.
+
+  `rateLimits` has no client access. Items can't be created or deleted, and only `name`, `category`, `price`, `lowStockThreshold` and `updatedAt` can change. Customers can't be archived or deleted from the browser. The owner reads its own records; another owner is denied.
+- **What the owner sees:**
+  - **Cancel** replaces Delete. It requires a reason and, when money was collected, a refund method, and it issues a numbered credit note.
+  - **Archive** replaces delete for products and customers.
+  - **VAT** comes from Settings and is read-only in the invoice form.
+  - The **day-end report** has credit-note lines.
+  - Export and restore are **v2**.
+  - A **server-down message** with Retry; there is no queue.
+- **Known limits and deviations:**
+  - **Refunds are full and through one method.** A cancel refunds everything collected on the invoice through the single method chosen. There are no partial refunds. A mixed-method refund (say, part cash, part bKash) is recorded as one method, so the per-method net and the drawer figure are off by the other part. Note the real split in the reason.
+  - **Old tabs.** A tab loaded before the cutover shows its old generic error on a refused write; nothing is saved. New code shows "update the app".
+  - **Limiter timeout.** The limiter's store call times out at 1.5 s (fail open on till routes, 503 on restore and the advisor). Cold-start latency on Vercel hasn't been measured; that is a gate 5 checklist item in [the hosted release runbook](HOSTED_RELEASE.md).
+  - **Customer scan.** Each sale reads all of the shop's customers inside its transaction, for phone and email matching. Fine at pilot size; PR C should look up by phone.
+- **Rollback.** Rules and server roll back together. After any server cancel, run the invariant check on a fresh backup before and after, and write a reconcile note ([operator guide](OPERATOR_GUIDE.md#5-if-the-server-is-down)). The pre-B-2 rules re-open browser deletes, and an old client could delete a cancelled invoice that has no lines and no receipts. The check reports the orphaned credit note (`credit-note-orphaned`).

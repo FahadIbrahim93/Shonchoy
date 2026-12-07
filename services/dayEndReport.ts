@@ -2,7 +2,7 @@
 // day, computed only from the ledger the app already loads (the shop's own
 // invoices and payment receipts). No second ledger, no writes.
 import type { CreditNote, Invoice, Payment, PaymentMethod } from '../types';
-import { completedReceipts, PAYMENT_METHODS, sumCollectedByMethod } from './paymentCollections.ts';
+import { completedReceipts, PAYMENT_METHODS, sumCollectedByMethod, sumRefundedByMethod } from './paymentCollections.ts';
 import { due } from './invoiceBalance.ts';
 
 export const REPORT_TIME_ZONE = 'Asia/Dhaka';
@@ -89,12 +89,9 @@ export function buildDayEndReport(
   const dayNotes = creditNotes
     .filter((note) => dhakaDay(note.createdAt) === day && !seenNotes.has(note.id) && seenNotes.add(note.id))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const refundCents = { cash: 0, bkash: 0, nagad: 0 };
-  for (const note of dayNotes) {
-    // An unpaid cancel refunds nothing; a part-paid cancel refunds only what was collected.
-    if (note.refundMethod && toCents(note.collected) > 0) refundCents[note.refundMethod] += toCents(note.collected);
-  }
-  const refundedByMethod = { cash: fromCents(refundCents.cash), bkash: fromCents(refundCents.bkash), nagad: fromCents(refundCents.nagad) };
+  // Same refund rule as the all-time totals on the Payments screen.
+  const refundedByMethod = sumRefundedByMethod(dayNotes);
+  const refundCents = { cash: toCents(refundedByMethod.cash), bkash: toCents(refundedByMethod.bkash), nagad: toCents(refundedByMethod.nagad) };
   const netCollectedByMethod = {
     cash: fromCents(toCents(collectedByMethod.cash) - refundCents.cash),
     bkash: fromCents(toCents(collectedByMethod.bkash) - refundCents.bkash),

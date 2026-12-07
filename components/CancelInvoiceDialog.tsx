@@ -35,7 +35,7 @@ const COPY = {
     confirm: 'ইনভয়েস বাতিল করুন',
     retry: 'রিট্রাই',
     keep: 'ইনভয়েস রাখুন',
-    methods: { cash: 'নগদ টাকা', bkash: 'বিকাশ', nagad: 'নগদ' },
+    methods: { cash: 'ক্যাশ', bkash: 'বিকাশ', nagad: 'নগদ' },
   },
 } as const;
 

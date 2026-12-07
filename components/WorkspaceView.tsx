@@ -1,3 +1,4 @@
+import { describeImport, type ImportResult } from '../services/importSummary';
 import { auth } from '../services/firebase';
 import { due } from '../services/invoiceBalance';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -113,7 +114,7 @@ interface WorkspaceViewProps {
       price: number;
       lowStockThreshold: number;
     }[]
-  ) => Promise<{ createdCount: number; skippedCount: number }>;
+  ) => Promise<ImportResult>;
   onImportCustomerRows?: (
     rows: {
       name: string;
@@ -541,7 +542,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       onConfirm: async () => {
         const res = await onImportInventoryRows(rows);
         setFeedback({
-          text: `Restored ${res.createdCount} inventory SKU(s) from "${inspectedBackup.fileName}" (${res.skippedCount} duplicate(s) skipped).`,
+          text: `${inspectedBackup.fileName}: ${describeImport(res, locale)}`,
         });
       },
     });
@@ -797,7 +798,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       const result = await onImportInventoryRows(sheetPreviewRows);
       setSheetPreviewRows([]);
       setFeedback({
-        text: `Imported ${result.createdCount} new SKU(s) into Inventory (${result.skippedCount} duplicate SKU(s) skipped).`,
+        text: describeImport(result, locale),
       });
     } catch (err) {
       handleWorkspaceError(err, 'Failed to import inventory rows.');

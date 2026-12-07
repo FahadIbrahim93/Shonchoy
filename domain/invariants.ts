@@ -23,12 +23,14 @@ export interface Violation {
     | 'paid-flag'
     | 'totals-add-up'
     | 'cancelled-has-credit-note'
+    | 'credit-note-orphaned'
     | 'refund-matches-collected'
     | 'duplicate-invoice-number'
     | 'duplicate-credit-note-number'
     | 'counter-behind-ledger'
     | 'stock-negative'
-    | 'stock-movements-chain';
+    | 'stock-movements-chain'
+    | 'backup-summary-mismatch';
   entity: string;
   message: string;
 }
@@ -76,6 +78,18 @@ export function checkLedger(ledger: LedgerSnapshot): Violation[] {
     const prior = numbers.get(String(inv.invoiceNumber));
     if (prior) add('duplicate-invoice-number', label, `Number also used by invoice ${prior}.`);
     numbers.set(String(inv.invoiceNumber), inv.id);
+  }
+
+  // Every credit note belongs to an invoice that is still here and cancelled by
+  // that note. After a rollback to pre-B-2 rules an old client could delete a
+  // cancelled invoice that had no lines or receipts, orphaning its note.
+  const invoicesById = new Map(ledger.invoices.map((inv) => [inv.id, inv]));
+  for (const note of ledger.creditNotes) {
+    const inv = invoicesById.get(String(note.invoiceId));
+    if (!inv) add('credit-note-orphaned', String(note.number || note.id), `Invoice ${String(note.invoiceNumber || note.invoiceId)} is missing.`);
+    else if (inv.cancelled !== true || (inv.creditNoteId !== undefined && inv.creditNoteId !== note.id)) {
+      add('credit-note-orphaned', String(note.number || note.id), `Invoice ${String(inv.invoiceNumber || inv.id)} is not cancelled by this credit note.`);
+    }
   }
 
   const cnNumbers = new Map<string, string>();

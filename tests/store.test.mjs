@@ -176,3 +176,65 @@ test('a concurrent sale never observes half-restored stock while an unpaid invoi
   assert.equal(row('items/item').quantity, 2);
   assert.equal(keys('invoices').length, 2, 'both invoices stay; the cancelled one is kept with its credit note');
 });
+
+test('F1: after a paid invoice is cancelled on the server, all-time collections show it refunded and net', async () => {
+  fresh();
+  const { summarizeCollections } = await import('../services/paymentCollections.ts');
+  const item = { id: 'item', name: 'Fixture', sku: 'F', category: 'General', quantity: 5, price: 100, lowStockThreshold: 1, ownerId: uid };
+  ledger.seed('items/item', item);
+  const state = { items: [item], invoices: [], customers: [], payments: [] };
+  await createInvoiceAtomic(uid, state, { customerName: 'Keeps', items: [{ itemId: 'item', quantity: 2 }], paid: true,
+    paymentMethod: 'cash', vatRate: 0, requestId: request() });
+  const returned = await createInvoiceAtomic(uid, state, { customerName: 'Returns', items: [{ itemId: 'item', quantity: 1 }], paid: true,
+    paymentMethod: 'bkash', transactionId: 'TXN-F1', vatRate: 0, requestId: request() });
+  await cancelInvoiceWithCreditNote(uid, { invoiceId: returned.id, reason: 'returned', refundMethod: 'bkash', requestId: request() });
+  const rows = (name) => ledger.list(name).map(({ id, data }) => ({ id, ...data }));
+  const s = summarizeCollections(rows('payments'), rows('creditNotes'));
+  assert.deepEqual(s.collectedByMethod, { cash: 200, bkash: 100, nagad: 0 }, 'the receipts stay');
+  assert.deepEqual(s.refundedByMethod, { cash: 0, bkash: 100, nagad: 0 });
+  assert.deepEqual(s.netByMethod, { cash: 200, bkash: 0, nagad: 0 });
+  assert.deepEqual([s.collectedTotal, s.refundedTotal, s.netTotal], [300, 100, 200]);
+});
+
+test('F6: a product import says why each skipped row was skipped (en/bn), and nothing is skipped silently', async () => {
+  fresh();
+  const { describeImport } = await import('../services/importSummary.ts');
+  const live = { id: 'rice', ownerId: uid, name: 'Rice', sku: 'RICE', category: 'Grocery', quantity: 5, price: 100, lowStockThreshold: 1 };
+  const archived = { id: 'soap', ownerId: uid, name: 'Soap', sku: 'SOAP', category: 'Home', quantity: 0, price: 40, lowStockThreshold: 1, archived: true };
+  ledger.seed('items/rice', live);
+  ledger.seed('items/soap', archived);
+  ledger.seed('items/tea', { ownerId: uid, name: 'Tea', sku: 'TEA', category: 'Grocery', quantity: 1, price: 10, lowStockThreshold: 1 });
+  const p = (name, sku, price = 50) => ({ name, sku, category: 'Grocery', quantity: 3, price, lowStockThreshold: 1 });
+  // The screen's snapshot hasn't loaded TEA yet; the server still knows it.
+  const snapshot = [live, archived];
+  const first = await store.importInventoryItemsBatch(uid, snapshot, [
+    p('Oil', 'oil'), p('', 'NONAME'), p('Rice again', 'rice'), p('Soap', 'SOAP'), p('Oil twice', 'OIL'),
+    p('Gold', 'GOLD', 200_000_000), p('Tea', 'TEA'),
+  ]);
+  assert.equal(first.createdCount, 1);
+  assert.deepEqual(first.skipped.map((s) => [s.row, s.reason, s.sku]), [
+    [2, 'missing', 'NONAME'], [3, 'exists', 'RICE'], [4, 'archived', 'SOAP'], [5, 'repeated', 'OIL'], [6, 'invalid', 'GOLD'], [7, 'exists', 'TEA'],
+  ]);
+  assert.equal(first.skippedCount, first.skipped.length);
+  assert.equal(ledger.list('items').filter(({ data }) => data.sku === 'OIL').length, 1);
+
+  // A retry from a stale screen: the same row replays; changed values are refused, not overwritten.
+  const retry = await store.importInventoryItemsBatch(uid, snapshot, [p('Oil', 'OIL')]);
+  assert.deepEqual(retry.skipped.map((s) => s.reason), ['already-imported']);
+  const changed = await store.importInventoryItemsBatch(uid, snapshot, [p('Oil', 'OIL', 99)]);
+  assert.deepEqual(changed.skipped.map((s) => s.reason), ['changed']);
+  assert.equal(ledger.list('items').find(({ data }) => data.sku === 'OIL').data.price, 50);
+
+  const many = await store.importInventoryItemsBatch(uid, snapshot, Array.from({ length: 102 }, (_, i) => p(`Item ${i}`, `BULK-${i}`)));
+  assert.equal(many.createdCount, 100);
+  assert.deepEqual(many.skipped.map((s) => [s.row, s.reason]), [[101, 'over-limit'], [102, 'over-limit']]);
+
+  const en = describeImport(first, 'en');
+  assert.match(en, /^Imported 1 new product\(s\)\. Skipped 6:/);
+  for (const part of ['missing name or SKU (1): NONAME', 'SKU already in Inventory (2): RICE, TEA', 'archived product (use a new SKU) (1): SOAP',
+    'SKU repeated in the file (1): OIL', 'refused: check name, price and quantity (1): GOLD']) assert.ok(en.includes(part), part);
+  const bn = describeImport(first, 'bn');
+  assert.ok(bn.startsWith('1টি নতুন পণ্য যোগ হয়েছে। 6টি বাদ গেছে:'), bn);
+  assert.ok(bn.includes('আর্কাইভ করা পণ্যের SKU (নতুন SKU দিন) (1): SOAP'), bn);
+  assert.match(describeImport(many, 'en'), /over the 100-row limit \(import the rest separately\) \(2\): BULK-100, BULK-101/);
+});
