@@ -2,7 +2,7 @@
 
 This is the sell-ready **hosted** gate (roadmap C0–C5). Emulator gates 1–4 and B9 evidence do **not** satisfy Gate 5. A docs merge of this file is not a pass. Synthetic records only; no merchant data; no production deploy; no `--prod`.
 
-Companion runbook: [HOSTED_RELEASE.md](HOSTED_RELEASE.md). Staging env names: [STAGING_FIREBASE.md](STAGING_FIREBASE.md). Evidence paste target: [PILOT_READINESS.md](PILOT_READINESS.md). Blank evidence block: [archive/GATE5_EVIDENCE_TEMPLATE.md](archive/GATE5_EVIDENCE_TEMPLATE.md).
+Companion runbook: [HOSTED_RELEASE.md](HOSTED_RELEASE.md). Staging env names: [STAGING_FIREBASE.md](STAGING_FIREBASE.md). Evidence paste target: [PILOT_READINESS.md](PILOT_READINESS.md). Blank evidence block: [archive/GATE5_EVIDENCE_TEMPLATE.md](archive/GATE5_EVIDENCE_TEMPLATE.md). **Fahad plain copy-paste:** [GATE5_FAHAD_CHECKLIST.md](GATE5_FAHAD_CHECKLIST.md).
 
 ## Ownership
 
@@ -33,7 +33,12 @@ Mark each **PASS / FAIL / BLOCKED**. Do not skip into section 1 while any prereq
 STAGING_BASE_URL='https://<protected-preview-host>' npm run smoke:staging
 ```
 
-Optional auth header for Vercel protection (value never committed): `STAGING_PROTECTION_BYPASS_HEADER` / `STAGING_PROTECTION_BYPASS_VALUE`. Exit `2` means the URL was missing or unreachable — treat as BLOCKED, not FAIL of the app.
+Optional auth for Vercel protection (values never committed):
+
+- Bypass header pair: `STAGING_PROTECTION_BYPASS_HEADER` / `STAGING_PROTECTION_BYPASS_VALUE`
+- Or share token only: `STAGING_VERCEL_SHARE` (value of `_vercel_share` from an approved share link / MCP `get_access_to_vercel_url`)
+
+Exit `2` means the URL was missing, protected without credentials, or unreachable — treat as BLOCKED, not FAIL of the app.
 
 ---
 
@@ -69,28 +74,51 @@ A miss is **FAIL** or **BLOCKED**, never a silent skip. Defects → C4 fix PRs �
 
 ## 3. Current status (update when staging moves)
 
-### C0 green — 7 Dec 2026 UTC · tip `c7cda17` · deploy `dpl_44giZSihbS8Z82Cw49swGTUpksiL`
+### C0 green — re-smoked 7 Dec 2026 ~23:08 UTC · deploy SHA `c7cda17` · deploy `dpl_44giZSihbS8Z82Cw49swGTUpksiL`
 
 | Field | Value |
 | --- | --- |
-| Candidate SHA | [`c7cda173e3758f359c9c9f9cbc8f681efabec1b2`](https://github.com/FahadIbrahim93/Shonchoy/commit/c7cda173e3758f359c9c9f9cbc8f681efabec1b2) (`main` after #50+#52+#53) |
+| Deployed SHA | [`c7cda173e3758f359c9c9f9cbc8f681efabec1b2`](https://github.com/FahadIbrahim93/Shonchoy/commit/c7cda173e3758f359c9c9f9cbc8f681efabec1b2) (`main` after #50+#52+#53) |
+| `main` tip (not yet on this deploy) | [`dbc71e3328c3eb49ebb20c411124fb07adaaa362`](https://github.com/FahadIbrahim93/Shonchoy/commit/dbc71e3328c3eb49ebb20c411124fb07adaaa362) (#54 docs + #48 Bangla) |
 | Deployment | `dpl_44giZSihbS8Z82Cw49swGTUpksiL` · **READY** · project `shonchoy-staging` · Vercel target **preview** (`null`, not prod) |
 | Preview URL | `https://shonchoy-staging-3d9dfyfqm-hopetheorybd-2156s-projects.vercel.app` |
-| `/api/health` | **200** `{"ok":true}` |
+| `/api/health` | **200** `{"ok":true}` (MCP share + cookie-jar smoke) |
 | Unauth API | `/api/v1/restore` + `/api/v1/ledger/sales` → **401** |
 | SPA | `/` + `/invoices` → **200** with `#root` |
 | Express headers on health | `X-Frame-Options: DENY` + CSP report-only with `frame-ancestors 'none'` |
 | Packaging trail | #50 API bundle → #52 commit `api/index.js` → #53 `jose@4.15.9` override (fixed `ERR_REQUIRE_ESM`) |
+| Packaging status | **Not broken** on this deploy — tip lag is redeploy-only |
 
-Historical FAIL (do not reuse as current C0): `dpl_mX4s7R5…` / `920621a` health **500** (`server/app.ts` missing).
+Historical FAIL (do not reuse as current C0): `dpl_mX4s7R5…` / `920621a` health **500** (`server/app.ts` missing). Alias `shonchoy-staging.vercel.app` still **500** (old production-target artifact).
+
+### Redeploy tip (Hope Theory / Antigravity; no `--prod`)
+
+`vercel.json` has `git.deploymentEnabled: false` — merging to `main` does **not** publish. Packaging is healthy on `c7cda17`; redeploy is only needed to put `dbc71e3` (Bangla + docs) on the rehearsal host before C3.
+
+Exact CLI recipe (Preview only):
+
+```sh
+git fetch origin main
+git checkout dbc71e3328c3eb49ebb20c411124fb07adaaa362
+# Linked to Vercel project shonchoy-staging (team hopetheorybd-2156s-projects).
+# Confirm Preview env still has SHONCHOY_FIREBASE_TARGET=staging + staging client/Admin vars
+# (see STAGING_FIREBASE.md). Prefer Node 24.x. Do NOT pass --prod.
+npx vercel deploy --yes
+# When READY, record new dpl_* + URL, then:
+STAGING_BASE_URL='https://<new-preview-host>' npm run smoke:staging
+# Optional agent path (share token never committed):
+# STAGING_VERCEL_SHARE='…' STAGING_BASE_URL='https://<new-preview-host>' npm run smoke:staging
+```
+
+Do **not** reassign `shonchoy-staging.vercel.app` until smoke is green and someone intentionally wants the alias updated. Keep the prior READY artifact (`dpl_44giZSih…`) for rollback.
 
 ### Still open
 
-1. **Antigravity / A4:** Confirm staging Firebase Google sign-in + authorized domain for the preview host (out-of-band; do not commit project IDs/secrets).
-2. **Protection:** Raw host is Vercel Authentication (**302** anonymous). Repeatable agent smoke needs an approved bypass or share/authorized session (values never committed).
-3. **Alias:** `shonchoy-staging.vercel.app` may still point at an older artifact until intentionally reassigned — prefer the tip deployment URL above for Gate 5 rows.
-4. **Fahad / C1:** Deploy `firestore.rules` + `firestore.indexes.json` to **staging only** + TTL; production untouched.
-5. **Fahad / C3 rows 2–8 + 10:** Two synthetic Google owners; identity sign-in; A→B isolation; Quick Sale / partial receipt / credit-note / restore / server-down; named rollback owner. Agents cannot invent Google accounts.
-6. **Fahad / C5:** Sign-off line in [PILOT_READINESS.md](PILOT_READINESS.md) after the template rows are filled.
+1. **Hope Theory / Antigravity — tip redeploy:** Publish `dbc71e3` as Preview on `shonchoy-staging` (instructions above). Antigravity unavailable ⇒ Hope Theory ops or Fahad runs the CLI.
+2. **Fahad / A4:** Confirm staging Firebase Google sign-in + authorized domain for the preview host (out-of-band; do not commit project IDs/secrets). Copy-paste: [GATE5_FAHAD_CHECKLIST.md](GATE5_FAHAD_CHECKLIST.md) §A.
+3. **Protection:** Raw host is Vercel Authentication (**302/307** anonymous). Repeatable agent smoke needs `STAGING_VERCEL_SHARE` or an approved bypass (values never committed).
+4. **Alias:** `shonchoy-staging.vercel.app` still **500** — prefer the tip deployment URL for Gate 5 rows.
+5. **Fahad / C1:** Deploy `firestore.rules` + `firestore.indexes.json` to **staging only** + TTL; production untouched. Copy-paste: [GATE5_FAHAD_CHECKLIST.md](GATE5_FAHAD_CHECKLIST.md) §B.
+6. **Fahad / C3–C5:** Two synthetic Google owners; browser drill; sign-off. Copy-paste: [GATE5_FAHAD_CHECKLIST.md](GATE5_FAHAD_CHECKLIST.md) §§C–E.
 
 Agents: keep updating evidence after each tip redeploy; do **not** self-declare Gate 5 PASS.

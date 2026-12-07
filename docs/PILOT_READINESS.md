@@ -59,13 +59,17 @@ Checklist: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md). Evidence blank: [archive/GA
 
 ### Fahad-only remaining steps (plain list)
 
+**Full copy-paste checklist:** [GATE5_FAHAD_CHECKLIST.md](GATE5_FAHAD_CHECKLIST.md).
+
 1. **C1 — staging rules/indexes:** Approve and run deploy of `firestore.rules` + `firestore.indexes.json` from tip SHA to the **isolated staging** Firebase project only; set `rateLimits.expiresAt` TTL in console; never touch production.
 2. **A4 confirm:** Google sign-in enabled; authorized domain includes the staging Vercel host; keep service-account JSON out of chat/git.
 3. **Two synthetic Google owners:** Create/authorize two test Google accounts for staging only (no real merchant shops).
 4. **Vercel access:** Decide SSO vs protection-bypass for the rehearsal (bypass value never committed).
-5. **C3 browser rehearsal** on tip URL / SHA above: identity Google sign-in → A→B isolation → Quick Sale → partial receipt → credit-note cancel → full restore (+ repeat no-op) → server-down drill.
+5. **C3 browser rehearsal** on tip URL / SHA above (prefer a Preview redeploy of `main` tip `dbc71e3` so Bangla #48 is on the host): identity Google sign-in → A→B isolation → Quick Sale → partial receipt → credit-note cancel → full restore (+ repeat no-op) → server-down drill.
 6. **C3 #10:** Name the rollback owner; confirm prior Vercel artifact kept; remember app rollback ≠ rules/data undo ([OPERATOR_GUIDE.md](OPERATOR_GUIDE.md) §6).
 7. **C5:** Fill any remaining TBD in this evidence block and add the sign-off line. Agents must not self-declare Gate 5 PASS.
+
+**Ops (not Fahad-only):** `main` tip `dbc71e3` is **ahead** of C0 deploy `c7cda17` / `dpl_44giZSih…`. Packaging is healthy; redeploy Preview only (no `--prod`). Alias `shonchoy-staging.vercel.app` still **500**. Recipe: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md) § Redeploy tip.
 
 ### Historical — Gate 5 / C0 FAIL · 7 Dec 2026 UTC · SHA `920621a` (superseded)
 
