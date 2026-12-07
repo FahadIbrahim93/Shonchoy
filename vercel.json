@@ -1,0 +1,14 @@
+{
+  "git": {
+    "deploymentEnabled": false
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ],
+  "functions": {
+    "api/index.ts": {
+      "includeFiles": "dist/shonchoy-staging-target.json"
+    }
+  }
+}

@@ -83,6 +83,39 @@ test('a shared store keeps the restore limit across two limiter instances (proce
   assert.equal((await run(restarted, { key: 'owner-2' })).passed, true, 'limits stay per verified owner');
 });
 
+test('limiter store errors fail closed with 503 by default, or fail open when configured', async () => {
+  const failingStore = {
+    async consume() {
+      throw new Error('firestore unavailable');
+    },
+  };
+  const closed = createRateLimiter({
+    windowMs: 1000,
+    max: 1,
+    scope: 'restore',
+    store: failingStore,
+    key: (req) => req.key,
+  });
+  const closedResult = await run(closed, { key: 'owner' });
+  assert.equal(closedResult.passed, false);
+  assert.equal(closedResult.res.statusCode, 503);
+  assert.equal(closedResult.res.body.code, 'shonchoy/rate-limit-unavailable');
+
+  const failures = [];
+  const opened = createRateLimiter({
+    windowMs: 1000,
+    max: 1,
+    scope: 'sale',
+    store: failingStore,
+    onStoreError: 'fail-open',
+    onStoreFailure: (_err, meta) => failures.push(meta),
+    key: (req) => req.key,
+  });
+  const openResult = await run(opened, { key: 'owner' });
+  assert.equal(openResult.passed, true);
+  assert.deepEqual(failures, [{ uid: 'owner', scope: 'sale' }]);
+});
+
 test('security headers: CSP is report-only unless enforcement is switched on', async () => {
   const dev = (await run(securityHeaders({ production: false, enforceCsp: false }), {})).res.headers;
   assert.equal(dev['X-Frame-Options'], 'DENY');

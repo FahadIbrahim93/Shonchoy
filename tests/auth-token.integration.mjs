@@ -1,0 +1,189 @@
+// Real Auth-emulator ID tokens against createApp ledger routes (design D5).
+process.env.TZ = 'Asia/Dhaka';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { once } from 'node:events';
+import { initializeApp, deleteApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
+import { createApp } from '../server/app.ts';
+import { createMemoryRateLimitStore } from '../server/httpGuards.ts';
+
+const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
+const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+assert.match(firestoreHost ?? '', /^127\.0\.0\.1:\d+$/, 'Firestore emulator required.');
+assert.match(authHost ?? '', /^127\.0\.0\.1:\d+$/, 'Auth emulator required.');
+const projectId = 'demo-shonchoy';
+
+async function signIn(email, password) {
+  const base = `http://${authHost}/identitytoolkit.googleapis.com/v1`;
+  const signedIn = await fetch(`${base}/accounts:signInWithPassword?key=demo`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, password, returnSecureToken: true }),
+  }).then((r) => r.json());
+  assert.ok(signedIn.idToken, 'Auth emulator sign-in failed: ' + JSON.stringify(signedIn.error || signedIn));
+  return signedIn;
+}
+
+async function createVerifiedUser(email, password) {
+  const base = `http://${authHost}/identitytoolkit.googleapis.com/v1`;
+  const signUp = await fetch(`${base}/accounts:signUp?key=demo`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, password, returnSecureToken: true }),
+  }).then((r) => r.json());
+  assert.ok(signUp.localId, 'Auth emulator sign-up failed: ' + JSON.stringify(signUp.error || signUp));
+  const verified = await fetch(`${base}/projects/${projectId}/accounts:update`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer owner' },
+    body: JSON.stringify({ localId: signUp.localId, emailVerified: true }),
+  });
+  assert.equal(verified.status, 200);
+  // Re-sign in so the ID token carries email_verified=true.
+  const signedIn = await signIn(email, password);
+  return { uid: signUp.localId, idToken: signedIn.idToken, email, password };
+}
+
+async function createUnverifiedUser(email, password) {
+  const base = `http://${authHost}/identitytoolkit.googleapis.com/v1`;
+  const signUp = await fetch(`${base}/accounts:signUp?key=demo`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, password, returnSecureToken: true }),
+  }).then((r) => r.json());
+  assert.ok(signUp.localId);
+  return { uid: signUp.localId, idToken: signUp.idToken };
+}
+
+async function listen(app) {
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  return {
+    url: `http://127.0.0.1:${port}`,
+    close: () =>
+      new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve()))),
+  };
+}
+
+test('Auth emulator tokens: valid sale, 401/403 cases, and cross-owner not-found', async (t) => {
+  const adminApp = initializeApp({ projectId }, `auth-token-${crypto.randomUUID()}`);
+  const adminAuth = getAuth(adminApp);
+  const database = getFirestore(adminApp);
+  const expressApp = await createApp({
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      FIRESTORE_EMULATOR_HOST: firestoreHost,
+      FIREBASE_AUTH_EMULATOR_HOST: authHost,
+    },
+    adminApp,
+    adminAuth,
+    database,
+    rateLimitStore: createMemoryRateLimitStore(),
+    serveSpa: false,
+  });
+  const http = await listen(expressApp);
+  t.after(async () => {
+    await http.close();
+    await deleteApp(adminApp).catch(() => undefined);
+  });
+
+  const ownerA = await createVerifiedUser(
+    `a-${crypto.randomUUID()}@shonchoy.test`,
+    'synthetic-pass-a'
+  );
+  const ownerB = await createVerifiedUser(
+    `b-${crypto.randomUUID()}@shonchoy.test`,
+    'synthetic-pass-b'
+  );
+  const unverified = await createUnverifiedUser(
+    `u-${crypto.randomUUID()}@shonchoy.test`,
+    'synthetic-pass-u'
+  );
+
+  const itemRef = database.collection('items').doc();
+  await itemRef.set({
+    ownerId: ownerA.uid,
+    name: 'Auth widget',
+    sku: 'AUTH-1',
+    category: 'Synthetic',
+    quantity: 5,
+    price: 25,
+    lowStockThreshold: 1,
+    archived: false,
+  });
+  await database.doc(`users/${ownerA.uid}`).set({ invoicePrefix: 'INV-2026' });
+
+  const saleBody = {
+    requestId: `auth-sale-${crypto.randomUUID()}`,
+    customerName: 'Token Buyer',
+    items: [{ itemId: itemRef.id, quantity: 1 }],
+    paid: false,
+  };
+
+  const missing = await fetch(`${http.url}/api/v1/ledger/sales`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(saleBody),
+  });
+  assert.equal(missing.status, 401);
+
+  const forged = await fetch(`${http.url}/api/v1/ledger/sales`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: 'Bearer not-a-real-token',
+    },
+    body: JSON.stringify(saleBody),
+  });
+  assert.equal(forged.status, 401);
+
+  const unverifiedRes = await fetch(`${http.url}/api/v1/ledger/sales`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${unverified.idToken}`,
+    },
+    body: JSON.stringify(saleBody),
+  });
+  assert.equal(unverifiedRes.status, 403);
+
+  const ok = await fetch(`${http.url}/api/v1/ledger/sales`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${ownerA.idToken}`,
+    },
+    body: JSON.stringify(saleBody),
+  });
+  const salePayload = await ok.text();
+  assert.equal(ok.status, 200, salePayload);
+  const sale = JSON.parse(salePayload);
+  assert.ok(sale.invoiceId);
+  assert.match(sale.invoiceNumber, /^INV-2026-1001$/);
+
+  const cross = await fetch(`${http.url}/api/v1/ledger/sales`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${ownerB.idToken}`,
+    },
+    body: JSON.stringify({
+      requestId: `auth-cross-${crypto.randomUUID()}`,
+      customerName: 'Intruder',
+      items: [{ itemId: itemRef.id, quantity: 1 }],
+      paid: false,
+    }),
+  });
+  assert.equal(cross.status, 404);
+  const crossBody = await cross.json();
+  assert.equal(crossBody.code, 'shonchoy/not-found');
+
+  const invoicesForB = await database
+    .collection('invoices')
+    .where('ownerId', '==', ownerB.uid)
+    .get();
+  assert.equal(invoicesForB.size, 0);
+});

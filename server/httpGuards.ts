@@ -64,10 +64,16 @@ export function createFirestoreRateLimitStore(db: Firestore): RateLimitStore {
   };
 }
 
+export type RateLimitStoreErrorPolicy = 'fail-open' | 'fail-closed';
+
 // Per-owner fixed-window limiter. Pass a shared store (Firestore or an in-memory
 // store that outlives one middleware instance) so counts survive process
 // restarts and multiple instances. Without a store, a private in-memory map is
 // used for local/unit paths only.
+//
+// onStoreError (default fail-closed): when the shared store throws, fail-closed
+// answers 503; fail-open logs and lets the request through (sale/payment/
+// correction/item-create must not block the till on a limiter outage).
 export function createRateLimiter(options: {
   windowMs: number;
   max: number;
@@ -75,9 +81,12 @@ export function createRateLimiter(options: {
   key: (req: Request) => string | undefined;
   now?: () => number;
   store?: RateLimitStore;
+  onStoreError?: RateLimitStoreErrorPolicy;
+  onStoreFailure?: (error: unknown, meta: { uid: string; scope: string }) => void;
 }) {
   const store = options.store ?? createMemoryRateLimitStore();
   const now = options.now ?? Date.now;
+  const onStoreError = options.onStoreError ?? 'fail-closed';
   return (req: Request, res: Response, next: NextFunction) => {
     const uid = options.key(req);
     if (!uid) return next();
@@ -92,12 +101,44 @@ export function createRateLimiter(options: {
       .then((decision) => {
         if (decision.ok === false) {
           res.setHeader('Retry-After', String(decision.retryAfterSec));
-          return res.status(429).json({ error: 'Too many requests. Please wait and try again.' });
+          return res.status(429).json({
+            error: 'Too many requests. Please wait and try again.',
+            code: 'shonchoy/rate-limited',
+          });
         }
         return next();
       })
-      .catch(next);
+      .catch((error: unknown) => {
+        if (onStoreError === 'fail-open') {
+          (options.onStoreFailure ?? defaultRateLimitFailureLog)(error, {
+            uid,
+            scope: options.scope,
+          });
+          return next();
+        }
+        if (onStoreError === 'fail-closed') {
+          return res.status(503).json({
+            error: 'Rate limit service unavailable. Please try again.',
+            code: 'shonchoy/rate-limit-unavailable',
+          });
+        }
+        const _exhaustive: never = onStoreError;
+        return next(_exhaustive);
+      });
   };
+}
+
+function defaultRateLimitFailureLog(
+  _error: unknown,
+  meta: { uid: string; scope: string }
+): void {
+  console.warn(
+    JSON.stringify({
+      type: 'ratelimit-unavailable',
+      scope: meta.scope,
+      uid: meta.uid,
+    })
+  );
 }
 
 // Origins the app needs: Firebase Auth's Google popup, Firestore and Google
