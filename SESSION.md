@@ -2,9 +2,13 @@
 
 Start with the [current pilot readiness](docs/PILOT_READINESS.md) and [hosted release checklist](docs/HOSTED_RELEASE.md). The notes below preserve older work and may describe features as pending that are now on main. Historical machine paths and commands are not current setup instructions.
 
-## Ledger B-1 server path (in progress)
+## Ledger B-2 cutover (in progress)
 
-Branch `cursor/ledger-b1-server-3706` from `main` `b77b022`. Additive Admin ledger only; browser Firestore writes and `firestore.rules` unchanged. Local evidence (not a CI claim until the PR head run finishes): `npm run verify` green (59 unit tests, build, smoke with `/api/health` + ledger 401); Firestore emulator suites including `server-ledger` and `rate-limit`; Auth-emulator `auth-token` via `scripts/test-auth-ci.sh` with pinned `firebase-tools@15.38.1`. Merge, Vercel preview, and Firebase changes still need Fahad OK (roadmap B3 / C0). Docs audit/scorecard live on `docs/sellable-roadmap` / PR #33.
+Branch `cursor/ledger-b2-cutover-3706` stacked on B-1 head `0cbb1b7`. Client `firestoreStore` routes sales, payments, cancel, item create, stock count, and archives through `services/ledgerApi.ts` when signed in. Unit/emulator suites keep the temporary client write path with `SHONCHOY_CLIENT_LEDGER=1`. Invoices UI Cancel replaces Delete (credit note on the server path). Local `npm run verify` green after the dual-path cutover foundation. Still open on this branch: rules lockdown, emulator re-point, day-end credit-note lines, export/restore v2, deny-rule red checks, server-down phone-width check. Merge remains Fahad OK (B7). Do not deploy rules.
+
+## Ledger B-1 server path
+
+Branch `cursor/ledger-b1-server-3706` from `main` `b77b022` (PR #34). Additive Admin ledger; browser writes and rules unchanged on that PR. Verified head `0cbb1b7`: `npm run verify` green; emulator suites including `server-ledger` and `rate-limit`; Auth-emulator `auth-token` via `scripts/test-auth-ci.sh`. Merge, Vercel preview, and Firebase changes still need Fahad OK (roadmap B3 / C0). Audit/scorecard docs also land on this B-2 branch from the sellable roadmap.
 
 ---
 

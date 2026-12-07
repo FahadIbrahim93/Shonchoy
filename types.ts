@@ -70,6 +70,9 @@ export interface Invoice {
   total: number;
   paid: boolean;
   paymentMethod?: PaymentMethod;
+  cancelled?: boolean;
+  cancelledAt?: string;
+  creditNoteNumber?: string;
   createdAt: string;
 }
 

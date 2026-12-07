@@ -8,7 +8,7 @@ import {
   Download,
   Eye,
   Search,
-  Trash2,
+  Ban,
   X,
 } from 'lucide-react';
 import type { Invoice, Locale, Payment } from '../types';
@@ -20,7 +20,7 @@ interface InvoicesViewProps {
   payments: Payment[];
   onOpenCreate: () => void;
   onSelectInvoice: (invoice: Invoice) => void;
-  onDeleteInvoice: (id: string) => void;
+  onCancelInvoice: (id: string) => void;
 }
 
 export const InvoicesView: React.FC<InvoicesViewProps> = ({
@@ -29,7 +29,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
   payments,
   onOpenCreate,
   onSelectInvoice,
-  onDeleteInvoice,
+  onCancelInvoice,
 }) => {
   const t = TRANSLATIONS[locale];
   const [search, setSearch] = useState('');
@@ -416,7 +416,11 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                       {!!inv.amountPaid && !inv.paid && <div>{t.unpaid} · {formatBDT(due(inv))}</div>}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
-                      {inv.paid ? (
+                      {inv.cancelled ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                          <Ban size={14} /> {t.cancel}
+                        </span>
+                      ) : inv.paid ? (
                         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
                           <CheckCircle2 size={14} /> {t.paid}
                           {inv.paymentMethod ? ` · ${inv.paymentMethod.toUpperCase()}` : ''}
@@ -437,14 +441,14 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                         >
                           <Eye size={15} />
                         </button>
-                        {collected(inv) === 0 && (
+                        {!inv.cancelled && (
                           <button
                             type="button"
-                            onClick={() => onDeleteInvoice(inv.id)}
-                            title={t.delete}
+                            onClick={() => onCancelInvoice(inv.id)}
+                            title={t.cancel}
                             className="p-1.5 text-slate-400 hover:text-red-600 rounded-md hover:bg-slate-100"
                           >
-                            <Trash2 size={15} />
+                            <Ban size={15} />
                           </button>
                         )}
                       </div>

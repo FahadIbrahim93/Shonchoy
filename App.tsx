@@ -39,10 +39,10 @@ import { getAccentTheme } from './services/theme';
 import {
   createCustomerRecord,
   createInventoryItem,
+  cancelInvoiceAtomic,
   createInvoiceAtomic,
   deleteCustomerRecord,
   deleteInventoryItem,
-  deleteInvoiceWithoutPayments,
   ensureUserProfile,
   importCustomersBatch,
   importInventoryItemsBatch,
@@ -52,6 +52,7 @@ import {
   updateInventoryItem,
   updateUserBusinessProfile,
 } from './services/firestoreStore';
+import { errorCode, errorMessage } from './services/ledgerErrors';
 import { createTask, WorkspaceApiError } from './services/workspaceApi';
 import { AuthGate } from './components/AuthGate';
 import { OverviewView } from './components/OverviewView';
@@ -76,7 +77,8 @@ import {
   RecordPaymentModal,
 } from './components/Modals';
 
-function formatReadableError(err: unknown, fallback: string): string {
+function formatReadableError(err: unknown, fallback: string, locale: Locale = 'en'): string {
+  if (errorCode(err)) return errorMessage(err, locale, fallback);
   if (!(err instanceof Error)) return fallback;
   try {
     const parsed = JSON.parse(err.message) as { error?: string };
@@ -188,7 +190,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
           onPayments: receive('payments', setPayments),
           onError: (err) => {
             setBannerError(
-              formatReadableError(err, 'Unable to load Shonchoy store data.')
+              formatReadableError(err, 'Unable to load Shonchoy store data.', locale)
             );
             setLoading(false);
           },
@@ -197,7 +199,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
       .catch((err) => {
         if (!active) return;
         setBannerError(
-          formatReadableError(err, 'Unable to initialize your store profile.')
+          formatReadableError(err, 'Unable to initialize your store profile.', locale)
         );
         setLoading(false);
       });
@@ -220,7 +222,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     try {
       await signOutWorkspace();
     } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to sign out.'));
+      setBannerError(formatReadableError(err, 'Failed to sign out.', locale));
     }
   };
 
@@ -297,17 +299,17 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     try {
       await deleteCustomerRecord(id);
     } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to delete customer.'));
+      setBannerError(formatReadableError(err, 'Failed to delete customer.', locale));
     }
   };
 
-  const handleDeleteInvoice = async (id: string) => {
+  const handleCancelInvoice = async (id: string) => {
     try {
       const invoice = invoices.find((inv) => inv.id === id);
-      if (!invoice) return;
-      await deleteInvoiceWithoutPayments(invoice, payments);
+      if (!invoice || invoice.cancelled) return;
+      await cancelInvoiceAtomic(invoice, payments);
     } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to delete invoice.'));
+      setBannerError(formatReadableError(err, 'Failed to cancel invoice.', locale));
     }
   };
 
@@ -338,7 +340,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     try {
       await updateInventoryItem(item.id, { quantity: nextQty });
     } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to update stock.'));
+      setBannerError(formatReadableError(err, 'Failed to update stock.', locale));
     }
   };
 
@@ -346,7 +348,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     try {
       await deleteInventoryItem(id);
     } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to delete item.'));
+      setBannerError(formatReadableError(err, 'Failed to delete item.', locale));
     }
   };
 
@@ -380,7 +382,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
       });
     } catch (err) {
       setBannerError(
-        formatReadableError(err, 'Unable to connect Google Workspace.')
+        formatReadableError(err, 'Unable to connect Google Workspace.', locale)
       );
     }
   };
@@ -397,7 +399,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
         setBannerError(err.message);
       } else {
         setBannerError(
-          formatReadableError(err, 'Google Workspace request failed.')
+          formatReadableError(err, 'Google Workspace request failed.', locale)
         );
       }
     } finally {
@@ -733,7 +735,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   payments={payments}
                   onOpenCreate={() => setShowCreateInvoice(true)}
                   onSelectInvoice={setSelectedInvoice}
-                  onDeleteInvoice={handleDeleteInvoice}
+                  onCancelInvoice={handleCancelInvoice}
                 />
               )}
 
