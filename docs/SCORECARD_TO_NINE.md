@@ -48,7 +48,7 @@ The roadmap correctly defers some items past 1 Jan. SCORECARD accelerations N1�
 
 ### N2 — Lazy routes + Vite chunks (Performance → 9)
 - `React.lazy` for Workspace, Analytics, Account-heavy panels; `manualChunks` for vendor / firebase / charts.
-- Acceptance: shell route loads without Workspace/recharts; Lighthouse or build report shows shell gzip < 200 kB.
+- Acceptance: shell route loads without Workspace/recharts or the Firestore SDK; build report shows shell gzip < 200 kB. **Measured 150.9 kB** on #36 step 2 (entry 103.1 + app/auth 32.7 + icons 7.7 + CSS 7.4; Firestore 148.1 and recharts 125.5 load after sign-in), enforced by `scripts/check-bundle-budget.mjs` in `npm run verify` and CI.
 - **Schedule:** 18–22 Dec, before Gate 5.
 - **Needs Fahad OK:** merge only.
 
