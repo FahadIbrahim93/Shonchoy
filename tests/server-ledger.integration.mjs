@@ -90,6 +90,7 @@ test('server ledger: concurrent stock race, payment retry, cancel, keys, and cou
   assert.equal(losses.length, 1);
   assert.ok(isLedgerError(losses[0].reason));
   assert.equal(losses[0].reason.code, 'shonchoy/insufficient-stock');
+  const winningRequestId = race[0].status === 'fulfilled' ? 'race-a' : 'race-b';
   let snap = await shopSnapshot(db, owner);
   assert.equal(snap.items[0].quantity, 1);
   assert.equal(snap.invoices.length, 1);
@@ -97,6 +98,19 @@ test('server ledger: concurrent stock race, payment retry, cancel, keys, and cou
   assert.ok(snap.movements.some((m) => m.kind === 'opening'));
   assert.ok(snap.movements.some((m) => m.kind === 'sale'));
   assert.deepEqual(checkShopInvariants(snap), []);
+
+  // Same request id with a different payload must conflict. Use the winner's
+  // id — the loser never wrote invoiceKeys, so reusing it would mint a sale.
+  await assert.rejects(
+    () =>
+      store.createSale(owner, {
+        requestId: winningRequestId,
+        customerName: 'Different payload',
+        items: [{ itemId, quantity: 1 }],
+        paid: false,
+      }),
+    (err) => isLedgerError(err) && err.code === 'shonchoy/key-conflict'
+  );
 
   const unpaidId = snap.invoices[0].id;
   const pay1 = await store.recordPayment(owner, {
@@ -182,17 +196,6 @@ test('server ledger: concurrent stock race, payment retry, cancel, keys, and cou
   assert.equal(pSnap.creditNotes[0].collected, 80);
   assert.deepEqual(checkShopInvariants(pSnap), []);
 
-  await assert.rejects(
-    () =>
-      store.createSale(owner, {
-        requestId: 'race-a',
-        customerName: 'Different payload',
-        items: [{ itemId, quantity: 1 }],
-        paid: false,
-      }),
-    (err) => isLedgerError(err) && err.code === 'shonchoy/key-conflict'
-  );
-
   // Stock count is compare-and-set: a concurrent sale must win over a stale count.
   const stockShop = adminDb('stock-cas');
   const stockOwner = `stock-${crypto.randomUUID()}`;
@@ -203,13 +206,14 @@ test('server ledger: concurrent stock race, payment retry, cancel, keys, and cou
     quantity: 10,
     price: 5,
   });
-  const salePromise = stockShop.store.createSale(stockOwner, {
+  await stockShop.store.createSale(stockOwner, {
     requestId: 'stock-sale',
     customerName: 'Buyer',
     items: [{ itemId: stockItem, quantity: 3 }],
     paid: false,
   });
-  await salePromise;
+  const afterSale = await stockShop.db.collection('items').doc(stockItem).get();
+  assert.equal(Number(afterSale.data()?.quantity), 7);
   await assert.rejects(
     () =>
       stockShop.store.adjustStock(stockOwner, {
@@ -221,8 +225,6 @@ test('server ledger: concurrent stock race, payment retry, cancel, keys, and cou
       }),
     (err) => isLedgerError(err) && err.code === 'shonchoy/stock-conflict'
   );
-  const afterSale = await stockShop.db.collection('items').doc(stockItem).get();
-  assert.equal(Number(afterSale.data()?.quantity), 7);
   const received = await stockShop.store.adjustStock(stockOwner, {
     requestId: 'receive-3',
     itemId: stockItem,
