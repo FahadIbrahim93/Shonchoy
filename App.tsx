@@ -1,5 +1,5 @@
 import { collected, due } from './services/invoiceBalance';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Building2,
@@ -62,9 +62,6 @@ import { InvoicesView } from './components/InvoicesView';
 import { CustomersView } from './components/CustomersView';
 import { InventoryView } from './components/InventoryView';
 import { PaymentsView } from './components/PaymentsView';
-import { AnalyticsView } from './components/AnalyticsView';
-import { WorkspaceView } from './components/WorkspaceView';
-import { AccountView } from './components/AccountView';
 import { BusinessOnboardingModal } from './components/BusinessOnboardingModal';
 import {
   WorkspaceConfirmModal,
@@ -77,6 +74,16 @@ import {
   ItemFormModal,
   RecordPaymentModal,
 } from './components/Modals';
+
+const AnalyticsView = lazy(() =>
+  import('./components/AnalyticsView').then((m) => ({ default: m.AnalyticsView }))
+);
+const WorkspaceView = lazy(() =>
+  import('./components/WorkspaceView').then((m) => ({ default: m.WorkspaceView }))
+);
+const AccountView = lazy(() =>
+  import('./components/AccountView').then((m) => ({ default: m.AccountView }))
+);
 
 function formatReadableError(err: unknown, fallback: string, locale: Locale = 'en'): string {
   if (errorCode(err)) return errorMessage(err, locale, fallback);
@@ -796,49 +803,55 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
               )}
 
               {activeView === 'analytics' && (
-                <AnalyticsView
-                  locale={locale}
-                  forecast={forecast}
-                  items={items}
-                  invoices={invoices}
-                  payments={payments}
-                />
+                <Suspense fallback={<p className="p-4 text-sm text-slate-600">Loading…</p>}>
+                  <AnalyticsView
+                    locale={locale}
+                    forecast={forecast}
+                    items={items}
+                    invoices={invoices}
+                    payments={payments}
+                  />
+                </Suspense>
               )}
 
               {activeView === 'workspace' && (
-                <WorkspaceView
-                  locale={locale}
-                  userEmail={user.email || ''}
-                  profile={profile}
-                  summary={summary}
-                  items={items}
-                  customers={customers}
-                  invoices={invoices}
-                  payments={payments}
-                  creditNotes={creditNotes}
-                  onUpdateProfile={handleUpdateProfile}
-                  onImportInventoryRows={(rows) =>
-                    importInventoryItemsBatch(user.uid, items, rows)
-                  }
-                  onImportCustomerRows={(rows) =>
-                    importCustomersBatch(user.uid, customers, rows)
-                  }
-                />
+                <Suspense fallback={<p className="p-4 text-sm text-slate-600">Loading…</p>}>
+                  <WorkspaceView
+                    locale={locale}
+                    userEmail={user.email || ''}
+                    profile={profile}
+                    summary={summary}
+                    items={items}
+                    customers={customers}
+                    invoices={invoices}
+                    payments={payments}
+                    creditNotes={creditNotes}
+                    onUpdateProfile={handleUpdateProfile}
+                    onImportInventoryRows={(rows) =>
+                      importInventoryItemsBatch(user.uid, items, rows)
+                    }
+                    onImportCustomerRows={(rows) =>
+                      importCustomersBatch(user.uid, customers, rows)
+                    }
+                  />
+                </Suspense>
               )}
 
               {activeView === 'account' && (
-                <AccountView
-                  locale={locale}
-                  profile={profile}
-                  items={items}
-                  customers={customers}
-                  invoices={invoices}
-                  payments={payments}
-                  creditNotes={creditNotes}
-                  onUpdateProfile={handleUpdateProfile}
-                  onOpenWorkspace={() => setActiveView('workspace')}
-                  onSignOut={handleSignOut}
-                />
+                <Suspense fallback={<p className="p-4 text-sm text-slate-600">Loading…</p>}>
+                  <AccountView
+                    locale={locale}
+                    profile={profile}
+                    items={items}
+                    customers={customers}
+                    invoices={invoices}
+                    payments={payments}
+                    creditNotes={creditNotes}
+                    onUpdateProfile={handleUpdateProfile}
+                    onOpenWorkspace={() => setActiveView('workspace')}
+                    onSignOut={handleSignOut}
+                  />
+                </Suspense>
               )}
             </>
           )}

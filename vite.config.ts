@@ -26,6 +26,17 @@ export default defineConfig(({ mode }) => {
   const stageProjectId = JSON.parse(define.__SHONCHOY_STAGE_PROJECT_ID__);
   return {
     define,
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return;
+            if (id.includes('firebase') || id.includes('@firebase')) return 'firebase';
+            if (id.includes('recharts')) return 'charts';
+          },
+        },
+      },
+    },
     server: {
       port: 3000,
       host: '0.0.0.0',
