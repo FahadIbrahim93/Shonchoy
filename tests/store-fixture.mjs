@@ -37,6 +37,7 @@ export async function runTransaction(_, callback) {
 export const collection = (_, name) => name;
 export const where = (field, op, value) => ({ field, op, value });
 export const limit = (count) => ({ limit: count });
+export const orderBy = (field, direction = 'asc') => ({ orderBy: field, direction });
 export const query = (name, ...clauses) => ({ name, clauses });
 export async function getDocsFromServer({ name, clauses }) {
   const max = clauses.find((c) => 'limit' in c)?.limit ?? Infinity;

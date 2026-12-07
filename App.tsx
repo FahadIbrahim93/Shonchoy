@@ -327,7 +327,13 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
       if (!invoice || invoice.cancelled) return;
       await cancelInvoiceAtomic(invoice, payments);
     } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to cancel invoice.', locale));
+      setBannerError(
+        formatReadableError(
+          err,
+          locale === 'bn' ? 'ইনভয়েস বাতিল করা যায়নি।' : 'Failed to cancel invoice.',
+          locale
+        )
+      );
     }
   };
 
