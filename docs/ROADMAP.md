@@ -181,7 +181,7 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 
 ### A6 — Launch decision batch
 
-**What to do.** Fahad, with a one-page options brief, decides: trial length (recommend 14 days), grace (7 days) and read-only (30 days); Workspace screens default-off for launch (screens stay in the code); the “open-source” claim in `metadata.json` when no LICENSE file exists; production hosting layout (separate Vercel project, domain, Vercel protection off for the public URL).
+**What to do.** Fahad, with a one-page options brief, decides: trial length (recommend 14 days), grace (7 days) and read-only (30 days); Workspace screens default-off for launch (screens stay in the code); whether the product is open source (A6 decision: **no** — strip the claim; do not add an OSS LICENSE); production hosting layout (separate Vercel project, domain, Vercel protection off for the public URL).
 
 **Acceptance.** Written decisions exist for E2, E3, E4, F2 and D1–D4 to follow.
 
@@ -431,11 +431,11 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 
 ### E4 — License claim fix
 
-**What to do.** After A6, fix the “open-source” claim in `metadata.json`. Add a LICENSE only if Fahad chooses one; otherwise remove or correct the claim. Required before the public sales page.
+**What to do.** After A6 (product is **not** open source): remove the “open-source” claim from `metadata.json`, `index.html`, and any other user-facing description. Do **not** add an OSS LICENSE. Required before the public sales page.
 
-**Acceptance.** The repo's public claim matches the license file (or the absence of one).
+**Acceptance.** No public “open-source” claim remains; no OSS LICENSE file is introduced.
 
-**Depends on:** A6. **Files (estimate):** `metadata.json`, optional `LICENSE`, maybe README. **Needs Fahad OK:** yes (merge).
+**Depends on:** A6. **Files (estimate):** `metadata.json`, `index.html`, related docs/config. **Needs Fahad OK:** yes (merge).
 
 ### E5 — Support path and owner onboarding guide
 
