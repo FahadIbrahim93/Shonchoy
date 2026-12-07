@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const script = join(root, 'scripts/smoke-staging-preview.mjs');
+
+test('smoke:staging exits 2 when STAGING_BASE_URL is unset (BLOCKED, not FAIL)', () => {
+  const result = spawnSync(process.execPath, [script], {
+    env: { ...process.env, STAGING_BASE_URL: '', STAGING_PROTECTION_BYPASS_HEADER: '', STAGING_PROTECTION_BYPASS_VALUE: '' },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /BLOCKED: set STAGING_BASE_URL/);
+});
+
+test('smoke:staging exits 2 when only one bypass env is set', () => {
+  const result = spawnSync(process.execPath, [script], {
+    env: {
+      ...process.env,
+      STAGING_BASE_URL: 'https://example.invalid',
+      STAGING_PROTECTION_BYPASS_HEADER: 'x-vercel-protection-bypass',
+      STAGING_PROTECTION_BYPASS_VALUE: '',
+    },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /both STAGING_PROTECTION_BYPASS_HEADER and STAGING_PROTECTION_BYPASS_VALUE/);
+});

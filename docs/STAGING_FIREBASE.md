@@ -18,6 +18,14 @@ Do not deploy the ordinary build as staging. An unconfigured production build co
 
 `vercel.json` rewrites `/api/*` to the Express function entry `api/index.ts` and SPA deep links to `index.html`. It sets `"git.deploymentEnabled": false` so Git pushes never auto-deploy. Built browser assets are expected under `public/**` on Vercel (the platform ignores `express.static`). Environment variables are set on the Vercel project by Fahad (Preview only), never committed. No external Firebase, Vercel or Google project configuration is performed by this code.
 
+After a protected Preview URL exists, unauthenticated packaging smoke (not Gate 5 sign-off):
+
+```sh
+STAGING_BASE_URL='https://<protected-preview-host>' npm run smoke:staging
+```
+
+Full Gate 5 steps and ownership: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md).
+
 ## Rate-limit TTL (console)
 
 After the first approved staging deploy of the ledger server, set a Firestore TTL policy on the `rateLimits` collection's `expiresAt` field in the isolated staging project console. Until that console step is done, rate-limit bucket documents accumulate; they stay tiny at pilot volume.

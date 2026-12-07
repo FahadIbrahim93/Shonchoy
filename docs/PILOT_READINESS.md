@@ -14,7 +14,20 @@
 | Stock and payments | Fresh-emulator CI **19/19** across 10 files (includes pilot gate 1–2, money-guards, server-ledger, rate-limit, rules-deny). Auth-emulator script **1/1**. Cancel = credit note + restock on `main`. | Hosted rules still pre-deploy. |
 | Fresh shop and data ownership | Synthetic owner fixtures; Admin-repointed emulator harness; pilot gate 3 + owner isolation in emulator CI on this tip. | Real Google identity and file boundaries with two authorized staging accounts are unverified. |
 | Recovery and day-end | Pilot gate 4 export/restore + day-end / counter-recovery suites green on this tip; operator guide cancel/server-down/TTL (B10). | No hosted Drive-to-Firestore restore. No Safari, full accessibility, or real-device performance sign-off. |
-| Hosted pilot | **Blocked.** Vercel `shonchoy-staging` has no deployment. Staging Firebase project created but not configured. B5 fail-closed prod Admin loader is **code-only** until env is set. [Workspace #15](https://github.com/FahadIbrahim93/Shonchoy/pull/15) unused draft. | C0 preview; C1 rules/indexes; Gate 5 with approved test users before any real data. |
+| Hosted pilot | **Blocked.** Vercel `shonchoy-staging` has no deployment. Staging Firebase project created but not configured. B5 fail-closed prod Admin loader is **code-only** until env is set. [Workspace #15](https://github.com/FahadIbrahim93/Shonchoy/pull/15) unused draft. Gate 5 checklist + unauthenticated smoke script are prepared in-repo (see Gate 5 prep below); they are **not** a hosted pass. | Antigravity A4/C0 staging; Fahad C1 rules/indexes + two test Google owners; then C3–C5 rehearsal + sign-off. |
+
+### Gate 5 prep — checklist / smoke template (not a hosted pass)
+
+**Status: BLOCKED on staging.** Checklist: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md). Evidence blank: [archive/GATE5_EVIDENCE_TEMPLATE.md](archive/GATE5_EVIDENCE_TEMPLATE.md). Unauthenticated preview smoke (when a URL exists): `STAGING_BASE_URL=… npm run smoke:staging`.
+
+| Waiting on | Exact blocker |
+| --- | --- |
+| Antigravity / A4 | Staging Firebase console finish (Google sign-in, authorized domain for staging host, public web config out-of-band) |
+| Antigravity / C0–C2 | Preview env on `shonchoy-staging`, protected Express+assets deploy of candidate SHA, reachable preview URL |
+| Fahad / C1 | Deploy `firestore.rules` + `firestore.indexes.json` to **staging only** + `rateLimits.expiresAt` TTL; never production |
+| Fahad / C3–C5 | Two synthetic Google owners; Quick Sale / restore / server-down rehearsal; sign-off line in this file |
+
+No Gate 5 PASS row until the template is filled for an exact SHA and Fahad signs. Do not infer hosted Google or restore from B9 loopback results.
 
 ### B9 — Gates 2–4 evidence on tip `f4d0848` (8 December 2026 Asia/Dhaka)
 
