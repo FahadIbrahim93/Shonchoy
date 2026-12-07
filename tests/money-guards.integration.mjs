@@ -118,9 +118,9 @@ test('payments are capped at the due, receipts are permanent, names never merge 
         });
       });
     };
-    await assert.rejects(upfront(40), denied, 'a paid-at-sale receipt below the total');
-    await assert.rejects(upfront(140), denied, 'a paid-at-sale receipt above the total');
-    await upfront(100);
+    await assert.rejects(upfront(40), denied, 'clients cannot create invoices or payments');
+    await assert.rejects(upfront(140), denied, 'clients cannot create invoices or payments');
+    await assert.rejects(upfront(100), denied, 'even an exact paid-at-sale forge is denied');
 
     // B-2: invoices are never deleted (paid or unpaid). Cancel is Admin-only.
     const stockBeforeUnpaid = (await getDoc(doc(db, 'items', item.id))).data().quantity;

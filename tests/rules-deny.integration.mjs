@@ -1,4 +1,4 @@
-// Red checks for B-2 Admin-only collections under firestore.rules.
+// Red checks for B-2 Admin-only ledger writes under firestore.rules.
 // Synthetic owners only; no hosted project.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -13,6 +13,7 @@ import {
   serverTimestamp,
   terminate,
 } from 'firebase/firestore';
+import { createAdminLedger, seedItem, seedOwnerProfile } from './admin-ledger-harness.mjs';
 
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 assert.match(host ?? '', /^127\.0\.0\.1:\d+$/, 'A disposable loopback emulator is required.');
@@ -78,57 +79,131 @@ test('clients cannot write credit notes, movements, audit events, or Admin key d
       setDoc(doc(db, 'users', uid, 'rateLimits', 'sale'), { count: 1 }),
       denied
     );
+    await assert.rejects(
+      setDoc(doc(db, 'users', uid, 'paymentKeys', 'k1'), {
+        invoiceId: 'inv-x',
+        method: 'cash',
+        amount: 1,
+        paymentId: 'pay-x',
+      }),
+      denied
+    );
+    await assert.rejects(
+      setDoc(doc(db, 'users', uid, 'counters', 'invoice'), {
+        value: 1,
+        updatedAt: serverTimestamp(),
+      }),
+      denied
+    );
+    await assert.rejects(
+      setDoc(doc(db, 'users', uid, 'invoiceKeys', 'k1'), { invoiceId: 'inv-x' }),
+      denied
+    );
   } finally {
     await terminate(db);
     await deleteApp(app);
   }
 });
 
-test('clients cannot delete invoices even when unpaid', async () => {
-  const uid = 'del' + crypto.randomUUID().replace(/-/g, '');
+test('clients cannot create or mutate money docs; item quantity is immutable', async () => {
+  const uid = 'lock' + crypto.randomUUID().replace(/-/g, '');
   const app = initializeApp({ projectId, apiKey: 'demo', appId: 'demo' }, uid);
   const db = getFirestore(app);
   connectFirestoreEmulator(db, '127.0.0.1', Number(host.split(':')[1]), {
     mockUserToken: { sub: uid, email_verified: true },
   });
+  const admin = createAdminLedger('rules-deny');
   try {
-    // Seed via Admin outside this process is heavy; instead create through the
-    // still-allowed client invoice path, then assert delete is denied.
-    const { initializeApp: initAdmin, deleteApp: deleteAdmin, getApps } = await import(
-      'firebase-admin/app'
-    );
-    const { getFirestore: getAdminFirestore } = await import('firebase-admin/firestore');
-    const adminName = `deny-admin-${uid}`;
-    if (!getApps().some((a) => a.name === adminName)) {
-      initAdmin({ projectId }, adminName);
-    }
-    const adminDb = getAdminFirestore(getApps().find((a) => a.name === adminName));
-    const invoiceId = `inv-${uid}`;
-    await adminDb.doc(`invoices/${invoiceId}`).set({
-      ownerId: uid,
-      invoiceNumber: 'INV-2026-1999',
-      customerId: `cust-${uid}`,
-      customerName: 'Synthetic',
-      customerPhone: '',
-      customerAddress: '',
-      items: [{ itemId: 'itm-x', name: 'X', sku: 'X', quantity: 1, price: 10 }],
-      subtotal: 10,
-      vatRate: 0,
-      vat: 0,
-      total: 10,
-      paid: false,
-      paymentMethod: '',
-      createdAt: new Date(),
-      updatedAt: new Date(),
+    await seedOwnerProfile(admin.db, uid);
+    const item = await seedItem(admin.db, uid, {
+      name: 'Lock rice',
+      sku: 'LOCK',
+      quantity: 5,
+      price: 100,
     });
-    await assert.rejects(deleteDoc(doc(db, 'invoices', invoiceId)), denied);
+    const sale = await admin.store.createSale(uid, {
+      requestId: crypto.randomUUID(),
+      customerName: 'Lock customer',
+      customerPhone: '01700000999',
+      items: [{ itemId: item.id, quantity: 1 }],
+      paid: false,
+    });
+
     await assert.rejects(
-      updateDoc(doc(db, 'invoices', invoiceId), { cancelled: true }),
+      setDoc(doc(db, 'items', 'itm-client'), {
+        ownerId: uid,
+        name: 'Forged',
+        sku: 'FORGE',
+        category: 'Synthetic',
+        quantity: 9,
+        price: 1,
+        lowStockThreshold: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
       denied
     );
-    await deleteAdmin(getApps().find((a) => a.name === adminName));
+    await assert.rejects(
+      updateDoc(doc(db, 'items', item.id), {
+        quantity: 99,
+        updatedAt: serverTimestamp(),
+      }),
+      denied
+    );
+    await assert.rejects(deleteDoc(doc(db, 'items', item.id)), denied);
+
+    await assert.rejects(
+      setDoc(doc(db, 'invoices', 'inv-client'), {
+        ownerId: uid,
+        invoiceNumber: 'INV-2026-1999',
+        customerId: 'cust-x',
+        customerName: 'Synthetic',
+        customerPhone: '',
+        customerAddress: '',
+        items: [{ itemId: item.id, name: 'X', sku: 'X', quantity: 1, price: 10 }],
+        subtotal: 10,
+        vatRate: 0,
+        vat: 0,
+        total: 10,
+        paid: false,
+        paymentMethod: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+      denied
+    );
+    await assert.rejects(
+      updateDoc(doc(db, 'invoices', sale.invoiceId), {
+        amountPaid: 1,
+        lastPaymentId: 'pay-x',
+        updatedAt: serverTimestamp(),
+      }),
+      denied
+    );
+    await assert.rejects(deleteDoc(doc(db, 'invoices', sale.invoiceId)), denied);
+
+    await assert.rejects(
+      setDoc(doc(db, 'payments', 'pay-client'), {
+        ownerId: uid,
+        invoiceId: sale.invoiceId,
+        invoiceNumber: 'INV-2026-1001',
+        customerName: 'Lock customer',
+        method: 'cash',
+        transactionId: 'TXN-FORGE',
+        amount: 1,
+        status: 'completed',
+        createdAt: serverTimestamp(),
+      }),
+      denied
+    );
+
+    const customers = await admin.db.collection('customers').where('ownerId', '==', uid).get();
+    const customerId = customers.docs[0]?.id;
+    assert.ok(customerId, 'sale should create a customer');
+    await assert.rejects(deleteDoc(doc(db, 'customers', customerId)), denied);
   } finally {
     await terminate(db);
     await deleteApp(app);
+    await admin.dispose();
   }
 });
