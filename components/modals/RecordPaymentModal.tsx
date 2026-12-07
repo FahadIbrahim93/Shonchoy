@@ -106,7 +106,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     e.preventDefault();
     setError('');
     if (!invoiceId || !transactionId.trim()) {
-      setError('Select an invoice and enter a valid Transaction ID.');
+      setError(t.selectInvoiceAndTxn);
       return;
     }
     const selected = unpaidInvoices.find((i) => i.id === invoiceId);
@@ -132,7 +132,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
         onSettledOpenInvoice(invoiceId);
       }
     } catch (err) {
-      setError(errorMessage(err, locale, 'Failed to record payment.'));
+      setError(errorMessage(err, locale, t.failedRecordPayment));
     } finally {
       setSubmitting(false);
     }
@@ -161,7 +161,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
           )}
 
           {unpaidInvoices.length === 0 ? (
-            <p className="text-sm text-slate-600">All invoices are already settled.</p>
+            <p className="text-sm text-slate-600">{t.allInvoicesSettled}</p>
           ) : (
             <>
               <div>
@@ -212,7 +212,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   required
                   value={transactionId}
                   onChange={(e) => setTransactionId(e.target.value)}
-                  placeholder={method === 'bkash' ? 'e.g. BKS8X42K90' : method === 'nagad' ? 'e.g. NGD55019283' : 'e.g. CSH-2026-09'}
+                  placeholder={method === 'bkash' ? t.txnPlaceholderBkash : method === 'nagad' ? t.txnPlaceholderNagad : t.txnPlaceholderCash}
                   className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono uppercase"
                 />
               </div>

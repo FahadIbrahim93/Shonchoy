@@ -25,7 +25,7 @@ import type {
   Locale,
   ShonchoySummary,
 } from '../types';
-import { formatBDT, TRANSLATIONS } from '../i18n';
+import { formatBDT, formatMsg, TRANSLATIONS } from '../i18n';
 
 interface OverviewViewProps {
   locale: Locale;
@@ -121,7 +121,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           <div>
             <h2 className="text-base font-semibold text-slate-900">{t.revenueForecast}</h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              {t.actualSales} · {t.projectedForecast} (BDT)
+              {t.actualSales} · {t.projectedForecast} ({t.bdtUnit})
             </p>
           </div>
           <button
@@ -274,7 +274,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-900 truncate">{it.name}</p>
                     <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
-                      {it.sku} · {it.quantity} left (min {it.lowStockThreshold})
+                      {formatMsg(t.stockWatchlistMeta, {
+                        sku: it.sku,
+                        qty: it.quantity,
+                        min: it.lowStockThreshold,
+                      })}
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -296,7 +300,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                           : 'border-slate-200 text-slate-700 hover:bg-slate-50'
                       }`}
                     >
-                      +10 Stock
+                      {t.quickRestock10}
                     </button>
                   </div>
                 </div>

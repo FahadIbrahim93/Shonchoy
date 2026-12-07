@@ -190,7 +190,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/60 text-left text-xs text-slate-500">
                   <th className="py-3 px-5 font-medium">{t.sku}</th>
-                  <th className="py-3 px-4 font-medium">Product</th>
+                  <th className="py-3 px-4 font-medium">{t.product}</th>
                   <th className="py-3 px-4 font-medium">{t.category}</th>
                   <th className="py-3 px-4 font-medium text-right">{t.unitPrice}</th>
                   <th className="py-3 px-4 font-medium text-right">{t.quantity}</th>
@@ -218,7 +218,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             type="button"
                             onClick={() => onAdjustQuantity(it, -1)}
                             disabled={it.quantity <= 0}
-                            aria-label="Decrease stock"
+                            aria-label={t.decreaseStock}
                             className="p-1 text-slate-500 hover:text-slate-900 border border-slate-200 rounded hover:bg-white disabled:opacity-30"
                           >
                             <Minus size={12} />
@@ -229,7 +229,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onAdjustQuantity(it, 1)}
-                            aria-label="Increase stock"
+                            aria-label={t.increaseStock}
                             className="p-1 text-slate-500 hover:text-slate-900 border border-slate-200 rounded hover:bg-white"
                           >
                             <Plus size={12} />

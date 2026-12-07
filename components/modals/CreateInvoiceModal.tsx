@@ -198,11 +198,11 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
     e.preventDefault();
     setError('');
     if (!customerName.trim()) {
-      setError('Customer name is required.');
+      setError(t.customerNameRequired);
       return;
     }
     if (lines.length === 0) {
-      setError('Add at least one line item.');
+      setError(t.addAtLeastOneItem);
       return;
     }
     setSubmitting(true);
@@ -226,7 +226,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
         onCreatedAndOpen(created);
       }
     } catch (err) {
-      setError(errorMessage(err, locale, 'Failed to create invoice.'));
+      setError(errorMessage(err, locale, t.failedCreateInvoice));
     } finally {
       setSubmitting(false);
     }
@@ -284,7 +284,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                 required
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="e.g. Karim Enterprise"
+                placeholder={t.customerNamePlaceholder}
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
               />
             </div>
@@ -324,7 +324,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                 type="text"
                 value={customerAddress}
                 onChange={(e) => setCustomerAddress(e.target.value)}
-                placeholder="e.g. House 14, Road 7, Banani, Dhaka"
+                placeholder={t.addressPlaceholder}
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
               />
             </div>
@@ -345,7 +345,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
 
             {availableItems.length === 0 ? (
               <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
-                No inventory items with available stock. Add stock in Inventory first.
+                {t.noAvailableStockMsg}
               </p>
             ) : (
               <div className="space-y-2.5">
@@ -364,7 +364,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                         >
                           {availableItems.map((it) => (
                             <option key={it.id} value={it.id}>
-                              {it.name} ({it.quantity} avail.)
+                              {it.name} ({it.quantity} {t.availShort})
                             </option>
                           ))}
                         </select>
@@ -426,7 +426,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                   onChange={(e) => setPaid(e.target.checked)}
                   className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
                 />
-                Mark invoice as paid immediately
+                {t.markPaidImmediately}
               </label>
 
               {paid && (
@@ -444,7 +444,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                     type="text"
                     value={transactionId}
                     onChange={(e) => setTransactionId(e.target.value)}
-                    placeholder="Txn ID (optional)"
+                    placeholder={t.txnIdOptionalPlaceholder}
                     className="px-2.5 py-1.5 text-sm border border-slate-200 rounded-md font-mono"
                   />
                 </div>

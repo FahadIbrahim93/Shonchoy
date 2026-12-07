@@ -29,7 +29,7 @@ import type {
   PaymentMethod,
   UserBusinessProfile,
 } from '../../types';
-import { formatBDT, TRANSLATIONS } from '../../i18n';
+import { formatBDT, formatMsg, TRANSLATIONS } from '../../i18n';
 import {
   connectWorkspaceSession,
   ensureWorkspaceSessionToken,
@@ -145,7 +145,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
       setWsError(
         err instanceof Error
           ? err.message
-          : 'Unable to connect Google Workspace.'
+          : t.wsConnectFailed
       );
     } finally {
       setConnecting(false);
@@ -162,7 +162,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
       setWsError(
         err instanceof Error
           ? err.message
-          : 'Unable to connect Google Workspace.'
+          : t.wsConnectFailed
       );
     } finally {
       setConnecting(false);
@@ -182,7 +182,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
         setWsError(err.message);
       } else {
         setWsError(
-          err instanceof Error ? err.message : 'Workspace request failed.'
+          err instanceof Error ? err.message : t.wsRequestFailed
         );
       }
     } finally {
@@ -495,7 +495,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                   onClick={handleScheduleDueReminder}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
                 >
-                  <Calendar size={14} /> Reminder
+                  <Calendar size={14} /> {t.reminder}
                 </button>
               </>
             )}
@@ -523,7 +523,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
         {workspaceEnabled && !accessToken && (
           <div className="no-print px-6 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
             <span>
-              Connect Google Workspace once to run Docs, Drive PDF archives, Gmail, or Calendar reminders.
+              {t.wsInlineConnectHint}
             </span>
             <GoogleSignInButton
               label={connecting ? t.authSigningIn : t.wsConnectButton}
@@ -544,7 +544,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                 required
                 value={recipientEmail}
                 onChange={(e) => setRecipientEmail(e.target.value)}
-                placeholder="Customer email (e.g. billing@customer.com)"
+                placeholder={t.customerEmailPlaceholder}
                 className="flex-1 min-w-[200px] px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
               />
               <div className="inline-flex items-center p-0.5 bg-white border border-slate-200 rounded-lg text-[11px]">
@@ -624,7 +624,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 font-semibold underline shrink-0"
               >
-                {wsMessage.urlLabel || 'Open'} <ExternalLink size={12} />
+                {wsMessage.urlLabel || t.open} <ExternalLink size={12} />
               </a>
             )}
           </div>
@@ -663,13 +663,13 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                   )}
                   {businessProfile?.binOrTin?.trim() && (
                     <p className="font-mono">
-                      BIN/TIN: {businessProfile.binOrTin.trim()}
+                      {t.binTinShort}: {businessProfile.binOrTin.trim()}
                     </p>
                   )}
                 </div>
               ) : templateStyle !== 'compact' ? (
                 <p className="text-xs text-slate-500 mt-1">
-                  Invoice Management & Store Ledger
+                  {t.invoiceSubtitleFallback}
                 </p>
               ) : null}
             </div>
@@ -684,7 +684,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                   year: 'numeric',
                 })}
                 {templateStyle === 'detailed' &&
-                  ` · Due ${dueDate.toLocaleDateString('en-GB', {
+                  ` · ${t.dueLabel} ${dueDate.toLocaleDateString('en-GB', {
                     day: '2-digit',
                     month: 'short',
                     year: 'numeric',
@@ -784,7 +784,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
             <div className="pt-4 border-t border-slate-100 text-xs text-slate-500 space-y-1">
               {templateStyle === 'detailed' && (
                 <p className="font-mono">
-                  Payment Terms: Net {termsDays} days
+                  {formatMsg(t.paymentTermsLine, { days: termsDays })}
                 </p>
               )}
               {(businessProfile?.bkashNumber?.trim() ||
@@ -812,6 +812,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
 
       {confirmRequest && (
         <WorkspaceConfirmModal
+          locale={locale}
           request={confirmRequest}
           busy={confirmBusy}
           onCancel={() => {

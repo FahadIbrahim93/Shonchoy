@@ -436,7 +436,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onSelectInvoice(inv)}
-                          title="View & Print"
+                          title={t.viewAndPrint}
                           className="p-1.5 text-slate-500 hover:text-emerald-700 rounded-md hover:bg-slate-100"
                         >
                           <Eye size={15} />

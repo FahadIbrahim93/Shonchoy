@@ -72,10 +72,11 @@ export function errorCode(error: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
-export function errorMessage(error: unknown, locale: Locale, fallback = 'Something went wrong. Please try again.'): string {
+export function errorMessage(error: unknown, locale: Locale, fallback?: string): string {
   const code = errorCode(error);
   const entry = code ? MESSAGES[code] : undefined;
   if (entry) return entry[locale]((error as { details?: Details }).details);
   if (error instanceof Error && error.message) return error.message;
-  return fallback;
+  if (fallback) return fallback;
+  return locale === 'bn' ? 'কিছু ভুল হয়েছে। আবার চেষ্টা করুন।' : 'Something went wrong. Please try again.';
 }

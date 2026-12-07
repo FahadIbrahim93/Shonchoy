@@ -29,7 +29,7 @@ import type {
   ShonchoySummary,
   UserBusinessProfile,
 } from './types';
-import { TRANSLATIONS } from './i18n';
+import { formatMsg, TRANSLATIONS } from './i18n';
 import {
   ensureWorkspaceSessionToken,
   initAuth,
@@ -237,7 +237,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
           onCreditNotes: receive('creditNotes', setCreditNotes),
           onError: (err) => {
             setBannerError(
-              formatReadableError(err, 'Unable to load Shonchoy store data.', locale)
+              formatReadableError(err, t.unableToLoadStore, locale)
             );
             setLoading(false);
           },
@@ -246,7 +246,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
       .catch((err) => {
         if (!active) return;
         setBannerError(
-          formatReadableError(err, 'Unable to initialize your store profile.', locale)
+          formatReadableError(err, t.unableToInitProfile, locale)
         );
         setLoading(false);
       });
@@ -277,7 +277,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     try {
       await signOutWorkspace();
     } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to sign out.', locale));
+      setBannerError(formatReadableError(err, t.failedSignOut, locale));
     }
   };
 
@@ -355,7 +355,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     try {
       await deleteCustomerRecord(id);
     } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to delete customer.', locale));
+      setBannerError(formatReadableError(err, t.failedDeleteCustomer, locale));
     }
   };
 
@@ -402,7 +402,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     try {
       await updateInventoryItem(item.id, { quantity: nextQty });
     } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to update stock.', locale));
+      setBannerError(formatReadableError(err, t.failedUpdateStock, locale));
     }
   };
 
@@ -410,7 +410,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     try {
       await deleteInventoryItem(id);
     } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to delete item.', locale));
+      setBannerError(formatReadableError(err, t.failedDeleteItem, locale));
     }
   };
 
@@ -429,8 +429,14 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     setBannerNotice('');
     try {
       const token = await ensureWorkspaceSessionToken();
-      const title = `Restock ${item.name} (${item.sku})`;
-      const notes = `Current qty: ${item.quantity} | Alert threshold: ${item.lowStockThreshold}`;
+      const title = formatMsg(t.wsRestockTaskTitle, {
+        name: item.name,
+        sku: item.sku,
+      });
+      const notes = formatMsg(t.wsRestockTaskNotes, {
+        qty: item.quantity,
+        min: item.lowStockThreshold,
+      });
       setAppConfirmRequest({
         title: t.wsConfirmCreateTaskTitle,
         description: t.wsConfirmCreateTaskDesc,
@@ -439,12 +445,12 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
         cancelLabel: t.cancel,
         onConfirm: async () => {
           await createTask(token, { title, notes }, '@default');
-          setBannerNotice(`Added Google Task: "${title}".`);
+          setBannerNotice(formatMsg(t.wsAddedGoogleTaskMsg, { title }));
         },
       });
     } catch (err) {
       setBannerError(
-        formatReadableError(err, 'Unable to connect Google Workspace.', locale)
+        formatReadableError(err, t.wsConnectFailed, locale)
       );
     }
   };
@@ -1015,6 +1021,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
 
       {appConfirmRequest && (
         <WorkspaceConfirmModal
+          locale={locale}
           request={appConfirmRequest}
           busy={appConfirmBusy}
           onCancel={() => {

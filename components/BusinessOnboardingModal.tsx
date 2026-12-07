@@ -16,6 +16,15 @@ const BUSINESS_TYPES: BusinessType[] = [
   'Other',
 ];
 
+const BUSINESS_TYPE_LABEL_KEYS: Record<BusinessType, string> = {
+  Retail: 'businessTypeRetail',
+  Wholesale: 'businessTypeWholesale',
+  Grocery: 'businessTypeGrocery',
+  Distributor: 'businessTypeDistributor',
+  Services: 'businessTypeServices',
+  Other: 'businessTypeOther',
+};
+
 interface BusinessOnboardingModalProps {
   locale: Locale;
   profile: UserBusinessProfile;
@@ -54,7 +63,7 @@ export const BusinessOnboardingModal: React.FC<BusinessOnboardingModalProps> = (
     e.preventDefault();
     setError('');
     if (!businessName.trim()) {
-      setError('Please enter your business or store name.');
+      setError(t.businessNameRequired);
       return;
     }
     setSubmitting(true);
@@ -71,7 +80,7 @@ export const BusinessOnboardingModal: React.FC<BusinessOnboardingModalProps> = (
       });
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Unable to save business profile.'
+        err instanceof Error ? err.message : t.failedSaveBusiness
       );
     } finally {
       setSubmitting(false);
@@ -87,7 +96,7 @@ export const BusinessOnboardingModal: React.FC<BusinessOnboardingModalProps> = (
       });
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Unable to continue.'
+        err instanceof Error ? err.message : t.unableToContinue
       );
     } finally {
       setSubmitting(false);
@@ -128,7 +137,7 @@ export const BusinessOnboardingModal: React.FC<BusinessOnboardingModalProps> = (
                 maxLength={160}
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="e.g. Tariqul Islam"
+                placeholder={t.ownerNamePlaceholder}
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
               />
             </div>
@@ -143,7 +152,7 @@ export const BusinessOnboardingModal: React.FC<BusinessOnboardingModalProps> = (
                 maxLength={160}
                 value={businessName}
                 onChange={(e) => setBusinessName(e.target.value)}
-                placeholder="e.g. Dhaka Fresh Mart"
+                placeholder={t.onboardingBusinessNamePlaceholder}
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
               />
             </div>
@@ -161,7 +170,7 @@ export const BusinessOnboardingModal: React.FC<BusinessOnboardingModalProps> = (
               >
                 {BUSINESS_TYPES.map((type) => (
                   <option key={type} value={type}>
-                    {type}
+                    {t[BUSINESS_TYPE_LABEL_KEYS[type]]}
                   </option>
                 ))}
               </select>
@@ -191,7 +200,7 @@ export const BusinessOnboardingModal: React.FC<BusinessOnboardingModalProps> = (
               maxLength={300}
               value={businessAddress}
               onChange={(e) => setBusinessAddress(e.target.value)}
-              placeholder="e.g. Plot 14, Road 7, Banani, Dhaka 1213"
+              placeholder={t.addressPlaceholder}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
             />
           </div>

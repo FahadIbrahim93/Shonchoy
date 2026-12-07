@@ -101,7 +101,7 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
     e.preventDefault();
     setError('');
     if (!name.trim()) {
-      setError('Customer name is required.');
+      setError(t.customerNameRequired);
       return;
     }
     setSubmitting(true);
@@ -115,7 +115,7 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
       });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save customer.');
+      setError(err instanceof Error ? err.message : t.failedSaveCustomer);
     } finally {
       setSubmitting(false);
     }
@@ -154,7 +154,7 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Rahman General Store"
+              placeholder={t.customerStorePlaceholder}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
             />
           </div>
@@ -195,7 +195,7 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
               rows={2}
               value={currentAddress}
               onChange={(e) => setCurrentAddress(e.target.value)}
-              placeholder="e.g. House 14, Road 7, Banani Bazar, Dhaka"
+              placeholder={t.customerAddressPlaceholder}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600 resize-none"
             />
             {editingCustomer && (
@@ -206,13 +206,13 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
           {(!editingCustomer || addressChanged) && (
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">
-                Address Note (optional)
+                {t.addressNoteOptional}
               </label>
               <input
                 type="text"
                 value={addressNote}
                 onChange={(e) => setAddressNote(e.target.value)}
-                placeholder="e.g. Main warehouse, Relocated branch"
+                placeholder={t.addressNotePlaceholder}
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
               />
             </div>
