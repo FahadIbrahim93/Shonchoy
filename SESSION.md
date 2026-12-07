@@ -4,7 +4,7 @@ Start with the [current pilot readiness](docs/PILOT_READINESS.md) and [hosted re
 
 ## Ledger B-2 cutover (in progress)
 
-Branch `cursor/ledger-b2-cutover-3706` stacked on B-1 head `0cbb1b7`. Client `firestoreStore` routes sales, payments, cancel, item create, stock count, and archives through `services/ledgerApi.ts` when signed in. Unit/emulator suites keep the temporary client write path with `SHONCHOY_CLIENT_LEDGER=1`. Invoices UI Cancel replaces Delete (credit note on the server path). Local `npm run verify` green after the dual-path cutover foundation. Still open on this branch: rules lockdown, emulator re-point, day-end credit-note lines, export/restore v2, deny-rule red checks, server-down phone-width check. Merge remains Fahad OK (B7). Do not deploy rules.
+Branch `cursor/ledger-b2-cutover-3706` (draft PR #37) stacked on B-1 head `0cbb1b7`. Client routes sales/payments/cancel/item create/stock/archives through `ledgerApi` when signed in; suites keep `SHONCHOY_CLIENT_LEDGER=1` until re-pointed. Cancel replaces Delete; A9 day-end credit notes; export/restore v2; invoice delete denied in rules; `rules-deny` red checks. Local `npm run verify` and Firestore emulator CI script green. Still open: deny remaining client money/stock/counter writes; re-point gates; server-down phone check. Merge remains Fahad OK (B7). Do not deploy rules.
 
 ## Ledger B-1 server path
 
