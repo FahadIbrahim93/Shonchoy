@@ -37,3 +37,15 @@ test('smoke:staging script classifies 302 / HTML protection shells as BLOCKED', 
   assert.match(source, /looksLikeVercelShellHtml/);
   assert.match(source, /process\.exit\(2\)/);
 });
+
+test('smoke:staging asserts Express security headers on /api/health, not static SPA', () => {
+  const source = readFileSync(script, 'utf8');
+  assert.match(source, /serveSpa:false/);
+  assert.match(source, /health\.headers\.get\('x-frame-options'\)/);
+  assert.match(source, /content-security-policy-report-only/);
+  // SPA routes only need mount; headers live on the API function / vercel.json.
+  assert.doesNotMatch(
+    source,
+    /for \(const route of \['\/', '\/invoices'\]\) \{[\s\S]*x-frame-options/
+  );
+});

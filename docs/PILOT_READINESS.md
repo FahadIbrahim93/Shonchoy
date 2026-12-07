@@ -6,7 +6,7 @@
 
 8 December 2026, Asia/Dhaka (early morning) / 7 December 2026 UTC evening.
 
-**B9 tip:** [`f4d08484a10bcc3e132153bbc9bf9fc74df6818b`](https://github.com/FahadIbrahim93/Shonchoy/commit/f4d08484a10bcc3e132153bbc9bf9fc74df6818b) — docs tip `#43` on ledger product [`cd1bbef`](https://github.com/FahadIbrahim93/Shonchoy/commit/cd1bbef) (server ledger B-1/B-2, rules lockdown in repo, credit-note cancel, N1/N2/N3/B5/B10, follow-ups #42). Tip Actions CI [47883459859](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47883459859) **success**. Local Node **v24.23.0**, Java **21**, loopback Firestore emulator **v1.19.8** (SHA-256 `9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d`), synthetic fixtures / `demo-shonchoy` only. Engineering scorecard re-score ~**7.4/10** ([SCORECARD_TO_NINE.md](SCORECARD_TO_NINE.md)); session critique [SESSION_EVAL_2026-12-07.md](SESSION_EVAL_2026-12-07.md). **Gate 5 (hosted rehearsal) is still unverified. Repo rules are not a hosted rules deploy.**
+**B9 tip:** [`f4d08484a10bcc3e132153bbc9bf9fc74df6818b`](https://github.com/FahadIbrahim93/Shonchoy/commit/f4d08484a10bcc3e132153bbc9bf9fc74df6818b) — docs tip `#43` on ledger product [`cd1bbef`](https://github.com/FahadIbrahim93/Shonchoy/commit/cd1bbef) (server ledger B-1/B-2, rules lockdown in repo, credit-note cancel, N1/N2/N3/B5/B10, follow-ups #42). Tip Actions CI [47883459859](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47883459859) **success**. Local Node **v24.23.0**, Java **21**, loopback Firestore emulator **v1.19.8** (SHA-256 `9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d`), synthetic fixtures / `demo-shonchoy` only. Engineering scorecard re-score ~**7.4/10** ([SCORECARD_TO_NINE.md](SCORECARD_TO_NINE.md)); session critique [SESSION_EVAL_2026-12-07.md](SESSION_EVAL_2026-12-07.md). **Gate 5 (hosted rehearsal) is still unverified overall** — C0 `/api/health` is green on tip `c7cda17` / `dpl_44giZSih…` (see below); C1–C5 remain open. Repo rules are not a hosted rules deploy.
 
 | Gate | Evidence | Still open |
 | --- | --- | --- |
@@ -14,35 +14,68 @@
 | Stock and payments | Fresh-emulator CI **19/19** across 10 files (includes pilot gate 1–2, money-guards, server-ledger, rate-limit, rules-deny). Auth-emulator script **1/1**. Cancel = credit note + restock on `main`. | Hosted rules still pre-deploy. |
 | Fresh shop and data ownership | Synthetic owner fixtures; Admin-repointed emulator harness; pilot gate 3 + owner isolation in emulator CI on this tip. | Real Google identity and file boundaries with two authorized staging accounts are unverified. |
 | Recovery and day-end | Pilot gate 4 export/restore + day-end / counter-recovery suites green on this tip; operator guide cancel/server-down/TTL (B10). | No hosted Drive-to-Firestore restore. No Safari, full accessibility, or real-device performance sign-off. |
-| Hosted pilot | **C0 FAIL** on READY deploys of PR #50: `/api/health` 500 `FUNCTION_INVOCATION_FAILED`. Runtime logs: missing `/var/task/server/app.ts` (API packaging). Separately, first deploy built production marker when staging Preview env was incomplete. B5 prod Admin loader remains **code-only**. [Workspace #15](https://github.com/FahadIbrahim93/Shonchoy/pull/15) unused draft. | Land API bundle fix + keep staging Preview env; Fahad C1 + two test Google owners; C3–C5. |
+| Hosted pilot | **C0 health green** on tip [`c7cda17`](https://github.com/FahadIbrahim93/Shonchoy/commit/c7cda173e3758f359c9c9f9cbc8f681efabec1b2) deploy `dpl_44giZSihbS8Z82Cw49swGTUpksiL` (preview, not prod): `/api/health` **200** `{ok:true}`; unauth restore/ledger **401**. Packaging trail #50+#52+#53. B5 prod Admin loader remains **code-only**. [Workspace #15](https://github.com/FahadIbrahim93/Shonchoy/pull/15) unused draft. | **Not** Gate 5 PASS. Fahad C1 rules/indexes+TTL; C3 Google/Quick Sale/restore/server-down; C5 sign-off. |
 
 ### Gate 5 prep — checklist / smoke template (not a hosted pass)
 
 Checklist: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md). Evidence blank: [archive/GATE5_EVIDENCE_TEMPLATE.md](archive/GATE5_EVIDENCE_TEMPLATE.md). Unauthenticated preview smoke: `STAGING_BASE_URL=… npm run smoke:staging`.
 
-### Gate 5 / C0 unauthenticated smoke — 7 Dec 2026 UTC · SHA `920621a` · **FAIL (not Gate 5 pass)**
+### Gate 5 / C0 unauthenticated smoke — 7 Dec 2026 UTC · SHA `c7cda17` · **PASS (C0 only; not Gate 5 pass)**
+
+| Field | Value |
+| --- | --- |
+| Candidate SHA | [`c7cda173e3758f359c9c9f9cbc8f681efabec1b2`](https://github.com/FahadIbrahim93/Shonchoy/commit/c7cda173e3758f359c9c9f9cbc8f681efabec1b2) (`main` after [#50](https://github.com/FahadIbrahim93/Shonchoy/pull/50)+[#52](https://github.com/FahadIbrahim93/Shonchoy/pull/52)+[#53](https://github.com/FahadIbrahim93/Shonchoy/pull/53)) |
+| Deployment | `dpl_44giZSihbS8Z82Cw49swGTUpksiL` · state **READY** · project `shonchoy-staging` · Vercel target **preview** (`null`, **no prod**) |
+| Preview URL | `https://shonchoy-staging-3d9dfyfqm-hopetheorybd-2156s-projects.vercel.app` |
+| Alias | `https://shonchoy-staging.vercel.app` (may lag tip; use deployment URL for evidence) |
+| Environment | Manual Preview deploy; same staging Firebase Preview env as prior; Vercel Authentication on host |
+| Outcome | **PASS (C0)** — `/api/health` **200** `{"ok":true}`; Express `X-Frame-Options: DENY` + CSP report-only on health; SPA `/` + `/invoices` **200** + `#root`; unauthenticated restore + ledger sale → **401** |
+| Packaging trail | #50 bundle `api/entry.ts`→`api/index.js`; #52 commit bundle for `functions` match; #53 `jose@4.15.9` override (fixed `ERR_REQUIRE_ESM` from `jwks-rsa`) |
+| Not claimed | Google sign-in, owner A→B, Quick Sale, restore, server-down, C1 rules deploy, Gate 5 PASS |
+
+#### Gate 5 evidence rows (filled for agentable C0; Fahad rows remain open)
+
+| # | Check | Result | Notes / remaining gap |
+| --- | --- | --- | --- |
+| 0a | A4 staging Firebase configured | BLOCKED / confirm | Env present enough for health (Admin loads); Fahad/Antigravity still confirm Google sign-in + authorized domain out-of-band |
+| 0b | C0 Preview env + `/api/health` + unauth 401 | **PASS** | Tip deploy above |
+| 0c | C1 staging rules + indexes + TTL | BLOCKED | Fahad only; production untouched |
+| 0d | C2 protected preview of candidate SHA | **PASS** | Tip URL behind Vercel Authentication; SHA `c7cda17…` |
+| 1 | Entrypoint / deep link / health / unauth 401 | **PASS** (agent) | Same as C0 smoke; browser deep-link UX still Fahad for C3 |
+| 2 | Google sign-in (identity only) | BLOCKED | Needs two Fahad-authorized synthetic Google accounts |
+| 3 | Owner A → sign out → owner B isolation | BLOCKED | Fahad |
+| 4 | Quick Sale reconcile | BLOCKED | Fahad |
+| 5 | Partial receipt + dues | BLOCKED | Fahad |
+| 6 | Credit-note cancel | BLOCKED | Fahad |
+| 7 | Full restore | BLOCKED | Fahad |
+| 8 | Server-down drill | BLOCKED | Fahad |
+| 9 | CSP report-only | **PASS** (agent, API) | Observed on `/api/health`; do not flip to enforce until sign-in verified |
+| 10 | Rollback plan written | BLOCKED | Fahad names rollback owner; prior artifact retained |
+
+**Overall Gate 5:** BLOCKED (C0 green; C1/C3–C5 open)  
+**Fahad sign-off:** _not signed_  
+**Unresolved:** C1 rules/indexes+TTL; C3 rows 2–8; rollback owner; A4 console confirm  
+**Not claimed:** production deploy; real shop data; Safari / a11y / device perf
+
+### Fahad-only remaining steps (plain list)
+
+1. **C1 — staging rules/indexes:** Approve and run deploy of `firestore.rules` + `firestore.indexes.json` from tip SHA to the **isolated staging** Firebase project only; set `rateLimits.expiresAt` TTL in console; never touch production.
+2. **A4 confirm:** Google sign-in enabled; authorized domain includes the staging Vercel host; keep service-account JSON out of chat/git.
+3. **Two synthetic Google owners:** Create/authorize two test Google accounts for staging only (no real merchant shops).
+4. **Vercel access:** Decide SSO vs protection-bypass for the rehearsal (bypass value never committed).
+5. **C3 browser rehearsal** on tip URL / SHA above: identity Google sign-in → A→B isolation → Quick Sale → partial receipt → credit-note cancel → full restore (+ repeat no-op) → server-down drill.
+6. **C3 #10:** Name the rollback owner; confirm prior Vercel artifact kept; remember app rollback ≠ rules/data undo ([OPERATOR_GUIDE.md](OPERATOR_GUIDE.md) §6).
+7. **C5:** Fill any remaining TBD in this evidence block and add the sign-off line. Agents must not self-declare Gate 5 PASS.
+
+### Historical — Gate 5 / C0 FAIL · 7 Dec 2026 UTC · SHA `920621a` (superseded)
 
 | Field | Value |
 | --- | --- |
 | Candidate SHA | [`920621a6c46c7eff5a314e89a0530aaeb7c06319`](https://github.com/FahadIbrahim93/Shonchoy/commit/920621a6c46c7eff5a314e89a0530aaeb7c06319) (PR [#50](https://github.com/FahadIbrahim93/Shonchoy/pull/50)) |
-| Deployment | `dpl_mX4s7R5ZaGdW3oWfqznTk1pdpznx` · state **READY** · project `shonchoy-staging` · Vercel target labeled **production** on that project · git source |
-| Preview URL | `https://shonchoy-staging-git-cursor-878570-hopetheorybd-2156s-projects.vercel.app` |
-| Alias | `https://shonchoy-staging.vercel.app` |
-| Command | `STAGING_BASE_URL=<preview> npm run smoke:staging` |
-| Outcome | **FAIL** — `/api/health` → **500** `FUNCTION_INVOCATION_FAILED` (same on project alias). Direct `*.vercel.app` deployment host → **302** Vercel Authentication (smoke treats as BLOCKED when anonymous). |
-| Root cause (logs) | `ERR_MODULE_NOT_FOUND: Cannot find module '/var/task/server/app.ts' imported from /var/task/api/index.js` on `nodejs26.x`. Packaging, not only Firebase env. |
-| Build observation | First READY deploy emitted **production** marker (staging env incomplete). A later READY deploy can emit the **staging** marker once Preview env is set and still 500 until the API bundle fix ships. |
-| Not claimed | Google sign-in, owner A→B, Quick Sale, restore, server-down, C1 rules deploy, Gate 5 PASS |
+| Deployment | `dpl_mX4s7R5ZaGdW3oWfqznTk1pdpznx` · READY |
+| Outcome | **FAIL** — `/api/health` **500** `FUNCTION_INVOCATION_FAILED` (`ERR_MODULE_NOT_FOUND: …/server/app.ts`). Superseded by tip `c7cda17` / `dpl_44giZSih…` above. |
 
-| Waiting on | Exact blocker |
-| --- | --- |
-| Antigravity / A4 | Staging Firebase console finish (Google sign-in, authorized domain, public web config out-of-band) |
-| Antigravity / C0 | Keep Preview env: `SHONCHOY_FIREBASE_TARGET=staging`, staging project/database/client config, `SHONCHOY_STAGING_ADMIN_CREDENTIALS_JSON` (runtime Sensitive). Redeploy after API bundle fix lands; confirm Node **24.x**. Confirm whether Git deploy to this project’s Production target is intentional vs Preview-only policy. |
-| Antigravity / C2 | Protected preview that serves Express JSON health after packaging + env |
-| Fahad / C1 | Deploy `firestore.rules` + `firestore.indexes.json` to **staging only** + TTL; never production |
-| Fahad / C3–C5 | Two synthetic Google owners; Quick Sale / restore / server-down; sign-off |
-
-No Gate 5 PASS row until the template is filled for a green hosted SHA and Fahad signs. Do not infer hosted Google or restore from B9 loopback results.
+No Gate 5 PASS until Fahad signs the filled template. Do not infer hosted Google or restore from B9 loopback results.
 
 ### B9 — Gates 2–4 evidence on tip `f4d0848` (8 December 2026 Asia/Dhaka)
 
