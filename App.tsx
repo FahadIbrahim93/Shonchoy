@@ -1,5 +1,5 @@
 import { collected, due } from './services/invoiceBalance';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Building2,
@@ -54,16 +54,21 @@ import {
 } from './services/firestoreStore';
 import { createTask, WorkspaceApiError } from './services/workspaceApi';
 import { AuthGate } from './components/AuthGate';
-import { OverviewView } from './components/OverviewView';
-import { QuickSaleDialog } from './components/QuickSaleDialog';
-import { InvoicesView } from './components/InvoicesView';
-import { CustomersView } from './components/CustomersView';
-import { InventoryView } from './components/InventoryView';
-import { PaymentsView } from './components/PaymentsView';
-import { AnalyticsView } from './components/AnalyticsView';
-import { WorkspaceView } from './components/WorkspaceView';
-import { AccountView } from './components/AccountView';
-import { BusinessOnboardingModal } from './components/BusinessOnboardingModal';
+// Screens load on first use so the shell (auth + navigation + overview state)
+// does not ship Workspace, recharts or the account screens up front. The
+// Overview itself is lazy too: recharts is the largest dependency in the app.
+const OverviewView = lazy(() => import('./components/OverviewView').then((m) => ({ default: m.OverviewView })));
+const QuickSaleDialog = lazy(() => import('./components/QuickSaleDialog').then((m) => ({ default: m.QuickSaleDialog })));
+const InvoicesView = lazy(() => import('./components/InvoicesView').then((m) => ({ default: m.InvoicesView })));
+const CustomersView = lazy(() => import('./components/CustomersView').then((m) => ({ default: m.CustomersView })));
+const InventoryView = lazy(() => import('./components/InventoryView').then((m) => ({ default: m.InventoryView })));
+const PaymentsView = lazy(() => import('./components/PaymentsView').then((m) => ({ default: m.PaymentsView })));
+const AnalyticsView = lazy(() => import('./components/AnalyticsView').then((m) => ({ default: m.AnalyticsView })));
+const WorkspaceView = lazy(() => import('./components/WorkspaceView').then((m) => ({ default: m.WorkspaceView })));
+const AccountView = lazy(() => import('./components/AccountView').then((m) => ({ default: m.AccountView })));
+const BusinessOnboardingModal = lazy(() =>
+  import('./components/BusinessOnboardingModal').then((m) => ({ default: m.BusinessOnboardingModal }))
+);
 import {
   WorkspaceConfirmModal,
   type WorkspaceConfirmRequest,
@@ -711,7 +716,19 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
               <div className="h-72 bg-white border border-slate-200 rounded-xl" />
             </div>
           ) : (
-            <>
+            <Suspense
+              fallback={
+                <div className="space-y-6 animate-pulse" role="status" aria-live="polite">
+                  <span className="sr-only">{locale === 'bn' ? 'লোড হচ্ছে' : 'Loading'}</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                    {[1, 2, 3, 4].map((i) => (
+                      <div key={i} className="h-28 bg-white border border-slate-200 rounded-xl p-5" />
+                    ))}
+                  </div>
+                  <div className="h-72 bg-white border border-slate-200 rounded-xl" />
+                </div>
+              }
+            >
               {activeView === 'overview' && (
                 <OverviewView
                   locale={locale}
@@ -824,33 +841,35 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   onSignOut={handleSignOut}
                 />
               )}
-            </>
+            </Suspense>
           )}
         </main>
       </div>
 
       {/* Modals */}
-      {!loading && profile && !profile.onboardingCompleted && (
-        <BusinessOnboardingModal
-          locale={locale}
-          profile={profile}
-          onSave={handleUpdateProfile}
-        />
-      )}
+      <Suspense fallback={null}>
+        {!loading && profile && !profile.onboardingCompleted && (
+          <BusinessOnboardingModal
+            locale={locale}
+            profile={profile}
+            onSave={handleUpdateProfile}
+          />
+        )}
 
-      {showQuickSale && (
-        <QuickSaleDialog
-          locale={locale}
-          items={items}
-          customers={customers}
-          vatRate={profile?.defaultVatRate}
-          taxLabel={profile?.taxLabel}
-          onClose={() => setShowQuickSale(false)}
-          onDetailed={() => { setShowQuickSale(false); setShowCreateInvoice(true); }}
-          onSubmit={handleCreateInvoice}
-          onSaved={(invoice) => { setShowQuickSale(false); setSelectedInvoice(invoice); }}
-        />
-      )}
+        {showQuickSale && (
+          <QuickSaleDialog
+            locale={locale}
+            items={items}
+            customers={customers}
+            vatRate={profile?.defaultVatRate}
+            taxLabel={profile?.taxLabel}
+            onClose={() => setShowQuickSale(false)}
+            onDetailed={() => { setShowQuickSale(false); setShowCreateInvoice(true); }}
+            onSubmit={handleCreateInvoice}
+            onSaved={(invoice) => { setShowQuickSale(false); setSelectedInvoice(invoice); }}
+          />
+        )}
+      </Suspense>
 
       {showCreateInvoice && (
         <CreateInvoiceModal

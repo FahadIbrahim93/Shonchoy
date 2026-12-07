@@ -11,6 +11,7 @@ All notable changes to Shonchoy are listed here, newest first, in the style of [
 - Repeatable pilot gates 1-4 as an emulator test, with historical evidence kept separate from current results ([#13](https://github.com/FahadIbrahim93/Shonchoy/pull/13), 2026-12-05).
 
 ### Changed
+- Screens load on first use and large dependencies get their own cacheable chunks (N2 step 1): Workspace, recharts and the account screens no longer ship in the initial route. Measured initial JS is **300.8 kB gzip** (app 111.3 + Firebase 181.9 + CSS 7.6) instead of a single 465.8 kB gzip bundle; Workspace (11.7) and recharts (133.8) load on demand. The <200 kB shell target still needs Firestore initialised after sign-in.
 - Counter, mobile navigation, accessibility and day-end report polish ([#22](https://github.com/FahadIbrahim93/Shonchoy/pull/22), 2026-12-05).
 - Main documentation and release gates refreshed, with operator and hosted-release runbooks ([#23](https://github.com/FahadIbrahim93/Shonchoy/pull/23), 2026-12-05).
 - Concise pilot handoff section added to the README ([#17](https://github.com/FahadIbrahim93/Shonchoy/pull/17), 2026-12-04).
