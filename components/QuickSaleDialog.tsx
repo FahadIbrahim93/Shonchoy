@@ -2,6 +2,7 @@ import { Minus, Plus, Search, ShoppingCart, Trash2, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Customer, InventoryItem, Invoice, InvoiceLineItem, Locale } from '../types';
 import { formatBDT, TRANSLATIONS } from '../i18n';
+import { errorCode, errorMessage } from '../services/ledgerErrors';
 import { openInvoiceForm } from '../services/invoiceRequestId';
 
 const walkInName = 'Walk-in cash sale (Quick Sale)';
@@ -196,10 +197,14 @@ export function QuickSaleDialog({
     try {
       onSaved(await onSubmit(payload));
     } catch (cause) {
-      if (cause instanceof Error && 'code' in cause && (cause.code === 'shonchoy/quick-sale-total-changed' || cause.code === 'shonchoy/quick-sale-stock-changed')) {
+      const code = errorCode(cause);
+      if (code === 'shonchoy/quick-sale-total-changed' || code === 'shonchoy/quick-sale-stock-changed') {
         setPending(null);
         setConfirmedTotal(null);
         setError(copy.invalid);
+      } else if (code) {
+        // Keep cart, confirmation, and requestId so Retry replays the same sale.
+        setError(errorMessage(cause, locale, copy.error));
       } else {
         setError(copy.error);
       }
