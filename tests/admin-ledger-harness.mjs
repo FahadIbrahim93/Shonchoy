@@ -5,9 +5,9 @@ import { createAdminLedgerStore } from '../server/ledger/adminStore.ts';
 
 const projectId = 'demo-shonchoy';
 
-export function createAdminLedger(label = 'ledger') {
+export function createAdminLedger(label = 'ledger', options = {}) {
   const name = `${label}-${crypto.randomUUID()}`;
-  const app = initializeApp({ projectId }, name);
+  const app = initializeApp({ projectId: options.projectId || projectId }, name);
   const db = getFirestore(app);
   return {
     app,

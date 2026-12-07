@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { registerHooks } from 'node:module';
 import { initializeApp, deleteApp } from 'firebase/app';
-import { initializeApp as adminApp, deleteApp as deleteAdmin } from 'firebase-admin/app';
 import {
   getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, query, where, terminate,
 } from 'firebase/firestore';
 import { invoiceFormAfterCreate, openInvoiceForm } from '../services/invoiceRequestId.ts';
+import { createAdminLedger, seedOwnerProfile, seedItem } from './admin-ledger-harness.mjs';
+import { isLedgerError } from '../server/ledger/errors.ts';
 
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 assert.match(host ?? '', /^127\.0\.0\.1:\d+$/, 'A disposable loopback emulator is required.');
@@ -24,28 +24,15 @@ test('two sequential sales from one invoice form persist two invoices', async ()
   connectFirestoreEmulator(db, '127.0.0.1', Number(host.split(':')[1]), {
     mockUserToken: { sub: uid, email_verified: true },
   });
-  const admin = adminApp({ projectId }, 'admin' + uid);
+  const admin = createAdminLedger('invoice-form-sequence');
   try {
-    globalThis.ownerFixture = { db, auth: {}, OperationType: {}, handleFirestoreError(e) { throw e; } };
-    registerHooks({ resolve(spec, ctx, next) {
-      if (spec === './firebase' && ctx.parentURL?.endsWith('firestoreStore.ts')) return {
-        url: 'data:text/javascript,export const {db,auth,OperationType,handleFirestoreError}=globalThis.ownerFixture',
-        shortCircuit: true };
-      return next(spec, ctx);
-    } });
-    const store = await import('../services/firestoreStore.ts');
-    await store.ensureUserProfile({ uid, email: 'form@example.invalid' });
-
-    await store.createInventoryItem(uid, [], {
+    await seedOwnerProfile(admin.db, uid);
+    const item = await seedItem(admin.db, uid, {
       name: 'Form fixture', sku: 'FORM-1', category: 'Hardware', quantity: 20, price: 100, lowStockThreshold: 1,
     });
-    const items = await getDocs(query(collection(db, 'items'), where('ownerId', '==', uid)));
-    const item = { id: items.docs[0].id, ...items.docs[0].data() };
-    const staleState = { items: [item], customers: [], invoices: [], payments: [], invoicePrefix: 'INV-2026' };
-    const submit = (session, customerName) => store.createInvoiceAtomic(uid, staleState, {
+    const submit = (session, customerName) => admin.store.createSale(uid, {
       customerName,
       items: [{ itemId: item.id, quantity: 1 }],
-      vatRate: 0,
       paid: false,
       requestId: session.requestId,
     });
@@ -58,9 +45,9 @@ test('two sequential sales from one invoice form persist two invoices', async ()
     session = invoiceFormAfterCreate();
     const second = await submit(session, 'Second sale');
 
-    assert.notEqual(second.id, first.id, 'the second sale must persist its own invoice');
+    assert.notEqual(second.invoiceId, first.invoiceId, 'the second sale must persist its own invoice');
     assert.notEqual(second.invoiceNumber, first.invoiceNumber, 'the second sale must get its own number');
-    assert.equal(second.customerName, 'Second sale');
+    assert.equal((await getDoc(doc(db, 'invoices', second.invoiceId))).data().customerName, 'Second sale');
     assert.deepEqual(
       [sequenceOf(first.invoiceNumber), sequenceOf(second.invoiceNumber)],
       [1001, 1002],
@@ -69,7 +56,7 @@ test('two sequential sales from one invoice form persist two invoices', async ()
 
     // A retry of the second submission still replays only the second invoice.
     const retried = await submit(session, 'Second sale');
-    assert.equal(retried.id, second.id, 'a retry must reuse the invoice of its own submission');
+    assert.equal(retried.invoiceId, second.invoiceId, 'a retry must reuse the invoice of its own submission');
     assert.equal(retried.invoiceNumber, second.invoiceNumber);
 
     // Reopening the form starts a new session with a new id.
@@ -82,44 +69,46 @@ test('two sequential sales from one invoice form persist two invoices', async ()
     assert.equal(counter.data().value, 2, 'the retried sale must not consume a number');
 
     // Quick Sale's displayed cash quote cannot be silently replaced with the
-    // newer price from inventory. A rejected quote must write nothing.
+    // newer price from inventory. Admin VAT is server-owned (0); quote 2×100=200.
+    // A rejected quote must write nothing.
     const quote = {
       customerName: 'Walk-in cash sale (Quick Sale)',
       items: [{ itemId: item.id, quantity: 2 }],
-      vatRate: 5,
       paid: true,
       paymentMethod: 'cash',
       requestId: openInvoiceForm().requestId,
-      expectedTotal: 209.99,
+      expectedTotal: 199.99,
     };
-    await assert.rejects(store.createInvoiceAtomic(uid, staleState, quote), {
-      code: 'shonchoy/quick-sale-total-changed',
-    });
+    await assert.rejects(
+      () => admin.store.createSale(uid, quote),
+      (err) => isLedgerError(err) && err.code === 'shonchoy/quick-sale-total-changed',
+    );
     const owned = (group) => query(collection(db, group), where('ownerId', '==', uid));
     assert.equal((await getDocs(owned('invoices'))).size, 2);
     assert.equal((await getDocs(owned('customers'))).size, 2);
     assert.equal((await getDocs(owned('payments'))).size, 0);
     assert.equal((await getDoc(doc(db, 'items', item.id))).data().quantity, 18);
     assert.equal((await getDoc(doc(db, 'users', uid, 'counters', 'invoice'))).data().value, 2);
-    const frozenSale = { ...quote, expectedTotal: 210 };
+    const frozenSale = { ...quote, expectedTotal: 200 };
     let recorded;
     await assert.rejects((async () => {
-      recorded = await store.createInvoiceAtomic(uid, staleState, frozenSale);
+      recorded = await admin.store.createSale(uid, frozenSale);
       throw new Error('Simulated lost response after commit.');
     })(), /Simulated lost response/);
-    const replayed = await store.createInvoiceAtomic(uid, staleState, frozenSale);
-    assert.equal(recorded.id, replayed.id);
-    assert.equal(recorded.total, 210);
+    const replayed = await admin.store.createSale(uid, frozenSale);
+    assert.equal(recorded.invoiceId, replayed.invoiceId);
+    assert.equal(recorded.total, 200);
     assert.equal(recorded.paid, true);
-    assert.equal(recorded.customerPhone, undefined);
-    assert.equal(recorded.customerEmail, undefined);
+    const recordedDoc = (await getDoc(doc(db, 'invoices', recorded.invoiceId))).data();
+    assert.equal(recordedDoc.customerPhone || '', '');
+    assert.equal(recordedDoc.customerEmail || '', '');
     assert.equal((await getDocs(owned('invoices'))).size, 3);
     assert.equal((await getDocs(owned('customers'))).size, 3);
     const receipts = await getDocs(owned('payments'));
     assert.equal(receipts.size, 1);
     const receipt = receipts.docs[0].data();
-    assert.equal(receipt.invoiceId, recorded.id);
-    assert.equal(receipt.amount, 210);
+    assert.equal(receipt.invoiceId, recorded.invoiceId);
+    assert.equal(receipt.amount, 200);
     assert.equal(receipt.method, 'cash');
     assert.equal(receipt.status, 'completed');
     assert.equal((await getDoc(doc(db, 'items', item.id))).data().quantity, 16);
@@ -127,6 +116,6 @@ test('two sequential sales from one invoice form persist two invoices', async ()
   } finally {
     await terminate(db);
     await deleteApp(app);
-    await deleteAdmin(admin);
+    await admin.dispose();
   }
 });

@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { registerHooks } from 'node:module';
 import { initializeApp, deleteApp } from 'firebase/app';
-import { initializeApp as adminApp, deleteApp as deleteAdmin } from 'firebase-admin/app';
-import { getFirestore as adminStore, Timestamp } from 'firebase-admin/firestore';
+import { Timestamp } from 'firebase-admin/firestore';
 import {
-  getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, query, where, setDoc,
+  getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc,
   serverTimestamp, terminate,
 } from 'firebase/firestore';
 import { restoreLedger } from '../server/restoreLedger.ts';
+import { createAdminLedger, seedOwnerProfile, seedItem } from './admin-ledger-harness.mjs';
 
 // Synthetic, emulator-only coverage for the per-shop invoice counter: seeding a
 // ledger that predates the counter, restore interplay and owner isolation.
@@ -22,23 +21,9 @@ const sequenceOf = (invoiceNumber) => {
   return match ? Number(match[1]) : Number.NaN;
 };
 
-// The store module reads `db` through a live binding, so each scenario can
-// point it at a client signed in as a different synthetic owner.
-globalThis.ownerFixture = { db: null, auth: {}, OperationType: {}, handleFirestoreError(e) { throw e; } };
-registerHooks({ resolve(spec, ctx, next) {
-  if (spec === './firebase' && ctx.parentURL?.endsWith('firestoreStore.ts')) return {
-    url: 'data:text/javascript,' + encodeURIComponent(
-      'export let db=globalThis.ownerFixture.db;' +
-      'export const {auth,OperationType,handleFirestoreError}=globalThis.ownerFixture;' +
-      'globalThis.ownerFixture.use=(next)=>{db=next;};'),
-    shortCircuit: true };
-  return next(spec, ctx);
-} });
-
-const admin = adminApp({ projectId }, 'admin-counter-recovery');
-const adminDb = adminStore(admin);
+const admin = createAdminLedger('counter-recovery');
+const adminDb = admin.db;
 const clients = [];
-let store;
 
 function client(uid) {
   const app = initializeApp({ projectId, apiKey: 'demo', appId: 'demo' }, uid);
@@ -51,25 +36,19 @@ function client(uid) {
 async function owner(prefix) {
   const uid = prefix + crypto.randomUUID().replaceAll('-', '');
   const db = client(uid);
-  store ??= await import('../services/firestoreStore.ts');
-  globalThis.ownerFixture.use(db);
-  await store.ensureUserProfile({ uid, email: `${prefix}@example.invalid` });
-  await store.createInventoryItem(uid, [], {
+  await seedOwnerProfile(adminDb, uid);
+  const item = await seedItem(adminDb, uid, {
     name: 'Counter fixture', sku: 'CNT-1', category: 'Hardware', quantity: 50, price: 100, lowStockThreshold: 1,
   });
-  const items = await getDocs(query(collection(db, 'items'), where('ownerId', '==', uid)));
-  const item = { id: items.docs[0].id, ...items.docs[0].data() };
-  // An empty invoice snapshot: the caller has not loaded (or has lost) the ledger.
-  const emptyState = { items: [item], customers: [], invoices: [], payments: [], invoicePrefix: 'INV-2026' };
   // Each sale is for a different customer: a repeated name without a phone
   // now asks the owner to choose instead of merging customers.
   let buyer = 0;
-  const sell = () => {
-    globalThis.ownerFixture.use(db);
-    return store.createInvoiceAtomic(uid, emptyState, {
-      customerName: `Counter fixture ${++buyer}`, items: [{ itemId: item.id, quantity: 1 }], vatRate: 0, paid: false,
-    });
-  };
+  const sell = () => admin.store.createSale(uid, {
+    requestId: crypto.randomUUID(),
+    customerName: `Counter fixture ${++buyer}`,
+    items: [{ itemId: item.id, quantity: 1 }],
+    paid: false,
+  });
   const counter = async () => (await adminDb.doc(`users/${uid}/counters/invoice`).get()).get('value');
   const numbers = async () => (await adminDb.collection('invoices').where('ownerId', '==', uid).get())
     .docs.map((d) => sequenceOf(d.get('invoiceNumber'))).sort((x, y) => x - y);
@@ -108,7 +87,7 @@ function backup(uid, count) {
 
 test.after(async () => {
   for (const { app, db } of clients) { await terminate(db); await deleteApp(app); }
-  await deleteAdmin(admin);
+  await admin.dispose();
 });
 
 test('a ledger holding 1001-1003 with no counter and an empty snapshot mints 1004', async () => {
@@ -153,10 +132,12 @@ test('restore of INV-2026-1001..1003 continues at 1004 and a repeat restore is a
   assert.equal(await shop.counter(), 3);
   assert.deepEqual(await shop.numbers(), [1001, 1002, 1003]);
 
-  globalThis.ownerFixture.use(shop.db);
-  const item = { id: 'ri' + shop.uid, name: 'Rice', sku: 'R', category: 'Grocery', quantity: 5, price: 250, lowStockThreshold: 1 };
-  const sale = await store.createInvoiceAtomic(shop.uid, { items: [item], customers: [], invoices: [], payments: [], invoicePrefix: 'INV-2026' }, {
-    customerName: 'Post-restore buyer', items: [{ itemId: item.id, quantity: 1 }], vatRate: 0, paid: false,
+  const itemId = 'ri' + shop.uid;
+  const sale = await admin.store.createSale(shop.uid, {
+    requestId: crypto.randomUUID(),
+    customerName: 'Post-restore buyer',
+    items: [{ itemId, quantity: 1 }],
+    paid: false,
   });
   assert.equal(sale.invoiceNumber, 'INV-2026-1004');
   assert.equal(await shop.counter(), 4);
@@ -178,14 +159,16 @@ test('restore succeeds when only a leftover counter remains and never moves it b
 
 test('owner B cannot read or write owner A counters or invoice keys', async () => {
   const a = await owner('ownera');
-  globalThis.ownerFixture.use(a.db);
-  const created = await store.createInvoiceAtomic(a.uid, { items: [a.item], customers: [], invoices: [], payments: [], invoicePrefix: 'INV-2026' }, {
-    customerName: 'Keyed', items: [{ itemId: a.item.id, quantity: 1 }], vatRate: 0, paid: false, requestId: 'synthetic-request-1',
+  const created = await admin.store.createSale(a.uid, {
+    requestId: 'synthetic-request-1',
+    customerName: 'Keyed',
+    items: [{ itemId: a.item.id, quantity: 1 }],
+    paid: false,
   });
   const keys = await adminDb.collection(`users/${a.uid}/invoiceKeys`).get();
   assert.equal(keys.size, 1);
   const keyId = keys.docs[0].id;
-  assert.equal(keys.docs[0].get('invoiceId'), created.id);
+  assert.equal(keys.docs[0].get('invoiceId'), created.invoiceId);
 
   const bUid = 'ownerb' + crypto.randomUUID().replaceAll('-', '');
   const b = client(bUid);
@@ -195,8 +178,8 @@ test('owner B cannot read or write owner A counters or invoice keys', async () =
   await assert.rejects(getDocs(collection(b, 'users', a.uid, 'counters')), denied);
   await assert.rejects(getDocs(collection(b, 'users', a.uid, 'invoiceKeys')), denied);
   await assert.rejects(setDoc(doc(b, 'users', a.uid, 'counters', 'invoice'), { value: 2, updatedAt: serverTimestamp() }), denied);
-  await assert.rejects(setDoc(doc(b, 'users', a.uid, 'invoiceKeys', 'k' + bUid), { invoiceId: created.id }), denied);
-  await assert.rejects(setDoc(doc(b, 'users', a.uid, 'invoiceKeys', keyId), { invoiceId: created.id }), denied);
+  await assert.rejects(setDoc(doc(b, 'users', a.uid, 'invoiceKeys', 'k' + bUid), { invoiceId: created.invoiceId }), denied);
+  await assert.rejects(setDoc(doc(b, 'users', a.uid, 'invoiceKeys', keyId), { invoiceId: created.invoiceId }), denied);
   assert.equal(await a.counter(), 1);
 
   // The owner cannot rewind its own counter either.

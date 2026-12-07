@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { registerHooks } from 'node:module';
 import { initializeApp, deleteApp } from 'firebase/app';
-import { initializeApp as adminApp, deleteApp as deleteAdmin } from 'firebase-admin/app';
-import { getFirestore as adminStore } from 'firebase-admin/firestore';
 import { getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, query, where, updateDoc, terminate } from 'firebase/firestore';
 import { restoreLedger } from '../server/restoreLedger.ts';
+import { createAdminLedger } from './admin-ledger-harness.mjs';
+import { isLedgerError } from '../server/ledger/errors.ts';
 
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 assert.match(host ?? '', /^127\.0\.0\.1:\d+$/, 'A disposable loopback emulator is required.');
@@ -20,8 +20,9 @@ test('shop isolation, ledger recovery and concurrent payment retries', async () 
     return { uid, app, db };
   });
   const [a,b] = clients;
-  const admin = adminApp({projectId}, suffix);
+  const admin = createAdminLedger('owner-ledger');
   try {
+    // Client store is kept for ensureUserProfile (onboarding profile shape).
     globalThis.ownerFixture = {db:a.db, auth:{}, OperationType:{}, handleFirestoreError(e){throw e;}};
     registerHooks({resolve(spec, ctx, next) {
       if (spec === './firebase' && ctx.parentURL?.endsWith('firestoreStore.ts')) return {
@@ -41,7 +42,7 @@ test('shop isolation, ledger recovery and concurrent payment retries', async () 
       invoices:[{id:invoiceId,invoiceNumber:'INV-1',customerId,customerName:'Fixture',
         items:[{itemId,name:'Rice',sku:'R',quantity:4,price:250}],subtotal:1000,vatRate:0,vat:0,total:1000,amountPaid:400,paid:false,createdAt:date}],
       payments:[{id:'p'+suffix,invoiceId,invoiceNumber:'INV-1',customerName:'Fixture',method:'cash',transactionId:'FIRST',amount:400,status:'completed',createdAt:date}] };
-    const db = adminStore(admin);
+    const db = admin.db;
     const unclassified = structuredClone(raw);
     unclassified.payments[0].needsReview = true;
     await assert.rejects(restoreLedger(db,a.uid,unclassified), /payments that need review\. No records were restored/);
@@ -70,29 +71,42 @@ test('shop isolation, ledger recovery and concurrent payment retries', async () 
     assert.equal(inv.createdAt.toDate().toISOString(),date);
     assert.equal((await own(a,'items')).docs[0].data().quantity,1);
     assert.equal((await own(a,'payments')).docs[0].data().amount,400);
-    const pay=(transactionId,amount)=>store.recordPaymentAtomic(a.uid,{invoices:[],payments:[]},{invoiceId,method:'cash',transactionId,amount});
+    const pay=(transactionId,amount)=>admin.store.recordPayment(a.uid,{invoiceId,method:'cash',transactionId,amount});
     await pay('FIRST',400);
     await pay('SECOND',600);
     assert.equal((await own(a,'payments')).size,2);
     assert.equal((await getDoc(doc(a.db,'invoices',invoiceId))).data().paid,true);
 
-    await store.createInventoryItem(a.uid,[],{name:'Retry fixture',sku:'RETRY',category:'Test',quantity:1,price:1000,lowStockThreshold:1});
-    const item = (await own(a,'items')).docs.find(row => row.data().sku === 'RETRY');
-    const pristine = await store.createInvoiceAtomic(a.uid, {
-      items:[{id:item.id,...item.data()}], customers:[], invoices:[], payments:[],
-    }, {customerName:'Payment retry fixture', items:[{itemId:item.id,quantity:1}], vatRate:0, paid:false});
+    const created = await admin.store.createItem(a.uid, {
+      requestId: crypto.randomUUID(),
+      name: 'Retry fixture',
+      sku: 'RETRY',
+      category: 'Test',
+      quantity: 1,
+      price: 1000,
+      lowStockThreshold: 1,
+    });
+    const pristine = await admin.store.createSale(a.uid, {
+      requestId: crypto.randomUUID(),
+      customerName: 'Payment retry fixture',
+      items: [{ itemId: created.itemId, quantity: 1 }],
+      paid: false,
+    });
     assert.equal(pristine.total,1000);
-    const retry = (transactionId,amount) => store.recordPaymentAtomic(
-      a.uid,{invoices:[],payments:[]},{invoiceId:pristine.id,method:'cash',transactionId,amount});
+    const retry = (transactionId,amount) => admin.store.recordPayment(
+      a.uid,{invoiceId:pristine.invoiceId,method:'cash',transactionId,amount});
     const receipts = async () => (await own(a,'payments')).docs
-      .map(row => row.data()).filter(row => row.invoiceId === pristine.id).map(row => row.amount).sort((x,y) => x-y);
-    const readInvoice = async () => (await getDoc(doc(a.db,'invoices',pristine.id))).data();
+      .map(row => row.data()).filter(row => row.invoiceId === pristine.invoiceId).map(row => row.amount).sort((x,y) => x-y);
+    const readInvoice = async () => (await getDoc(doc(a.db,'invoices',pristine.invoiceId))).data();
     await Promise.all([retry('RACE',400),retry('RACE',400)]);
     assert.deepEqual(await receipts(),[400]);
     const partial = await readInvoice();
     assert.equal(partial.paid,false);
     assert.equal(partial.total-partial.amountPaid,600);
-    await assert.rejects(retry('RACE',450), /different payment/);
+    await assert.rejects(
+      () => retry('RACE',450),
+      (err) => isLedgerError(err) && err.code === 'shonchoy/payment-conflict' && /different payment/.test(err.message),
+    );
     await Promise.all([retry('SETTLE',600),retry('SETTLE',600)]);
     const settled = await readInvoice();
     assert.equal(settled.paid,true);
@@ -100,6 +114,6 @@ test('shop isolation, ledger recovery and concurrent payment retries', async () 
     assert.deepEqual(await receipts(),[400,600]);
   } finally {
     for (const client of clients) { await terminate(client.db); await deleteApp(client.app); }
-    await deleteAdmin(admin);
+    await admin.dispose();
   }
 });
