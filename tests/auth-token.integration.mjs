@@ -71,7 +71,7 @@ async function shopFor(owner) {
 test('real tokens: valid 200; missing, forged, expired and wrong-project 401; unverified 403', async () => {
   const a = await user('owner-a');
   const itemId = await shopFor(a);
-  const body = { customerName: 'Token Buyer', items: [{ itemId, quantity: 1 }], paid: false };
+  const body = { requestId: 'token-sale-1', customerName: 'Token Buyer', items: [{ itemId, quantity: 1 }], paid: false };
   const ok = await post('/api/v1/ledger/sales', a.token, body);
   assert.equal(ok.status, 200, await ok.clone().text());
   assert.equal((await ok.json()).invoiceNumber, 'INV-2026-1001');
@@ -94,16 +94,16 @@ test("owner B's real token cannot sell A's item, pay A's invoice or cancel A's i
   const b = await user('owner-b2');
   const itemId = await shopFor(a);
   await shopFor(b);
-  const invoice = await (await post('/api/v1/ledger/sales', a.token, { customerName: 'A Buyer', items: [{ itemId, quantity: 1 }], paid: false })).json();
+  const invoice = await (await post('/api/v1/ledger/sales', a.token, { requestId: 'a-sale-1', customerName: 'A Buyer', items: [{ itemId, quantity: 1 }], paid: false })).json();
 
-  const sell = await post('/api/v1/ledger/sales', b.token, { customerName: 'B Buyer', items: [{ itemId, quantity: 1 }], paid: false });
+  const sell = await post('/api/v1/ledger/sales', b.token, { requestId: 'b-steal-sale', customerName: 'B Buyer', items: [{ itemId, quantity: 1 }], paid: false });
   const pay = await post('/api/v1/ledger/payments', b.token, { invoiceId: invoice.id, method: 'cash', transactionId: 'B-STEAL-1', amount: 1 });
   const cancel = await post(`/api/v1/ledger/invoices/${invoice.id}/cancel`, b.token, { requestId: 'b-cancel', reason: 'Not mine' });
   for (const res of [sell, pay, cancel]) {
     assert.equal(res.status, 404);
     assert.equal((await res.json()).code, 'shonchoy/not-found');
   }
-  const naming = await post('/api/v1/ledger/sales', b.token, { ownerId: a.uid, customerName: 'B Buyer', items: [{ itemId, quantity: 1 }], paid: false });
+  const naming = await post('/api/v1/ledger/sales', b.token, { requestId: 'b-naming-sale', ownerId: a.uid, customerName: 'B Buyer', items: [{ itemId, quantity: 1 }], paid: false });
   assert.equal(naming.status, 400, 'a body ownerId is refused');
   assert.equal((await db.doc(`items/${itemId}`).get()).get('quantity'), 4);
   const stored = await db.doc(`invoices/${invoice.id}`).get();

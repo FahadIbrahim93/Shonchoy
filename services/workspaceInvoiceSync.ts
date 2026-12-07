@@ -1,5 +1,6 @@
 import { collected, due } from './invoiceBalance';
 import type {
+  CreditNote,
   Customer,
   InventoryItem,
   Invoice,
@@ -7,6 +8,7 @@ import type {
   UserBusinessProfile,
 } from '../types';
 import { assertWorkspaceTokenPresent } from './googleWorkspaceAuth';
+import { buildBackupExport } from './backupExport';
 import {
   createLedgerSpreadsheet,
   ensureShonchoyDriveFolder,
@@ -32,6 +34,8 @@ export interface InvoiceBackupSyncInput {
   customers: Customer[];
   invoices: Invoice[];
   payments: Payment[];
+  /** Carried by the v2 backup with cancelled/archived records (ledger PR B-2). */
+  creditNotes?: CreditNote[];
   onUpdateProfile?: (
     updates: Partial<
       Omit<
@@ -127,8 +131,9 @@ export async function backupInvoicesToDrive(
   const dateStamp = new Date().toISOString().slice(0, 10);
   const fileName = `shonchoy-invoices-backup-${dateStamp}.json`;
 
-  const paidTotal = input.invoices.reduce((sum, inv) => sum + collected(inv), 0);
-  const unpaidTotal = input.invoices.reduce((sum, inv) => sum + due(inv), 0);
+  const live = input.invoices.filter((inv) => !inv.cancelled);
+  const paidTotal = live.reduce((sum, inv) => sum + collected(inv), 0);
+  const unpaidTotal = live.reduce((sum, inv) => sum + due(inv), 0);
 
   const driveBackupFile = await uploadJsonBackupToDrive(
     safeToken,
@@ -136,8 +141,14 @@ export async function backupInvoicesToDrive(
     fileName,
     {
       backupType: 'shonchoy-invoice-backup',
-      exportedAt: new Date().toISOString(),
-      businessProfile: input.profile,
+      ...buildBackupExport({
+        profile: input.profile,
+        items: input.items,
+        customers: input.customers,
+        invoices: input.invoices,
+        payments: input.payments,
+        creditNotes: input.creditNotes ?? [],
+      }),
       totals: {
         invoicesCount: input.invoices.length,
         paymentsCount: input.payments.length,
@@ -146,10 +157,6 @@ export async function backupInvoicesToDrive(
         paidRevenueBDT: Math.round(paidTotal * 100) / 100,
         unpaidReceivablesBDT: Math.round(unpaidTotal * 100) / 100,
       },
-      items: input.items,
-      customers: input.customers,
-      invoices: input.invoices,
-      payments: input.payments,
     },
     { upsert: true }
   );

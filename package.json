@@ -3,6 +3,9 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build",
@@ -11,7 +14,7 @@
     "lint": "tsc --noEmit",
     "lint:rules": "eslint firestore.rules",
     "test": "node --test tests/*.test.mjs",
-    "test:emulator": "node --test tests/owner-ledger.integration.mjs tests/invoice-numbering.integration.mjs tests/invoice-form-sequence.integration.mjs tests/invoice-counter-recovery.integration.mjs tests/day-end-report.integration.mjs tests/pilot-gates.integration.mjs tests/money-guards.integration.mjs tests/server-ledger.integration.mjs tests/rate-limit.integration.mjs tests/ledger-coexistence.integration.mjs",
+    "test:emulator": "node --test tests/owner-ledger.integration.mjs tests/invoice-numbering.integration.mjs tests/invoice-form-sequence.integration.mjs tests/invoice-counter-recovery.integration.mjs tests/day-end-report.integration.mjs tests/pilot-gates.integration.mjs tests/money-guards.integration.mjs tests/server-ledger.integration.mjs tests/rate-limit.integration.mjs tests/ledger-coexistence.integration.mjs tests/rules-lockdown.integration.mjs tests/export-restore.integration.mjs",
     "verify": "npm run lint && npm run lint:rules && npm test && npm run build && node scripts/smoke-production.mjs",
     "test:auth": "node --test tests/auth-token.integration.mjs"
   },

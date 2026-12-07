@@ -67,6 +67,35 @@ export function createFirestoreRateLimitStore(db: Firestore): RateLimitStore {
 
 export type RateLimitFailPolicy = 'open' | 'closed';
 
+/** How long the limiter waits for its store before treating it as unavailable (B2-4). */
+export const RATE_LIMIT_TIMEOUT_MS = 1_500;
+
+/**
+ * The only error fields that may reach a log line (B2-5). Firestore and gRPC
+ * messages can quote document paths, which carry the owner's uid, so the
+ * message is never logged: only the error's class name and a short code.
+ */
+export function safeErrorFields(error: unknown): { errorName: string; errorCode?: string } {
+  const name = error instanceof Error ? error.name : typeof error;
+  const raw = (error as { code?: unknown } | null)?.code;
+  const code = typeof raw === 'number' ? String(raw) : typeof raw === 'string' ? raw : '';
+  return {
+    errorName: /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name) ? name : 'Error',
+    ...(/^[A-Za-z0-9/_.-]{1,64}$/.test(code) ? { errorCode: code } : {}),
+  };
+}
+
+class RateLimitTimeout extends Error {
+  code = 'ratelimit-timeout';
+  constructor() { super('The rate limiter did not answer in time.'); this.name = 'RateLimitTimeout'; }
+}
+
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new RateLimitTimeout()), ms); });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
 /** sha256 of the uid, truncated: lets a person find one owner's log lines without logging the uid. */
 export function uidHash(uid: string): string {
   return createHash('sha256').update(uid).digest('hex').slice(0, 16);
@@ -82,7 +111,7 @@ export function uidHash(uid: string): string {
 // write are their own short transaction and never part of a ledger
 // transaction: a limiter failure can't abort or retry a sale.
 //
-// If the store call fails: `open` lets the request through and logs one
+// If the store call fails or takes longer than `timeoutMs` (default 1.5 s): `open` lets the request through and logs one
 // structured `ratelimit-unavailable` line (till routes: blocking a sale is
 // worse than a missed limit); `closed` answers 503 (restore, advisor).
 export function createRateLimiter(options: {
@@ -94,22 +123,30 @@ export function createRateLimiter(options: {
   store?: RateLimitStore;
   failPolicy?: RateLimitFailPolicy;
   log?: (entry: Record<string, unknown>) => void;
+  timeoutMs?: number;
 }) {
   const store = options.store ?? createMemoryRateLimitStore();
+  const timeoutMs = options.timeoutMs ?? RATE_LIMIT_TIMEOUT_MS;
   const now = options.now ?? Date.now;
   const failPolicy = options.failPolicy ?? 'closed';
   const log = options.log ?? ((entry: Record<string, unknown>) => console.warn(JSON.stringify(entry)));
   return (req: Request, res: Response, next: NextFunction) => {
     const uid = options.key(req);
     if (!uid) return next();
-    store
-      .consume({
+    let consumed: Promise<RateLimitDecision>;
+    try {
+      consumed = Promise.resolve(store.consume({
         uid,
         scope: options.scope,
         windowMs: options.windowMs,
         max: options.max,
         now: now(),
-      })
+      }));
+    } catch (error) {
+      consumed = Promise.reject(error);
+    }
+    // A slow store must not hold the till: past the timeout it counts as unavailable.
+    withTimeout(consumed, timeoutMs)
       .then(
         (decision) => {
           if (decision.ok === false) {
@@ -125,7 +162,7 @@ export function createRateLimiter(options: {
             scope: options.scope,
             uidHash: uidHash(uid),
             failPolicy,
-            error: error instanceof Error ? error.message.slice(0, 200) : 'unknown',
+            ...safeErrorFields(error),
           });
           if (failPolicy === 'open') return next();
           return res.status(503).json({

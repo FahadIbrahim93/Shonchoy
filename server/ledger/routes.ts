@@ -4,7 +4,7 @@ import { LedgerError } from './errors.ts';
 import { adjustStock, archive, cancelInvoice, createItem } from './corrections.ts';
 import { createSale, recordPayment } from './ledger.ts';
 import type { LedgerStore } from './port.ts';
-import { uidHash } from '../httpGuards.ts';
+import { safeErrorFields, uidHash } from '../httpGuards.ts';
 
 type AuthedRequest = Request & { user?: DecodedIdToken };
 type Handler = (store: LedgerStore, uid: string, body: unknown) => Promise<unknown>;
@@ -52,8 +52,8 @@ export function ledgerRouter(options: {
           log({ ...entry, ok: false, code: error.code, ms: Date.now() - started });
           return res.status(error.status).json({ error: error.message, code: error.code, details: error.details });
         }
-        log({ ...entry, ok: false, code: 'internal', ms: Date.now() - started,
-          message: error instanceof Error ? error.message.slice(0, 300) : String(error) });
+        // No error message: Firestore errors can quote document paths with the uid (B2-5).
+        log({ ...entry, ok: false, code: 'internal', ms: Date.now() - started, ...safeErrorFields(error) });
         return res.status(500).json({ error: 'The ledger could not save this change. Nothing was written. Please try again.', code: 'shonchoy/internal' });
       }
     };

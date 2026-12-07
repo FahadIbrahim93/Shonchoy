@@ -6,7 +6,7 @@ import {
   Minus,
   Plus,
   Search,
-  Trash2,
+  Archive,
   X,
 } from 'lucide-react';
 import type { InventoryItem, Locale } from '../types';
@@ -18,7 +18,7 @@ interface InventoryViewProps {
   onOpenAdd: () => void;
   onEditItem: (item: InventoryItem) => void;
   onAdjustQuantity: (item: InventoryItem, delta: number) => void;
-  onDeleteItem: (id: string) => void;
+  onArchiveItem: (id: string) => void;
   onCreateRestockTask?: (item: InventoryItem) => void;
 }
 
@@ -28,7 +28,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   onOpenAdd,
   onEditItem,
   onAdjustQuantity,
-  onDeleteItem,
+  onArchiveItem,
   onCreateRestockTask,
 }) => {
   const t = TRANSLATIONS[locale];
@@ -271,11 +271,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDeleteItem(it.id)}
-                            title={t.delete}
+                            onClick={() => onArchiveItem(it.id)}
+                            title={locale === 'bn' ? 'আর্কাইভ করুন' : 'Archive item'}
+                            aria-label={locale === 'bn' ? 'আর্কাইভ করুন' : 'Archive item'}
                             className="p-1.5 text-slate-400 hover:text-red-600 rounded-md hover:bg-slate-100"
                           >
-                            <Trash2 size={14} />
+                            <Archive size={14} aria-hidden="true" />
                           </button>
                         </div>
                       </td>

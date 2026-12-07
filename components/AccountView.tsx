@@ -18,11 +18,14 @@ import type {
   Invoice,
   InvoiceTemplateStyle,
   Locale,
+  CreditNote,
   Payment,
   UserBusinessProfile,
 } from '../types';
 import { TRANSLATIONS } from '../i18n';
 import { ACCENT_THEMES, getAccentTheme } from '../services/theme';
+import { buildBackupExport } from '../services/backupExport';
+import { readLedgerCounters } from '../services/firestoreStore';
 
 const BUSINESS_TYPES: BusinessType[] = [
   'Retail',
@@ -48,6 +51,7 @@ interface AccountViewProps {
   customers: Customer[];
   invoices: Invoice[];
   payments: Payment[];
+  creditNotes?: CreditNote[];
   onUpdateProfile: (
     updates: Partial<
       Omit<UserBusinessProfile, 'uid' | 'email' | 'role' | 'createdAt' | 'updatedAt'>
@@ -64,6 +68,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
   customers,
   invoices,
   payments,
+  creditNotes = [],
   onUpdateProfile,
   onOpenWorkspace,
   onSignOut,
@@ -271,21 +276,11 @@ export const AccountView: React.FC<AccountViewProps> = ({
     }
   };
 
-  const handleExportBackup = () => {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      businessProfile: profile,
-      summary: {
-        itemsCount: items.length,
-        customersCount: customers.length,
-        invoicesCount: invoices.length,
-        paymentsCount: payments.length,
-      },
-      items,
-      customers,
-      invoices,
-      payments,
-    };
+  const handleExportBackup = async () => {
+    // v2 export (B-2): includes credit notes, cancelled/archived records and
+    // the credit-note counter. Cancelled and archived rows are never left out.
+    const counters = profile ? await readLedgerCounters(profile.uid) : {};
+    const payload = buildBackupExport({ profile, items, customers, invoices, payments, creditNotes, counters });
 
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: 'application/json;charset=utf-8;',
@@ -644,8 +639,14 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 step={0.5}
                 value={defaultVatRate}
                 onChange={(e) => setDefaultVatRate(Number(e.target.value))}
+                aria-describedby="vat-rate-hint"
                 className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono tabular-nums focus:outline-none ${theme.ringFocus}`}
               />
+              <p id="vat-rate-hint" className="mt-1 text-xs text-slate-500">
+                {locale === 'bn'
+                  ? 'প্রতিটি নতুন ইনভয়েস ও দ্রুত বিক্রি এই হার ব্যবহার করে। ইনভয়েস ফর্মে ভ্যাট আর বদলানো যায় না।'
+                  : 'Every new invoice and quick sale uses this rate. VAT can no longer be changed on the invoice form.'}
+              </p>
             </div>
 
             <div>

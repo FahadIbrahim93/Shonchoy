@@ -1,5 +1,6 @@
 import { due } from '../services/invoiceBalance';
 import { errorMessage } from '../services/ledgerErrors';
+import { quoteInvoice } from '../services/invoiceQuote';
 import {
   invoiceFormAfterCreate,
   openInvoiceForm,
@@ -67,6 +68,8 @@ interface CreateInvoiceModalProps {
   customers: Customer[];
   defaultVatRate?: number;
   taxLabel?: string;
+  /** VAT is the shop's rate from Settings (B-2); the form links there instead of editing it. */
+  onOpenSettings?: () => void;
   onClose: () => void;
   onSubmit: (payload: {
     customerId?: string;
@@ -90,6 +93,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
   customers,
   defaultVatRate,
   taxLabel,
+  onOpenSettings,
   onClose,
   onSubmit,
   onCreatedAndOpen,
@@ -104,7 +108,8 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
-  const [vatRate, setVatRate] = useState(defaultVatRate ?? 5);
+  // The shop's saved rate. The server charges this rate, so the form shows it read-only.
+  const vatRate = defaultVatRate ?? 5;
   const [paid, setPaid] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('bkash');
   const [transactionId, setTransactionId] = useState('');
@@ -129,9 +134,11 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const subtotal = lines.reduce((sum, l) => sum + l.quantity * l.price, 0);
-  const vat = Math.round(subtotal * (vatRate / 100) * 100) / 100;
-  const total = Math.round((subtotal + vat) * 100) / 100;
+  // Server rounding (domain/invoiceMath.ts) so the preview matches the invoice.
+  const quote = quoteInvoice(lines, vatRate);
+  const subtotal = quote?.subtotal ?? 0;
+  const vat = quote?.vat ?? 0;
+  const total = quote?.total ?? 0;
 
   const handleLineItemChange = (index: number, itemId: string) => {
     const selected = items.find((it) => it.id === itemId);
@@ -401,21 +408,19 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-slate-600">
-                  {resolvedTaxLabel} (%)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  step={0.5}
-                  value={vatRate}
-                  onChange={(e) =>
-                    setVatRate(Math.min(100, Math.max(0, Number(e.target.value))))
-                  }
-                  className="w-20 px-2.5 py-1 text-sm border border-slate-200 rounded-md font-mono tabular-nums text-right"
-                />
+              <div className="flex flex-wrap items-center justify-between gap-2" data-testid="invoice-vat-rate">
+                <span className="text-xs font-medium text-slate-600">
+                  {resolvedTaxLabel}: <span className="font-mono tabular-nums">{vatRate}%</span>
+                </span>
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    onClick={onOpenSettings}
+                    className="min-h-11 text-xs font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-900"
+                  >
+                    {locale === 'bn' ? 'সেটিংসে ভ্যাট হার বদলান' : 'Change the VAT rate in Settings'}
+                  </button>
+                )}
               </div>
 
               <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">

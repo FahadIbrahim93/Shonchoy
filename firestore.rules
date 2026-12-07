@@ -100,8 +100,11 @@ service cloud.firestore {
       return data.keys().hasAll([
           'ownerId', 'name', 'sku', 'category', 'quantity', 'price', 'lowStockThreshold', 'createdAt', 'updatedAt'
         ])
+        // Server-only fields may be present (written by the ledger API); the
+        // update rule below keeps them unchanged.
         && data.keys().hasOnly([
-          'ownerId', 'name', 'sku', 'category', 'quantity', 'price', 'lowStockThreshold', 'createdAt', 'updatedAt'
+          'ownerId', 'name', 'sku', 'category', 'quantity', 'price', 'lowStockThreshold', 'createdAt', 'updatedAt',
+          'lastMovementId', 'movementSeq', 'archived', 'archivedAt'
         ])
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
@@ -126,7 +129,8 @@ service cloud.firestore {
           'ownerId', 'name', 'phone', 'currentAddress', 'addressHistory', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'name', 'phone', 'email', 'currentAddress', 'addressHistory', 'createdAt', 'updatedAt'
+          'ownerId', 'name', 'phone', 'email', 'currentAddress', 'addressHistory', 'createdAt', 'updatedAt',
+          'archived', 'archivedAt'
         ])
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
@@ -139,60 +143,6 @@ service cloud.firestore {
         && (data.addressHistory.size() == 0 || data.addressHistory[0] is map)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
-    }
-
-    function isValidInvoice(data) {
-      return data.keys().hasAll([
-          'ownerId', 'invoiceNumber', 'customerId', 'customerName', 'customerPhone',
-          'customerAddress', 'items', 'subtotal', 'vatRate', 'vat', 'total',
-          'paid', 'paymentMethod', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'ownerId', 'invoiceNumber', 'customerId', 'customerName', 'customerPhone',
-          'customerAddress', 'items', 'subtotal', 'vatRate', 'vat', 'total',
-          'paid', 'paymentMethod', 'amountPaid', 'lastPaymentId', 'createdAt', 'updatedAt'
-        ])
-        && isValidId(data.ownerId)
-        && data.ownerId == request.auth.uid
-        && isNonEmptyString(data.invoiceNumber, 64)
-        && isValidId(data.customerId)
-        && isNonEmptyString(data.customerName, 160)
-        && isBoundedString(data.customerPhone, 40)
-        && isBoundedString(data.customerAddress, 300)
-        && data.items is list
-        && data.items.size() >= 1
-        && data.items.size() <= 50
-        && data.items[0] is map
-        && isNumeric(data.subtotal) && data.subtotal >= 0 && data.subtotal <= 1000000000
-        && isNumeric(data.vatRate) && data.vatRate >= 0 && data.vatRate <= 100
-        && isNumeric(data.vat) && data.vat >= 0 && data.vat <= 1000000000
-        && isNumeric(data.total) && data.total >= 0 && data.total <= 2000000000
-        && data.paid is bool
-        && data.paymentMethod in ['', 'bkash', 'nagad', 'cash']
-        && (!data.paid || data.paymentMethod in ['bkash', 'nagad', 'cash'])
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidPayment(data) {
-      return data.keys().hasAll([
-          'ownerId', 'invoiceId', 'invoiceNumber', 'customerName', 'method',
-          'transactionId', 'amount', 'status', 'createdAt'
-        ])
-        && data.keys().hasOnly([
-          'ownerId', 'invoiceId', 'invoiceNumber', 'customerName', 'method',
-          'transactionId', 'amount', 'status', 'createdAt'
-        ])
-        && isValidId(data.ownerId)
-        && data.ownerId == request.auth.uid
-        && isValidId(data.invoiceId)
-        && isNonEmptyString(data.invoiceNumber, 64)
-        && isNonEmptyString(data.customerName, 160)
-        && data.method in ['bkash', 'nagad', 'cash']
-        && isNonEmptyString(data.transactionId, 64)
-        && isNumeric(data.amount) && data.amount > 0 && data.amount <= 2000000000
-        && data.status in ['completed', 'pending', 'failed']
-        && data.createdAt is timestamp;
     }
 
     // --- Collection Rules ---
@@ -230,70 +180,28 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    match /users/{userId}/paymentKeys/{key} {
-      allow get: if isSignedIn() && request.auth.uid == userId;
-      allow create: if isEmailVerified() && request.auth.uid == userId
-        && incoming().keys().hasOnly(['invoiceId', 'method', 'amount', 'paymentId'])
-        && isValidId(incoming().paymentId)
-        && !exists(/databases/$(database)/documents/payments/$(incoming().paymentId))
-        && matchesNewReceipt(incoming());
-    }
-
-    function matchesNewReceipt(marker) {
-      let receipt = getAfter(/databases/$(database)/documents/payments/$(marker.paymentId)).data;
-      return receipt.ownerId == request.auth.uid && receipt.invoiceId == marker.invoiceId
-        && receipt.amount == marker.amount && receipt.method == marker.method;
-    }
-
-    // Invoice sequence: one monotonic counter per shop. The number is allocated
-    // in the same transaction as the invoice, so concurrent sales cannot collide,
-    // and it can only ever move up. It normally moves by one; it may jump ahead
-    // when the client finds the next number already used by a stored invoice
-    // (a ledger written before the counter, or a counter left behind it).
+    // Server-only ledger state under the profile (ledger PR B-2): the invoice
+    // and credit-note counters and every retry-key store. The owner may read
+    // them; only the server (Admin SDK, which bypasses rules) writes them.
     match /users/{userId}/counters/{counterId} {
       allow get: if isSignedIn() && request.auth.uid == userId;
-      allow list: if false;
-      allow create: if isEmailVerified()
-        && request.auth.uid == userId
-        && counterId == 'invoice'
-        && incoming().keys().hasOnly(['value', 'updatedAt'])
-        && incoming().value is int
-        && incoming().value >= 1
-        && incoming().value <= 10000000
-        && incoming().updatedAt == request.time;
-      allow update: if isEmailVerified()
-        && request.auth.uid == userId
-        && counterId == 'invoice'
-        && incoming().keys().hasOnly(['value', 'updatedAt'])
-        && incoming().value is int
-        && incoming().value > existing().value
-        && incoming().value <= 10000000
-        && incoming().updatedAt == request.time;
-      allow delete: if false;
+      allow list, create, update, delete: if false;
     }
 
-    // Invoice request keys: a retried submission returns its original invoice
-    // instead of allocating a second number.
-    match /users/{userId}/invoiceKeys/{key} {
-      allow get: if isSignedIn() && request.auth.uid == userId;
-      allow create: if isEmailVerified()
-        && request.auth.uid == userId
-        && incoming().keys().hasOnly(['invoiceId'])
-        && isValidId(incoming().invoiceId)
-        && !exists(/databases/$(database)/documents/invoices/$(incoming().invoiceId))
-        && getAfter(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data.ownerId == request.auth.uid;
-      allow update, delete: if false;
+    match /users/{userId}/{keyStore}/{key} {
+      allow get: if isSignedIn() && request.auth.uid == userId
+        && keyStore in ['invoiceKeys', 'paymentKeys', 'cancelKeys', 'stockKeys', 'itemKeys', 'archiveKeys'];
+      allow list, create, update, delete: if false;
     }
 
     // Inventory Items
     match /items/{itemId} {
       allow get: if isSignedIn() && isValidId(itemId) && isOwner(existing().ownerId);
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
-      allow create: if isEmailVerified()
-        && isValidId(itemId)
-        && isValidInventoryItem(incoming())
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+      // Items are created by the server with their opening stock movement.
+      allow create: if false;
+      // Catalog edits only. Quantity, archive state and the movement fields
+      // change only through the server ledger.
       allow update: if isEmailVerified()
         && isValidId(itemId)
         && isOwner(existing().ownerId)
@@ -301,13 +209,9 @@ service cloud.firestore {
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (
-          // Action: Quick stock quantity adjustment
-          incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt']) ||
-          // Action: Full product metadata & pricing edit (SKU remains immutable)
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'quantity', 'price', 'lowStockThreshold', 'updatedAt'])
-        );
-      allow delete: if isEmailVerified() && isValidId(itemId) && isOwner(existing().ownerId);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'price', 'lowStockThreshold', 'updatedAt']);
+      // Archive instead (server route).
+      allow delete: if false;
     }
 
     // Customers (PII isolated per owner)
@@ -317,6 +221,7 @@ service cloud.firestore {
       allow create: if isEmailVerified()
         && isValidId(customerId)
         && isValidCustomer(incoming())
+        && !incoming().keys().hasAny(['archived', 'archivedAt'])
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isEmailVerified()
@@ -332,68 +237,44 @@ service cloud.firestore {
           // Action: Sync phone/email/address from invoice creation
           incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'email', 'currentAddress', 'addressHistory', 'updatedAt'])
         );
-      allow delete: if isEmailVerified() && isValidId(customerId) && isOwner(existing().ownerId);
+      // Archive instead (server route): invoices and dues stay.
+      allow delete: if false;
     }
 
-    // Invoices (linked atomically to owner-owned customer; terminal-locked once paid)
+    // Ledger records (ledger PR B-2): written only by the server ledger API in
+    // Admin transactions. The owner reads them (screens, day-end, export);
+    // no client may create, change or delete one. Invoices are cancelled with
+    // a numbered credit note, never deleted; receipts are permanent.
     match /invoices/{invoiceId} {
       allow get: if isSignedIn() && isValidId(invoiceId) && isOwner(existing().ownerId);
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
-      allow create: if isEmailVerified()
-        && isValidId(invoiceId)
-        && !incoming().keys().hasAny(['amountPaid', 'lastPaymentId'])
-        && isValidInvoice(incoming())
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && existsAfter(/databases/$(database)/documents/customers/$(incoming().customerId))
-        && getAfter(/databases/$(database)/documents/customers/$(incoming().customerId)).data.ownerId == request.auth.uid;
-      allow update: if isEmailVerified()
-        && isValidId(invoiceId)
-        && isOwner(existing().ownerId)
-        && isValidInvoice(incoming())
-        && incoming().ownerId == existing().ownerId
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && existing().paid == false
-        && isValidId(incoming().lastPaymentId)
-        && !exists(/databases/$(database)/documents/payments/$(incoming().lastPaymentId))
-        && installmentMatches(invoiceId, incoming().lastPaymentId)
-        && incoming().diff(existing()).affectedKeys().hasOnly(['paid', 'paymentMethod', 'amountPaid', 'lastPaymentId', 'updatedAt']);
-      // Receipts are permanent, so an invoice with money recorded against it
-      // (paid at sale time or by any installment) cannot be deleted either.
-      allow delete: if isEmailVerified() && isValidId(invoiceId) && isOwner(existing().ownerId)
-        && existing().paid == false
-        && existing().get('amountPaid', 0) == 0;
+      allow create, update, delete: if false;
     }
 
-    function installmentMatches(invoiceId, paymentId) {
-      let receipt = getAfter(/databases/$(database)/documents/payments/$(paymentId)).data;
-      return receipt.invoiceId == invoiceId && receipt.ownerId == request.auth.uid
-        && receipt.status == 'completed'
-        && math.round(incoming().amountPaid * 100) == math.round(existing().get('amountPaid', 0) * 100) + math.round(receipt.amount * 100)
-        // A receipt is capped at the remaining due: never past the invoice total.
-        && math.round(incoming().amountPaid * 100) <= math.round(incoming().total * 100)
-        && incoming().paid == (math.round(incoming().amountPaid * 100) >= math.round(incoming().total * 100));
-    }
-
-    // Payments (linked atomically to owner-owned paid invoice; immutable once completed)
     match /payments/{paymentId} {
       allow get: if isSignedIn() && isValidId(paymentId) && isOwner(existing().ownerId);
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
-      allow create: if isEmailVerified()
-        && isValidId(paymentId)
-        && isValidPayment(incoming())
-        && incoming().createdAt == request.time
-        && existsAfter(/databases/$(database)/documents/invoices/$(incoming().invoiceId))
-        && getAfter(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data.ownerId == request.auth.uid
-        && (getAfter(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data.get('lastPaymentId', '') == paymentId
-          || (!exists(/databases/$(database)/documents/invoices/$(incoming().invoiceId))
-            && getAfter(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data.paid == true
-            // Paid at sale time: the one receipt is exactly the invoice total.
-            && math.round(incoming().amount * 100) == math.round(getAfter(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data.total * 100)));
-      allow update: if false;
-      // Receipts are permanent records of money taken.
-      allow delete: if false;
+      allow create, update, delete: if false;
     }
+
+    match /creditNotes/{noteId} {
+      allow get: if isSignedIn() && isValidId(noteId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    match /stockMovements/{movementId} {
+      allow get: if isSignedIn() && isValidId(movementId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    match /auditEvents/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // rateLimits: no client access at all (default deny above).
   }
 }

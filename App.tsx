@@ -18,6 +18,7 @@ import {
 import type { User } from 'firebase/auth';
 import type {
   ActiveView,
+  CreditNote,
   Customer,
   InventoryItem,
   Invoice,
@@ -40,9 +41,10 @@ import {
   createCustomerRecord,
   createInventoryItem,
   createInvoiceAtomic,
-  deleteCustomerRecord,
-  deleteInventoryItem,
-  deleteInvoiceWithoutPayments,
+  adjustInventoryCount,
+  archiveCustomerRecord,
+  archiveInventoryItem,
+  cancelInvoiceWithCreditNote,
   ensureUserProfile,
   importCustomersBatch,
   importInventoryItemsBatch,
@@ -56,6 +58,8 @@ import { createTask, WorkspaceApiError } from './services/workspaceApi';
 import { AuthGate } from './components/AuthGate';
 import { OverviewView } from './components/OverviewView';
 import { QuickSaleDialog } from './components/QuickSaleDialog';
+import { CancelInvoiceDialog } from './components/CancelInvoiceDialog';
+import { errorMessage } from './services/ledgerErrors';
 import { InvoicesView } from './components/InvoicesView';
 import { CustomersView } from './components/CustomersView';
 import { InventoryView } from './components/InventoryView';
@@ -142,6 +146,8 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [creditNotes, setCreditNotes] = useState<CreditNote[]>([]);
+  const [cancellingInvoice, setCancellingInvoice] = useState<Invoice | null>(null);
   const [loading, setLoading] = useState(true);
   const [bannerError, setBannerError] = useState('');
   const [bannerNotice, setBannerNotice] = useState('');
@@ -171,7 +177,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     ensureUserProfile(user)
       .then(() => {
         if (!active) return;
-        const pending = new Set(['profile', 'items', 'customers', 'invoices', 'payments']);
+        const pending = new Set(['profile', 'items', 'customers', 'invoices', 'payments', 'creditNotes']);
         function receive<T>(name: string, setter: (value: T) => void) {
           return (value: T) => {
             if (!active) return;
@@ -186,6 +192,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
           onCustomers: receive('customers', setCustomers),
           onInvoices: receive('invoices', setInvoices),
           onPayments: receive('payments', setPayments),
+          onCreditNotes: receive('creditNotes', setCreditNotes),
           onError: (err) => {
             setBannerError(
               formatReadableError(err, 'Unable to load Shonchoy store data.')
@@ -224,24 +231,30 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     }
   };
 
-  const forecast = useMemo(() => buildForecast(invoices), [invoices]);
+  // Cancelled invoices (credit notes) and archived records stay in the books
+  // and in the export, but leave every working list, total and picker.
+  const activeInvoices = useMemo(() => invoices.filter((i) => !i.cancelled), [invoices]);
+  const activeItems = useMemo(() => items.filter((it) => !it.archived), [items]);
+  const activeCustomers = useMemo(() => customers.filter((c) => !c.archived), [customers]);
+
+  const forecast = useMemo(() => buildForecast(activeInvoices), [activeInvoices]);
 
   const summary: ShonchoySummary = useMemo(() => {
-    const paidInvoices = invoices.filter((i) => i.paid);
-    const unpaidInvoices = invoices.filter((i) => !i.paid);
-    const lowStock = items.filter((it) => it.quantity <= it.lowStockThreshold);
+    const paidInvoices = activeInvoices.filter((i) => i.paid);
+    const unpaidInvoices = activeInvoices.filter((i) => !i.paid);
+    const lowStock = activeItems.filter((it) => it.quantity <= it.lowStockThreshold);
 
     return {
-      totalRevenue: invoices.reduce((s, i) => s + collected(i), 0),
+      totalRevenue: activeInvoices.reduce((s, i) => s + collected(i), 0),
       unpaidAmount: unpaidInvoices.reduce((s, i) => s + due(i), 0),
       unpaidCount: unpaidInvoices.length,
-      inventoryValue: items.reduce((s, it) => s + it.quantity * it.price, 0),
-      totalItems: items.length,
+      inventoryValue: activeItems.reduce((s, it) => s + it.quantity * it.price, 0),
+      totalItems: activeItems.length,
       lowStockCount: lowStock.length,
       paidInvoicesCount: paidInvoices.length,
-      totalInvoicesCount: invoices.length,
+      totalInvoicesCount: activeInvoices.length,
     };
-  }, [invoices, items]);
+  }, [activeInvoices, activeItems]);
 
   const handleCreateInvoice = async (payload: {
     customerId?: string;
@@ -266,7 +279,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
         payments,
         invoicePrefix: profile?.invoicePrefix,
       },
-      payload
+      { ...payload, requestId: payload.requestId || '' }
     );
   };
 
@@ -293,22 +306,22 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     setEditingCustomer(null);
   };
 
-  const handleDeleteCustomer = async (id: string) => {
+  const handleArchiveCustomer = async (id: string) => {
+    const target = customers.find((c) => c.id === id);
+    const prompt = locale === 'bn'
+      ? `${target?.name || 'গ্রাহক'} আর্কাইভ করবেন? তার ইনভয়েস ও বকেয়া থেকে যাবে।`
+      : `Archive ${target?.name || 'this customer'}? Their invoices and dues are kept.`;
+    if (!window.confirm(prompt)) return;
     try {
-      await deleteCustomerRecord(id);
+      await archiveCustomerRecord(user.uid, id);
     } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to delete customer.'));
+      setBannerError(errorMessage(err, locale, 'Failed to archive customer.'));
     }
   };
 
-  const handleDeleteInvoice = async (id: string) => {
-    try {
-      const invoice = invoices.find((inv) => inv.id === id);
-      if (!invoice) return;
-      await deleteInvoiceWithoutPayments(invoice, payments);
-    } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to delete invoice.'));
-    }
+  const handleCancelInvoice = async (body: { reason: string; refundMethod?: PaymentMethod; requestId: string }) => {
+    if (!cancellingInvoice) return;
+    await cancelInvoiceWithCreditNote(user.uid, { invoiceId: cancellingInvoice.id, ...body });
   };
 
   const handleSaveItem = async (payload: {
@@ -323,10 +336,14 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
       await updateInventoryItem(editingItem.id, {
         name: payload.name,
         category: payload.category,
-        quantity: payload.quantity,
         price: payload.price,
         lowStockThreshold: payload.lowStockThreshold,
       });
+      // A changed quantity is a stock count through the server, checked
+      // against the quantity the owner saw when the form opened.
+      if (Math.trunc(payload.quantity) !== editingItem.quantity) {
+        await adjustInventoryCount(user.uid, editingItem, payload.quantity);
+      }
     } else {
       await createInventoryItem(user.uid, items, payload);
     }
@@ -336,17 +353,22 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
   const handleAdjustQuantity = async (item: InventoryItem, delta: number) => {
     const nextQty = Math.max(0, item.quantity + delta);
     try {
-      await updateInventoryItem(item.id, { quantity: nextQty });
+      await adjustInventoryCount(user.uid, item, nextQty);
     } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to update stock.'));
+      setBannerError(errorMessage(err, locale, 'Failed to update stock.'));
     }
   };
 
-  const handleDeleteItem = async (id: string) => {
+  const handleArchiveItem = async (id: string) => {
+    const target = items.find((it) => it.id === id);
+    const prompt = locale === 'bn'
+      ? `${target?.name || 'পণ্য'} আর্কাইভ করবেন? এটি আর বিক্রি করা যাবে না, তবে পুরোনো ইনভয়েসে থাকবে।`
+      : `Archive ${target?.name || 'this item'}? It can no longer be sold; past invoices keep it.`;
+    if (!window.confirm(prompt)) return;
     try {
-      await deleteInventoryItem(id);
+      await archiveInventoryItem(user.uid, id);
     } catch (err) {
-      setBannerError(formatReadableError(err, 'Failed to delete item.'));
+      setBannerError(errorMessage(err, locale, 'Failed to archive item.'));
     }
   };
 
@@ -716,8 +738,8 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                 <OverviewView
                   locale={locale}
                   summary={summary}
-                  invoices={invoices}
-                  items={items}
+                  invoices={activeInvoices}
+                  items={activeItems}
                   forecast={forecast}
                   onNavigate={setActiveView}
                   onSelectInvoice={setSelectedInvoice}
@@ -733,15 +755,15 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   payments={payments}
                   onOpenCreate={() => setShowCreateInvoice(true)}
                   onSelectInvoice={setSelectedInvoice}
-                  onDeleteInvoice={handleDeleteInvoice}
+                  onCancelInvoice={setCancellingInvoice}
                 />
               )}
 
               {activeView === 'customers' && (
                 <CustomersView
                   locale={locale}
-                  customers={customers}
-                  invoices={invoices}
+                  customers={activeCustomers}
+                  invoices={activeInvoices}
                   onOpenAdd={() => {
                     setEditingCustomer(null);
                     setShowCustomerModal(true);
@@ -750,7 +772,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                     setEditingCustomer(c);
                     setShowCustomerModal(true);
                   }}
-                  onDeleteCustomer={handleDeleteCustomer}
+                  onArchiveCustomer={handleArchiveCustomer}
                   onSelectInvoice={setSelectedInvoice}
                 />
               )}
@@ -758,7 +780,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
               {activeView === 'inventory' && (
                 <InventoryView
                   locale={locale}
-                  items={items}
+                  items={activeItems}
                   onOpenAdd={() => {
                     setEditingItem(null);
                     setShowItemModal(true);
@@ -768,7 +790,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                     setShowItemModal(true);
                   }}
                   onAdjustQuantity={handleAdjustQuantity}
-                  onDeleteItem={handleDeleteItem}
+                  onArchiveItem={handleArchiveItem}
                   onCreateRestockTask={(it) => void handleCreateRestockTask(it)}
                 />
               )}
@@ -778,6 +800,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   locale={locale}
                   invoices={invoices}
                   payments={payments}
+                  creditNotes={creditNotes}
                 />
               )}
 
@@ -785,8 +808,8 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                 <AnalyticsView
                   locale={locale}
                   forecast={forecast}
-                  items={items}
-                  invoices={invoices}
+                  items={activeItems}
+                  invoices={activeInvoices}
                   payments={payments}
                 />
               )}
@@ -801,6 +824,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   customers={customers}
                   invoices={invoices}
                   payments={payments}
+                  creditNotes={creditNotes}
                   onUpdateProfile={handleUpdateProfile}
                   onImportInventoryRows={(rows) =>
                     importInventoryItemsBatch(user.uid, items, rows)
@@ -819,6 +843,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   customers={customers}
                   invoices={invoices}
                   payments={payments}
+                  creditNotes={creditNotes}
                   onUpdateProfile={handleUpdateProfile}
                   onOpenWorkspace={() => setActiveView('workspace')}
                   onSignOut={handleSignOut}
@@ -841,8 +866,8 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
       {showQuickSale && (
         <QuickSaleDialog
           locale={locale}
-          items={items}
-          customers={customers}
+          items={activeItems}
+          customers={activeCustomers}
           vatRate={profile?.defaultVatRate}
           taxLabel={profile?.taxLabel}
           onClose={() => setShowQuickSale(false)}
@@ -855,9 +880,10 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
       {showCreateInvoice && (
         <CreateInvoiceModal
           locale={locale}
-          items={items}
-          customers={customers}
+          items={activeItems}
+          customers={activeCustomers}
           defaultVatRate={profile?.defaultVatRate}
+          onOpenSettings={() => { setShowCreateInvoice(false); setActiveView('account'); }}
           taxLabel={profile?.taxLabel}
           onClose={() => setShowCreateInvoice(false)}
           onSubmit={handleCreateInvoice}
@@ -908,7 +934,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
       {showPaymentModal && (
         <RecordPaymentModal
           locale={locale}
-          unpaidInvoices={invoices.filter((inv) => !inv.paid)}
+          unpaidInvoices={activeInvoices.filter((inv) => !inv.paid)}
           initialInvoiceId={paymentInvoiceId}
           onClose={() => {
             setShowPaymentModal(false);
@@ -921,6 +947,15 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
               setSelectedInvoice(target);
             }
           }}
+        />
+      )}
+
+      {cancellingInvoice && (
+        <CancelInvoiceDialog
+          locale={locale}
+          invoice={invoices.find((inv) => inv.id === cancellingInvoice.id) ?? cancellingInvoice}
+          onClose={() => setCancellingInvoice(null)}
+          onConfirm={handleCancelInvoice}
         />
       )}
 

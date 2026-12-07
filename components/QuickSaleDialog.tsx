@@ -3,6 +3,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { Customer, InventoryItem, Invoice, InvoiceLineItem, Locale } from '../types';
 import { formatBDT, TRANSLATIONS } from '../i18n';
 import { openInvoiceForm } from '../services/invoiceRequestId';
+import { quoteInvoice } from '../services/invoiceQuote';
+import { errorCode, errorMessage, isRetryable } from '../services/ledgerErrors';
 
 const walkInName = 'Walk-in cash sale (Quick Sale)';
 const lineLimit = 50;
@@ -72,7 +74,6 @@ type Props = {
   onSaved: (invoice: Invoice) => void;
 };
 
-const moneyRound = (value: number) => Math.round(value * 100) / 100;
 const normalizeSearch = (value: string) => value
   .normalize('NFC')
   .trim()
@@ -138,9 +139,13 @@ export function QuickSaleDialog({
   const candidates = customers.filter(customer => customer.name.trim().toLowerCase() === walkInName.toLowerCase());
   const blocked = candidates.length > 1 || candidates.some(customer =>
     Boolean(customer.phone || customer.email || customer.currentAddress || customer.addressHistory.length));
-  const subtotal = moneyRound(cart.reduce((sum, line) => sum + line.quantity * line.price, 0));
-  const tax = moneyRound(subtotal * moneyRound(vatRate) / 100);
-  const total = moneyRound(subtotal + tax);
+  // Same rounding as the server (domain/invoiceMath.ts): the total the owner
+  // confirms is the total the server charges, so a half-poisha VAT tie can't
+  // turn into a "total changed" refusal (B2-2).
+  const quote = quoteInvoice(cart, vatRate);
+  const subtotal = quote?.subtotal ?? 0;
+  const tax = quote?.vat ?? 0;
+  const total = quote?.total ?? 0;
   const cashConfirmed = confirmedTotal === total;
   const locked = pending !== null || busy;
 
@@ -196,12 +201,17 @@ export function QuickSaleDialog({
     try {
       onSaved(await onSubmit(payload));
     } catch (cause) {
-      if (cause instanceof Error && 'code' in cause && (cause.code === 'shonchoy/quick-sale-total-changed' || cause.code === 'shonchoy/quick-sale-stock-changed')) {
+      const code = errorCode(cause);
+      if (code === 'shonchoy/quick-sale-total-changed' || code === 'shonchoy/quick-sale-stock-changed' || code === 'shonchoy/vat-rate-changed') {
         setPending(null);
         setConfirmedTotal(null);
         setError(copy.invalid);
+      } else if (isRetryable(cause)) {
+        // Server down or slow: nothing was saved. The cart and request id stay,
+        // so Retry replays this exact sale (no queue, no second invoice).
+        setError(errorMessage(cause, locale));
       } else {
-        setError(copy.error);
+        setError(code ? errorMessage(cause, locale, copy.error) : copy.error);
       }
     } finally {
       saving.current = false;

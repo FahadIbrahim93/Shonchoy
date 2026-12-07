@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  CreditNote,
   Customer,
   InventoryItem,
   Invoice,
@@ -29,6 +30,7 @@ import type {
   UserBusinessProfile,
 } from '../types';
 import { formatBDT, TRANSLATIONS } from '../i18n';
+import { buildBackupExport } from '../services/backupExport';
 import {
   connectWorkspaceSession,
   ensureWorkspaceSessionToken,
@@ -95,6 +97,8 @@ interface WorkspaceViewProps {
   customers: Customer[];
   invoices: Invoice[];
   payments: Payment[];
+  /** Backups carry credit notes and cancelled/archived records (v2). */
+  creditNotes?: CreditNote[];
   onUpdateProfile: (
     updates: Partial<
       Omit<UserBusinessProfile, 'uid' | 'email' | 'role' | 'createdAt' | 'updatedAt'>
@@ -148,6 +152,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   customers,
   invoices,
   payments,
+  creditNotes = [],
   onUpdateProfile,
   onImportInventoryRows,
   onImportCustomerRows,
@@ -451,14 +456,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             token,
             folder.id,
             fileName,
-            {
-              exportedAt: new Date().toISOString(),
-              businessProfile: profile,
-              items,
-              customers,
-              invoices,
-              payments,
-            },
+            buildBackupExport({ profile, items, customers, invoices, payments, creditNotes }),
             { upsert: true }
           );
           setDriveFiles(await listAppDriveFiles(token));
@@ -691,6 +689,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             customers,
             invoices,
             payments,
+            creditNotes,
             onUpdateProfile,
           });
           setSheetMeta(result.spreadsheet);
@@ -1260,7 +1259,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     });
   };
 
-  const unpaidInvoices = invoices.filter((i) => !i.paid);
+  const unpaidInvoices = invoices.filter((i) => !i.paid && !i.cancelled);
   const lowStockItems = items.filter(
     (it) => it.quantity <= it.lowStockThreshold
   );

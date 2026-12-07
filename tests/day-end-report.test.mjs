@@ -4,7 +4,6 @@ process.env.TZ = 'America/Los_Angeles';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
-import { rows } from './store-fixture.mjs';
 registerHooks({ resolve(spec, ctx, next) {
   if (['firebase/firestore', 'firebase/auth', './firebase'].includes(spec))
     return { url: new URL('./store-fixture.mjs', import.meta.url).href, shortCircuit: true };
@@ -12,6 +11,14 @@ registerHooks({ resolve(spec, ctx, next) {
 } });
 const { buildDayEndReport, dayEndCsv, dayEndCsvFileName, dhakaDay } = await import('../services/dayEndReport.ts');
 const { recordPaymentAtomic } = await import('../services/firestoreStore.ts');
+// B-2: the browser's payment call goes through the server ledger API.
+const { MemoryLedgerStore } = await import('../server/ledger/memoryStore.ts');
+const { startLedgerServer } = await import('./ledger-api-harness.mjs');
+const { after } = await import('node:test');
+const ledger = new MemoryLedgerStore();
+const server = await startLedgerServer({ ledgerStore: ledger });
+after(() => server.close());
+const asIso = (value) => (value instanceof Date ? value : typeof value?.toDate === 'function' ? value.toDate() : new Date(value)).toISOString();
 
 const invoice = (id, total, createdAt, amountPaid = 0) => ({
   id, invoiceNumber: `INV-2026-${id}`, customerName: 'Synthetic Buyer', items: [],
@@ -124,20 +131,20 @@ test('pending, failed and repeated receipt rows are not collected', () => {
 });
 
 test('a retried payment, as stored by recordPaymentAtomic, is counted once', async () => {
-  rows.clear();
-  const createdAt = new Date().toISOString();
-  rows.set('invoices/inv', { id: 'inv', ownerId: 'merchant', invoiceNumber: 'INV-2026-1001',
-    customerName: 'Synthetic Buyer', total: 1000, paid: false, createdAt });
+  // The in-memory ledger's server clock stands at 2026-12-05 12:00 Dhaka time.
+  const createdAt = '2026-12-05T06:00:00.000Z';
+  ledger.seed('invoices/inv', { id: 'inv', ownerId: 'merchant', invoiceNumber: 'INV-2026-1001', customerId: 'c',
+    customerName: 'Synthetic Buyer', items: [], subtotal: 1000, vatRate: 0, vat: 0, total: 1000, paid: false, createdAt });
   const pay = (transactionId, amount) => recordPaymentAtomic('merchant', { invoices: [], payments: [] },
     { invoiceId: 'inv', method: 'cash', transactionId, amount });
   // Read the stored rows the way the app's listeners would see them.
   const stored = () => {
-    const inv = rows.get('invoices/inv');
-    const invoices = [{ ...inv, items: [], subtotal: inv.total, vatRate: 0, vat: 0 }];
-    const payments = [...rows].filter(([key]) => key.startsWith('payments/')).map(([key, p]) => ({
-      id: key.split('/')[1], invoiceId: p.invoiceId, invoiceNumber: p.invoiceNumber,
+    const inv = ledger.read('invoices/inv');
+    const invoices = [{ ...inv, id: 'inv', items: [], subtotal: inv.total, vatRate: 0, vat: 0 }];
+    const payments = ledger.list('payments').map(({ id, data: p }) => ({
+      id, invoiceId: p.invoiceId, invoiceNumber: p.invoiceNumber,
       customerName: p.customerName, method: p.method, transactionId: p.transactionId,
-      amount: p.amount, status: p.status, createdAt: p.createdAt.toISOString(),
+      amount: p.amount, status: p.status, createdAt: asIso(p.createdAt),
     }));
     return [invoices, payments];
   };

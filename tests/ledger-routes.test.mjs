@@ -13,7 +13,7 @@ const users = {
   'tok-unverified': { uid: 'shopC', email_verified: false },
 };
 
-async function serve({ store = new MemoryLedgerStore(), rateLimitStore = createMemoryRateLimitStore(), now } = {}) {
+async function serve({ store = new MemoryLedgerStore(), rateLimitStore = createMemoryRateLimitStore(), now, rateLimitTimeoutMs } = {}) {
   const logs = [];
   const app = await createApp({
     env: { NODE_ENV: 'production' },
@@ -23,6 +23,7 @@ async function serve({ store = new MemoryLedgerStore(), rateLimitStore = createM
       ledgerStore: () => store,
       rateLimitStore,
       now,
+      rateLimitTimeoutMs,
       log: (entry) => logs.push(entry),
     },
   });
@@ -60,11 +61,11 @@ test('a sale over HTTP succeeds; a body naming another owner is 400; another sho
   const ctx = await serve();
   seedShop(ctx.store);
   try {
-    const ok = await ctx.call('/api/v1/ledger/sales', { token: 'tok-a', body: { customerName: 'Buyer 1', items: [{ itemId: 'rice', quantity: 1 }], paid: false } });
+    const ok = await ctx.call('/api/v1/ledger/sales', { token: 'tok-a', body: { requestId: 'r-1', customerName: 'Buyer 1', items: [{ itemId: 'rice', quantity: 1 }], paid: false } });
     assert.equal(ok.status, 200);
     const invoice = await ok.json();
     assert.equal(invoice.invoiceNumber, 'INV-2026-1001');
-    const owner = await ctx.call('/api/v1/ledger/sales', { token: 'tok-a', body: { ownerId: 'shopB', customerName: 'Buyer 2', items: [{ itemId: 'rice', quantity: 1 }], paid: false } });
+    const owner = await ctx.call('/api/v1/ledger/sales', { token: 'tok-a', body: { requestId: 'r-2', ownerId: 'shopB', customerName: 'Buyer 2', items: [{ itemId: 'rice', quantity: 1 }], paid: false } });
     assert.equal(owner.status, 400);
     assert.equal((await owner.json()).code, 'shonchoy/invalid-request');
     const cross = await ctx.call(`/api/v1/ledger/invoices/${invoice.id}/cancel`, { token: 'tok-b', body: { requestId: 'x', reason: 'not mine' } });
@@ -79,7 +80,7 @@ test('C8: oversized bodies get 413 and malformed JSON gets 400, before any ledge
   const ctx = await serve();
   seedShop(ctx.store);
   try {
-    const huge = { customerName: 'x'.repeat(40_000), items: [{ itemId: 'rice', quantity: 1 }], paid: false };
+    const huge = { requestId: 'r-huge', customerName: 'x'.repeat(40_000), items: [{ itemId: 'rice', quantity: 1 }], paid: false };
     const big = await ctx.call('/api/v1/ledger/sales', { token: 'tok-a', body: huge });
     assert.equal(big.status, 413);
     assert.equal((await big.json()).code, 'shonchoy/payload-too-large');
@@ -88,7 +89,7 @@ test('C8: oversized bodies get 413 and malformed JSON gets 400, before any ledge
     const bad = await ctx.call('/api/v1/ledger/sales', { token: 'tok-a', raw: '{"customerName":' });
     assert.equal(bad.status, 400);
     const lines = Array.from({ length: 51 }, () => ({ itemId: 'rice', quantity: 1 }));
-    const many = await ctx.call('/api/v1/ledger/sales', { token: 'tok-a', body: { customerName: 'B', items: lines, paid: false } });
+    const many = await ctx.call('/api/v1/ledger/sales', { token: 'tok-a', body: { requestId: 'r-many', customerName: 'B', items: lines, paid: false } });
     assert.equal(many.status, 400);
     assert.equal(ctx.store.list('invoices').length, 0);
   } finally { await ctx.close(); }
@@ -114,7 +115,7 @@ test('C7: a sale still succeeds when the limiter store fails (fail open, logged)
   const ctx = await serve({ rateLimitStore: broken });
   seedShop(ctx.store);
   try {
-    const sale = await ctx.call('/api/v1/ledger/sales', { token: 'tok-a', body: { customerName: 'B', items: [{ itemId: 'rice', quantity: 1 }], paid: false } });
+    const sale = await ctx.call('/api/v1/ledger/sales', { token: 'tok-a', body: { requestId: 'r-open', customerName: 'B', items: [{ itemId: 'rice', quantity: 1 }], paid: false } });
     assert.equal(sale.status, 200);
     const restore = await ctx.call('/api/v1/restore', { token: 'tok-a', body: {} });
     assert.equal(restore.status, 503);
@@ -144,4 +145,60 @@ test('C7: restore stays limited by the shared store; the 6th in the window is re
     assert.equal(sixth.status, 429);
     assert.equal((await restarted.call('/api/v1/restore', { token: 'tok-b', body: {} })).status, 409, 'per owner');
   } finally { await restarted.close(); }
+});
+
+test('B2-1: a sale without a requestId is refused with 400 and writes nothing', async () => {
+  const ctx = await serve();
+  seedShop(ctx.store);
+  try {
+    for (const requestId of [undefined, '', '   ']) {
+      const res = await ctx.call('/api/v1/ledger/sales', { token: 'tok-a', body: { ...(requestId === undefined ? {} : { requestId }), customerName: 'No key', items: [{ itemId: 'rice', quantity: 1 }], paid: false } });
+      assert.equal(res.status, 400);
+      assert.equal((await res.json()).code, 'shonchoy/invalid-request');
+    }
+    assert.equal(ctx.store.list('invoices').length, 0);
+    assert.equal(ctx.store.read('items/rice').quantity, 5);
+  } finally { await ctx.close(); }
+});
+
+test('B2-4: a limiter store that hangs is treated as unavailable: the sale goes through, restore gets 503', async () => {
+  const { RATE_LIMIT_TIMEOUT_MS } = await import('../server/httpGuards.ts');
+  assert.ok(RATE_LIMIT_TIMEOUT_MS >= 1_000 && RATE_LIMIT_TIMEOUT_MS <= 2_000, 'default timeout is 1-2 s');
+  const hanging = { consume: () => new Promise(() => {}) };
+  const ctx = await serve({ rateLimitStore: hanging, rateLimitTimeoutMs: 100 });
+  seedShop(ctx.store);
+  try {
+    const started = Date.now();
+    const sale = await ctx.call('/api/v1/ledger/sales', { token: 'tok-a', body: { requestId: 'r-slow', customerName: 'Slow store', items: [{ itemId: 'rice', quantity: 1 }], paid: false } });
+    assert.equal(sale.status, 200);
+    assert.ok(Date.now() - started < 1_000, 'the till waited only for the timeout');
+    const restore = await ctx.call('/api/v1/restore', { token: 'tok-a', body: {} });
+    assert.equal(restore.status, 503);
+    const lines = ctx.logs.filter((e) => e.event === 'ratelimit-unavailable');
+    assert.deepEqual(lines.map((e) => [e.scope, e.failPolicy, e.errorCode]), [['sale', 'open', 'ratelimit-timeout'], ['restore', 'closed', 'ratelimit-timeout']]);
+  } finally { await ctx.close(); }
+});
+
+test('B2-5: error logs carry no uid, document path or error message', async () => {
+  const leaky = 'No document to update: projects/demo/databases/(default)/documents/users/shopA/invoiceKeys/abc';
+  const store = new MemoryLedgerStore();
+  seedShop(store);
+  store.runTransaction = async () => { throw Object.assign(new Error(leaky), { code: 5 }); };
+  const limiter = { consume: async () => { throw Object.assign(new Error(leaky), { code: 'unavailable' }); } };
+  const ctx = await serve({ store, rateLimitStore: limiter });
+  try {
+    const res = await ctx.call('/api/v1/ledger/sales', { token: 'tok-a', body: { requestId: 'r-leak', customerName: 'Leak', items: [{ itemId: 'rice', quantity: 1 }], paid: false } });
+    assert.equal(res.status, 500);
+    const body = await res.text();
+    assert.ok(!body.includes('shopA') && !body.includes('documents/'), 'the response hides the cause');
+    const internal = ctx.logs.find((e) => e.event === 'ledger' && e.code === 'internal');
+    assert.deepEqual([internal.errorName, internal.errorCode], ['Error', '5']);
+    assert.equal(ctx.logs.find((e) => e.event === 'ratelimit-unavailable').errorCode, 'unavailable');
+    for (const entry of ctx.logs) {
+      const line = JSON.stringify(entry);
+      assert.ok(!line.includes('shopA'), `no uid in ${line}`);
+      assert.ok(!line.includes('documents/') && !line.includes('users/'), `no document path in ${line}`);
+      assert.ok(!('message' in entry) && !('error' in entry), `no raw error text in ${line}`);
+    }
+  } finally { await ctx.close(); }
 });

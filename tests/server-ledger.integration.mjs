@@ -27,7 +27,7 @@ after(async () => {
 });
 
 let buyer = 0;
-const sale = (overrides = {}) => ({ customerName: `Synthetic ${++buyer}`, items: [{ itemId: 'rice', quantity: 1 }], paid: false, ...overrides });
+const sale = (overrides = {}) => ({ requestId: `req-${crypto.randomUUID()}`, customerName: `Synthetic ${++buyer}`, items: [{ itemId: 'rice', quantity: 1 }], paid: false, ...overrides });
 
 async function shop(prefix, { quantity = 5, price = 250, vat = 0, legacyInvoices = [] } = {}) {
   const uid = prefix + crypto.randomUUID().replaceAll('-', '').slice(0, 20);

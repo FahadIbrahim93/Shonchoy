@@ -7,6 +7,10 @@ import {
   getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, query, where, terminate,
 } from 'firebase/firestore';
 
+import { startEmulatorLedger } from './emulator-ledger.mjs';
+
+// B-2: numbering is the server ledger's (Admin transaction on the emulator),
+// reached through the browser store's API calls; same assertions.
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 assert.match(host ?? '', /^127\.0\.0\.1:\d+$/, 'A disposable loopback emulator is required.');
 const projectId = 'demo-shonchoy';
@@ -24,6 +28,7 @@ test('concurrent first sales mint distinct invoice numbers and a retry reuses it
     mockUserToken: { sub: uid, email_verified: true },
   });
   const admin = adminApp({ projectId }, 'admin' + uid);
+  let ledger;
   try {
     globalThis.ownerFixture = { db, auth: {}, OperationType: {}, handleFirestoreError(e) { throw e; } };
     registerHooks({ resolve(spec, ctx, next) {
@@ -33,7 +38,9 @@ test('concurrent first sales mint distinct invoice numbers and a retry reuses it
       return next(spec, ctx);
     } });
     const store = await import('../services/firestoreStore.ts');
+    ledger = await startEmulatorLedger('numbering');
     await store.ensureUserProfile({ uid, email: 'counter@example.invalid' });
+    await store.updateUserBusinessProfile(uid, { defaultVatRate: 0 });
 
     await store.createInventoryItem(uid, [], {
       name: 'Counter fixture', sku: 'CNT-1', category: 'Hardware', quantity: 12, price: 100, lowStockThreshold: 1,
@@ -49,6 +56,7 @@ test('concurrent first sales mint distinct invoice numbers and a retry reuses it
     let buyer = 0;
     const sell = () => store.createInvoiceAtomic(uid, staleState, {
       customerName: `Counter fixture ${++buyer}`, items: [{ itemId: item.id, quantity: 1 }], vatRate: 0, paid: false,
+      requestId: crypto.randomUUID(),
     });
 
     const [first, second] = await Promise.all([sell(), sell()]);
@@ -80,6 +88,7 @@ test('concurrent first sales mint distinct invoice numbers and a retry reuses it
     const afterRetry = await getDoc(doc(db, 'users', uid, 'counters', 'invoice'));
     assert.equal(afterRetry.data().value, 3);
   } finally {
+    await ledger?.close();
     await terminate(db);
     await deleteApp(app);
     await deleteAdmin(admin);

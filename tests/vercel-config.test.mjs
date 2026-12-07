@@ -53,6 +53,13 @@ test('the Vercel-only build step never runs on a plain npm run build', () => {
   assert.equal(pkg.scripts.build, 'vite build');
 });
 
+test('package.json pins the Node major Vercel runs (B2-13: engines node 24.x)', () => {
+  const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
+  assert.deepEqual(pkg.engines, { node: '24.x' });
+  // The box and CI run the same major, so `.ts` stripping behaves identically.
+  assert.equal(process.versions.node.split('.')[0], '24');
+});
+
 test('the Vercel build step refuses outside Vercel and refuses a production environment', () => {
   const run = (env) => spawnSync(process.execPath, ['scripts/vercel-build.mjs'], { cwd: root, env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' });
   const local = run({});

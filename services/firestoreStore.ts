@@ -2,12 +2,8 @@ import { updateProfile, type User } from 'firebase/auth';
 import { hasRecognizedPaymentFields } from './paymentCollections.ts';
 import {
   collection,
-  deleteDoc,
   doc,
   getDoc,
-  getDocFromServer,
-  getDocsFromServer,
-  limit,
   onSnapshot,
   query,
   runTransaction,
@@ -22,6 +18,7 @@ import {
 import type {
   BrandAccent,
   BusinessType,
+  CreditNote,
   Customer,
   CustomerAddressEntry,
   InventoryItem,
@@ -33,7 +30,7 @@ import type {
   UserBusinessProfile,
 } from '../types';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
-import { resolveInvoiceCustomer } from './customerMatch.ts';
+import { configureLedgerApi, ledgerPost } from './ledgerApi.ts';
 
 function makeId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID()}`;
@@ -59,60 +56,6 @@ function toIsoString(value: unknown, fallbackIso?: string): string {
 
 function sortByIsoDesc<T>(rows: T[], pickIso: (row: T) => string): T[] {
   return [...rows].sort((a, b) => pickIso(b).localeCompare(pickIso(a)));
-}
-
-// Invoice numbers are allocated from a per-shop counter inside the same
-// transaction as the invoice write, so two concurrent sales cannot mint the
-// same number. A ledger that predates the counter (or a counter left behind the
-// ledger) is reconciled against the shop's stored invoices read from the
-// server, never against the caller's possibly stale or empty snapshot.
-const INVOICE_SEQUENCE_BASE = 1000;
-const INVOICE_SEQUENCE_MAX = 10_000_000;
-
-// Highest number present in a list of invoice numbers. Numbers that do not
-// parse fall back to the record count, which keeps the next number ahead.
-function maxInvoiceSequence(invoiceNumbers: string[]): number {
-  let maxSeq = 0;
-  for (const value of invoiceNumbers) {
-    const match = /(\d+)$/.exec(String(value || ''));
-    const parsed = match ? Number(match[1]) : 0;
-    if (Number.isFinite(parsed) && parsed > maxSeq) {
-      maxSeq = parsed;
-    }
-  }
-  return Math.max(0, (maxSeq || (invoiceNumbers.length ? INVOICE_SEQUENCE_BASE + invoiceNumbers.length : 0)) - INVOICE_SEQUENCE_BASE);
-}
-
-// Server read of every invoice number in the shop. Runs inside the invoice
-// transaction callback; the counter read in that transaction is what serializes
-// concurrent sellers, so a seller that loses the race retries with the counter.
-async function storedInvoiceSequence(uid: string): Promise<number> {
-  const snap = await getDocsFromServer(
-    query(collection(db, 'invoices'), where('ownerId', '==', uid))
-  );
-  return maxInvoiceSequence(snap.docs.map((d) => String(d.data().invoiceNumber || '')));
-}
-
-async function invoiceNumberTaken(uid: string, invoiceNumber: string): Promise<boolean> {
-  const snap = await getDocsFromServer(
-    query(
-      collection(db, 'invoices'),
-      where('ownerId', '==', uid),
-      where('invoiceNumber', '==', invoiceNumber),
-      limit(1)
-    )
-  );
-  return !snap.empty;
-}
-
-async function sha256Hex(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(value)
-  );
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, '0')
-  ).join('');
 }
 
 function invoiceFromRecord(id: string, data: Record<string, unknown>): Invoice {
@@ -143,7 +86,37 @@ function invoiceFromRecord(id: string, data: Record<string, unknown>): Invoice {
       method === 'bkash' || method === 'nagad' || method === 'cash'
         ? method
         : undefined,
-    ...(data.cancelled === true ? { cancelled: true, creditNoteNumber: String(data.creditNoteNumber || '') } : {}),
+    ...(data.cancelled === true
+      ? {
+          cancelled: true,
+          cancelledAt: data.cancelledAt ? toIsoString(data.cancelledAt) : undefined,
+          creditNoteId: data.creditNoteId ? String(data.creditNoteId) : undefined,
+          creditNoteNumber: String(data.creditNoteNumber || ''),
+        }
+      : {}),
+    createdAt: toIsoString(data.createdAt),
+  };
+}
+
+function creditNoteFromRecord(id: string, data: Record<string, unknown>): CreditNote {
+  const method = String(data.refundMethod || '');
+  return {
+    id,
+    number: String(data.number || ''),
+    invoiceId: String(data.invoiceId || ''),
+    invoiceNumber: String(data.invoiceNumber || ''),
+    total: Number(data.total || 0),
+    collected: Number(data.collected || 0),
+    refundMethod: method === 'bkash' || method === 'nagad' || method === 'cash' ? method : '',
+    customerName: data.customerName ? String(data.customerName) : undefined,
+    customerId: data.customerId ? String(data.customerId) : undefined,
+    reason: data.reason ? String(data.reason) : undefined,
+    ...(Array.isArray(data.lines) ? { lines: (data.lines as Record<string, unknown>[]).map((line) => ({
+      itemId: String(line.itemId || ''), name: String(line.name || ''), sku: String(line.sku || ''),
+      quantity: Number(line.quantity || 0), price: Number(line.price || 0),
+    })) } : {}),
+    ...(typeof data.subtotal === 'number' ? { subtotal: data.subtotal } : {}),
+    ...(typeof data.vat === 'number' ? { vat: data.vat } : {}),
     createdAt: toIsoString(data.createdAt),
   };
 }
@@ -166,6 +139,7 @@ function customerFromRecord(id: string, data: Record<string, unknown>): Customer
         : undefined,
     currentAddress: String(data.currentAddress || ''),
     addressHistory: history,
+    ...(data.archived === true ? { archived: true } : {}),
     createdAt: toIsoString(data.createdAt),
     updatedAt: toIsoString(data.updatedAt),
   };
@@ -451,6 +425,7 @@ export function subscribeOwnerStore(
     onCustomers: (customers: Customer[]) => void;
     onInvoices: (invoices: Invoice[]) => void;
     onPayments: (payments: Payment[]) => void;
+    onCreditNotes?: (creditNotes: CreditNote[]) => void;
     onError: (error: Error) => void;
   }
 ): Unsubscribe {
@@ -489,6 +464,7 @@ export function subscribeOwnerStore(
           quantity: Number(data.quantity || 0),
           price: Number(data.price || 0),
           lowStockThreshold: Number(data.lowStockThreshold || 10),
+          ...(data.archived === true ? { archived: true } : {}),
           updatedAt: toIsoString(data.updatedAt),
         };
       });
@@ -509,39 +485,7 @@ export function subscribeOwnerStore(
   const unsubInvoices = onSnapshot(
     query(collection(db, 'invoices'), where('ownerId', '==', uid)),
     (snap) => {
-      const list: Invoice[] = snap.docs.map((d) => {
-        const data = d.data();
-        const method = String(data.paymentMethod || '');
-        return {
-          id: d.id,
-          invoiceNumber: String(data.invoiceNumber || ''),
-          customerId: data.customerId ? String(data.customerId) : undefined,
-          customerName: String(data.customerName || ''),
-          customerPhone: data.customerPhone ? String(data.customerPhone) : undefined,
-          customerAddress: data.customerAddress ? String(data.customerAddress) : undefined,
-          items: Array.isArray(data.items)
-            ? data.items.map((l: Record<string, unknown>) => ({
-                itemId: String(l.itemId || ''),
-                name: String(l.name || ''),
-                sku: String(l.sku || ''),
-                quantity: Number(l.quantity || 0),
-                price: Number(l.price || 0),
-              }))
-            : [],
-          subtotal: Number(data.subtotal || 0),
-          vatRate: Number(data.vatRate || 0),
-          vat: Number(data.vat || 0),
-          total: Number(data.total || 0),
-          paid: Boolean(data.paid),
-          amountPaid: data.amountPaid,
-          paymentMethod:
-            method === 'bkash' || method === 'nagad' || method === 'cash'
-              ? method
-              : undefined,
-          ...(data.cancelled === true ? { cancelled: true, creditNoteNumber: String(data.creditNoteNumber || '') } : {}),
-          createdAt: toIsoString(data.createdAt),
-        };
-      });
+      const list: Invoice[] = snap.docs.map((d) => invoiceFromRecord(d.id, d.data()));
       callbacks.onInvoices(sortByIsoDesc(list, (inv) => inv.createdAt));
     },
     (error) => emitError(error, 'invoices')
@@ -578,13 +522,40 @@ export function subscribeOwnerStore(
     (error) => emitError(error, 'payments')
   );
 
+  const unsubCreditNotes = callbacks.onCreditNotes
+    ? onSnapshot(
+        query(collection(db, 'creditNotes'), where('ownerId', '==', uid)),
+        (snap) => {
+          const list = snap.docs.map((d) => creditNoteFromRecord(d.id, d.data()));
+          callbacks.onCreditNotes?.(sortByIsoDesc(list, (note) => note.createdAt));
+        },
+        (error) => emitError(error, 'creditNotes')
+      )
+    : () => {};
+
   return () => {
     unsubProfile();
     unsubItems();
     unsubCustomers();
     unsubInvoices();
     unsubPayments();
+    unsubCreditNotes();
   };
+}
+
+/** The shop's invoice and credit-note counters (owner may read; server writes). Carried by the export. */
+export async function readLedgerCounters(uid: string): Promise<{ invoice?: number; creditNote?: number }> {
+  const read = async (name: string) => {
+    try {
+      const snap = await getDoc(doc(db, 'users', uid, 'counters', name));
+      const value = Number(snap.data()?.value);
+      return snap.exists() && Number.isInteger(value) ? value : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const [invoice, creditNote] = await Promise.all([read('invoice'), read('creditNote')]);
+  return { ...(invoice !== undefined ? { invoice } : {}), ...(creditNote !== undefined ? { creditNote } : {}) };
 }
 
 export async function updateUserBusinessProfile(
@@ -681,6 +652,26 @@ export async function updateUserBusinessProfile(
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// Ledger writes go through the server (ledger PR B-2). The browser rules deny
+// every client write to invoices, payments, credit notes, stock movements,
+// audit events, counters and keys, and to item quantity, item create and
+// item/customer delete. Names, categories, prices, thresholds and customer
+// contact details stay browser edits (rules-validated).
+// ---------------------------------------------------------------------------
+
+configureLedgerApi({
+  getToken: async (uid: string) => {
+    const user = auth.currentUser;
+    if (!user || user.uid !== uid) throw new Error('No signed-in owner for this shop.');
+    return user.getIdToken();
+  },
+});
+
+const toLedgerLines = (lines: InvoiceLineItem[]) =>
+  lines.map((line) => ({ itemId: line.itemId, quantity: Math.trunc(Number(line.quantity)) }));
+
 export async function importInventoryItemsBatch(
   uid: string,
   existingItems: InventoryItem[],
@@ -693,13 +684,9 @@ export async function importInventoryItemsBatch(
     lowStockThreshold: number;
   }[]
 ): Promise<{ createdCount: number; skippedCount: number }> {
-  const existingSkus = new Set(
-    existingItems.map((it) => it.sku.trim().toLowerCase())
-  );
-  const batch = writeBatch(db);
+  const existingSkus = new Set(existingItems.map((it) => it.sku.trim().toLowerCase()));
   let createdCount = 0;
   let skippedCount = 0;
-
   for (const row of rows.slice(0, 100)) {
     const cleanName = row.name.trim().slice(0, 160);
     const cleanSku = row.sku.trim().slice(0, 64).toUpperCase();
@@ -708,29 +695,28 @@ export async function importInventoryItemsBatch(
       continue;
     }
     existingSkus.add(cleanSku.toLowerCase());
-    const itemId = makeId('itm');
-    batch.set(doc(db, 'items', itemId), {
-      ownerId: uid,
-      name: cleanName,
-      sku: cleanSku,
-      category: (row.category.trim() || 'General').slice(0, 80),
-      quantity: safeInt(row.quantity, 0, 10_000_000),
-      price: safeMoney(row.price),
-      lowStockThreshold: safeInt(row.lowStockThreshold, 1, 1_000_000),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    createdCount += 1;
-  }
-
-  if (createdCount === 0) {
-    return { createdCount: 0, skippedCount };
-  }
-
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'items (sheet import batch)');
+    try {
+      // One server call per row, keyed by the SKU: a retried import replays
+      // the rows it already created instead of creating them twice (C6).
+      const result = await ledgerPost<{ replayed: boolean }>(uid, '/items', {
+        requestId: `import-item-${cleanSku}`,
+        name: cleanName,
+        sku: cleanSku,
+        category: (row.category.trim() || 'General').slice(0, 80),
+        quantity: safeInt(row.quantity, 0, 10_000_000),
+        price: safeMoney(row.price),
+        lowStockThreshold: safeInt(row.lowStockThreshold, 1, 1_000_000),
+      });
+      if (result.replayed) skippedCount += 1;
+      else createdCount += 1;
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === 'shonchoy/sku-taken' || code === 'shonchoy/key-conflict' || code === 'shonchoy/invalid-request') {
+        skippedCount += 1;
+        continue;
+      }
+      throw error;
+    }
   }
   return { createdCount, skippedCount };
 }
@@ -821,6 +807,7 @@ export async function importCustomersBatch(
   return { createdCount, skippedCount };
 }
 
+
 export async function createInventoryItem(
   uid: string,
   existingItems: InventoryItem[],
@@ -831,7 +818,8 @@ export async function createInventoryItem(
     quantity: number;
     price: number;
     lowStockThreshold: number;
-  }
+  },
+  requestId: string = crypto.randomUUID()
 ): Promise<void> {
   const cleanName = body.name.trim().slice(0, 160);
   const cleanSku = body.sku.trim().slice(0, 64).toUpperCase();
@@ -843,57 +831,34 @@ export async function createInventoryItem(
   if (existingItems.some((it) => it.sku.toLowerCase() === cleanSku.toLowerCase())) {
     throw new Error('An inventory item with this SKU already exists.');
   }
-
-  const itemId = makeId('itm');
-  const path = `items/${itemId}`;
-  try {
-    await setDoc(doc(db, 'items', itemId), {
-      ownerId: uid,
-      name: cleanName,
-      sku: cleanSku,
-      category: cleanCategory,
-      quantity: safeInt(body.quantity, 0, 10_000_000),
-      price: safeMoney(body.price),
-      lowStockThreshold: safeInt(body.lowStockThreshold, 1, 1_000_000),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
+  // The server creates the item with its opening quantity and the opening
+  // stock movement in one transaction.
+  await ledgerPost(uid, '/items', {
+    requestId,
+    name: cleanName,
+    sku: cleanSku,
+    category: cleanCategory,
+    quantity: safeInt(body.quantity, 0, 10_000_000),
+    price: safeMoney(body.price),
+    lowStockThreshold: safeInt(body.lowStockThreshold, 1, 1_000_000),
+  });
 }
 
+/** Edits an item's catalog fields. Quantity is server-only: use adjustInventoryCount. */
 export async function updateInventoryItem(
   itemId: string,
   body: {
     name?: string;
     category?: string;
-    quantity?: number;
     price?: number;
     lowStockThreshold?: number;
   }
 ): Promise<void> {
-  const path = `items/${itemId}`;
-  const ref = doc(db, 'items', itemId);
-
-  const keys = Object.keys(body).filter(
-    (k) => body[k as keyof typeof body] !== undefined
-  );
-  if (keys.length === 1 && body.quantity !== undefined) {
-    try {
-      await updateDoc(ref, {
-        quantity: safeInt(body.quantity, 0, 10_000_000),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
-    }
-    return;
+  if ('quantity' in body) {
+    throw new Error('Stock quantity changes go through a stock count.');
   }
-
-  const updates: Record<string, unknown> = {
-    updatedAt: serverTimestamp(),
-  };
+  const path = `items/${itemId}`;
+  const updates: Record<string, unknown> = { updatedAt: serverTimestamp() };
   if (body.name !== undefined) {
     const cleanName = body.name.trim().slice(0, 160);
     if (!cleanName) throw new Error('Item name cannot be empty.');
@@ -902,31 +867,45 @@ export async function updateInventoryItem(
   if (body.category !== undefined) {
     updates.category = (body.category.trim() || 'General').slice(0, 80);
   }
-  if (body.quantity !== undefined) {
-    updates.quantity = safeInt(body.quantity, 0, 10_000_000);
-  }
   if (body.price !== undefined) {
     updates.price = safeMoney(body.price);
   }
   if (body.lowStockThreshold !== undefined) {
     updates.lowStockThreshold = safeInt(body.lowStockThreshold, 1, 1_000_000);
   }
-
   try {
-    await updateDoc(ref, updates);
+    await updateDoc(doc(db, 'items', itemId), updates);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
-export async function deleteInventoryItem(itemId: string): Promise<void> {
-  const path = `items/${itemId}`;
-  try {
-    await deleteDoc(doc(db, 'items', itemId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
+/**
+ * Sets an item's counted quantity through the server (a `count` adjustment
+ * with a stock movement). `expectedFrom` is the quantity the owner saw: if a
+ * sale moved the shelf since, the server refuses with `shonchoy/stock-changed`
+ * instead of un-selling it (C1).
+ */
+export async function adjustInventoryCount(
+  uid: string,
+  item: Pick<InventoryItem, 'id' | 'quantity'>,
+  quantity: number,
+  requestId: string = crypto.randomUUID()
+): Promise<{ from: number; to: number }> {
+  return ledgerPost(uid, '/stock-adjustments', {
+    requestId,
+    itemId: item.id,
+    kind: 'count',
+    expectedFrom: safeInt(item.quantity, 0, 10_000_000),
+    quantity: safeInt(quantity, 0, 10_000_000),
+  });
 }
+
+/** Archives an item (never deleted): it can't be sold and leaves the active list. */
+export async function archiveInventoryItem(uid: string, itemId: string): Promise<void> {
+  await ledgerPost(uid, `/items/${encodeURIComponent(itemId)}/archive`, { requestId: `archive-item-${itemId}` });
+}
+
 
 export async function createCustomerRecord(
   uid: string,
@@ -1033,18 +1012,24 @@ export async function updateCustomerRecord(
   }
 }
 
-export async function deleteCustomerRecord(customerId: string): Promise<void> {
-  const path = `customers/${customerId}`;
-  try {
-    await deleteDoc(doc(db, 'customers', customerId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
+
+/** Archives a customer (never deleted): their invoices and dues stay. */
+export async function archiveCustomerRecord(uid: string, customerId: string): Promise<void> {
+  await ledgerPost(uid, `/customers/${encodeURIComponent(customerId)}/archive`, {
+    requestId: `archive-customer-${customerId}`,
+  });
 }
 
+/**
+ * Creates a sale through the server ledger. `requestId` is required (B2-1):
+ * the form keeps one per session, so a retry after a timeout returns the sale
+ * that committed instead of selling twice. The server prices every line from
+ * the live item, takes VAT from the shop's saved rate (`vatRate` here is only
+ * a check), allocates the invoice number and writes stock movements.
+ */
 export async function createInvoiceAtomic(
   uid: string,
-  state: {
+  _state: {
     items: InventoryItem[];
     customers: Customer[];
     invoices: Invoice[];
@@ -1062,7 +1047,7 @@ export async function createInvoiceAtomic(
     paid: boolean;
     paymentMethod?: PaymentMethod;
     transactionId?: string;
-    requestId?: string;
+    requestId: string;
     expectedTotal?: number;
   }
 ): Promise<Invoice> {
@@ -1070,418 +1055,64 @@ export async function createInvoiceAtomic(
   if (!cleanName || body.items.length === 0 || body.items.length > 50) {
     throw new Error('Customer name and 1–50 line items are required.');
   }
-
-  const vatRate = Number(body.vatRate);
-  if (!Number.isFinite(vatRate) || vatRate < 0 || vatRate > 100) {
-    throw new Error('VAT rate must be between 0% and 100%.');
-  }
-
-  const requestedTotals = new Map<string, number>();
-  for (const line of body.items) {
-    const invItem = state.items.find((it) => it.id === line.itemId);
-    const qty = Math.trunc(Number(line.quantity));
-    if (!invItem || !Number.isFinite(qty) || qty <= 0) {
-      throw new Error('Each line item requires a valid item and positive integer quantity.');
-    }
-    requestedTotals.set(invItem.id, (requestedTotals.get(invItem.id) || 0) + qty);
-  }
-
-  const cleanPhone = (body.customerPhone || '').trim().slice(0, 40);
-  const cleanEmail = normalizeCustomerEmail(body.customerEmail, true);
-  const cleanAddress = (body.customerAddress || '').trim().slice(0, 300);
-  const nowIso = new Date().toISOString();
-  // A retried submission keeps its invoice instead of consuming a second number.
-  const retryKey = body.requestId?.trim()
-    ? await sha256Hex(body.requestId.trim().slice(0, 128))
-    : '';
-
-  return runTransaction(db, async (tx) => {
-    if (retryKey) {
-      const marker = await tx.get(doc(db, 'users', uid, 'invoiceKeys', retryKey));
-      if (marker.exists()) {
-        const prior = await tx.get(
-          doc(db, 'invoices', String(marker.data().invoiceId || ''))
-        );
-        if (!prior.exists()) {
-          throw new Error('This invoice request points at a missing invoice.');
-        }
-        return invoiceFromRecord(prior.id, prior.data());
-      }
-    }
-
-    const inventory = new Map<string, Pick<InventoryItem, 'id' | 'quantity' | 'name' | 'sku' | 'price'>>();
-    for (const [id, requested] of requestedTotals) {
-      const snap = await tx.get(doc(db, 'items', id));
-      if (!snap.exists()) {
-        const error = new Error('Inventory item no longer exists.');
-        throw body.expectedTotal === undefined
-          ? error
-          : Object.assign(error, { code: 'shonchoy/quick-sale-stock-changed' });
-      }
-      const { quantity, name, sku, price } = snap.data();
-      if (quantity < requested) {
-        const error = new Error(`Insufficient stock for ${name} (available: ${quantity}).`);
-        throw body.expectedTotal === undefined
-          ? error
-          : Object.assign(error, { code: 'shonchoy/quick-sale-stock-changed' });
-      }
-      inventory.set(id, { id, quantity, name, sku, price });
-    }
-    // Customers are matched after stock is confirmed, so a sale that cannot be
-    // filled always reports the stock problem first. Match against the shop's
-    // stored customers, not the caller's snapshot: a stale or empty snapshot
-    // must not hide an existing customer of the same name.
-    const book = await getDocsFromServer(
-      query(collection(db, 'customers'), where('ownerId', '==', uid))
-    );
-    const matchedCustomer = resolveInvoiceCustomer(
-      book.docs.map((d) => customerFromRecord(d.id, d.data())),
-      { customerId: body.customerId, name: cleanName, phone: cleanPhone, email: cleanEmail }
-    );
-    const counterRef = doc(db, 'users', uid, 'counters', 'invoice');
-    const counterSnap = await tx.get(counterRef);
-
-    // Firestore requires every transaction read to precede its first write.
-    for (const [id, requested] of requestedTotals) {
-      tx.update(doc(db, 'items', id), {
-        quantity: inventory.get(id)!.quantity - requested,
-        updatedAt: serverTimestamp(),
-      });
-    }
-
-    // Authoritative unit prices from inventory
-    const resolvedLines: InvoiceLineItem[] = body.items.map((line) => {
-      const invItem = inventory.get(line.itemId)!;
-      return {
-        itemId: invItem.id,
-        name: invItem.name,
-        sku: invItem.sku,
-        quantity: Math.trunc(Number(line.quantity)),
-        price: invItem.price,
-      };
+  const requestId = String(body.requestId || '').trim();
+  if (!requestId) {
+    throw Object.assign(new Error('This sale has no request ID. Close the form and open it again.'), {
+      code: 'shonchoy/invalid-request',
     });
-
-    // 2. Link or create Customer atomically
-    let resolvedCustomerId: string;
-    let resolvedPhone = cleanPhone;
-    let resolvedEmail = cleanEmail;
-    let resolvedAddress = cleanAddress;
-
-    if (matchedCustomer) {
-      resolvedCustomerId = matchedCustomer.id;
-      resolvedPhone = cleanPhone || matchedCustomer.phone;
-      resolvedEmail = cleanEmail || normalizeCustomerEmail(matchedCustomer.email, false);
-      resolvedAddress = cleanAddress || matchedCustomer.currentAddress;
-
-      const needsAddressUpdate =
-        Boolean(cleanAddress) &&
-        cleanAddress.toLowerCase() !==
-          matchedCustomer.currentAddress.trim().toLowerCase();
-      const needsPhoneUpdate = Boolean(cleanPhone) && !matchedCustomer.phone;
-      const needsEmailUpdate =
-        Boolean(cleanEmail) &&
-        cleanEmail.toLowerCase() !== (matchedCustomer.email || '').trim().toLowerCase();
-
-      if (needsAddressUpdate || needsPhoneUpdate || needsEmailUpdate) {
-        const nextHistory = [...matchedCustomer.addressHistory];
-        if (needsAddressUpdate) {
-          nextHistory.push({
-            address: cleanAddress,
-            recordedAt: nowIso,
-            note: 'Updated via invoice',
-          });
-        }
-        tx.update(doc(db, 'customers', matchedCustomer.id), {
-          phone: resolvedPhone,
-          email: resolvedEmail,
-          currentAddress: resolvedAddress,
-          addressHistory: nextHistory.slice(-50),
-          updatedAt: serverTimestamp(),
-        });
-      }
-    } else {
-      resolvedCustomerId = makeId('cust');
-      const history: CustomerAddressEntry[] = cleanAddress
-        ? [
-            {
-              address: cleanAddress,
-              recordedAt: nowIso,
-              note: 'Recorded on first invoice',
-            },
-          ]
-        : [];
-      tx.set(doc(db, 'customers', resolvedCustomerId), {
-        ownerId: uid,
-        name: cleanName,
-        phone: cleanPhone,
-        email: cleanEmail,
-        currentAddress: cleanAddress,
-        addressHistory: history,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-
-    // 3. Create Invoice
-    const subtotal =
-      Math.round(
-        resolvedLines.reduce((sum, l) => sum + l.quantity * l.price, 0) * 100
-      ) / 100;
-    const safeVatRate = Math.round(vatRate * 100) / 100;
-    const vat = Math.round(subtotal * (safeVatRate / 100) * 100) / 100;
-    const total = Math.round((subtotal + vat) * 100) / 100;
-    // Quick Sale takes cash against a displayed quote. Validate against
-    // live inventory prices before this transaction can commit any writes.
-    if (body.expectedTotal !== undefined && (
-      !Number.isFinite(body.expectedTotal) || body.expectedTotal <= 0 ||
-      body.expectedTotal > 2_000_000_000 ||
-      Math.round(body.expectedTotal * 100) !== Math.round(total * 100)
-    )) {
-      throw Object.assign(new Error('Quick Sale total changed.'), {
-        code: 'shonchoy/quick-sale-total-changed',
-      });
-    }
-    const prefix = sanitizeInvoicePrefix(state.invoicePrefix);
-    const storedSequence = counterSnap.exists()
-      ? safeInt(Number(counterSnap.data().value), 0, INVOICE_SEQUENCE_MAX)
-      : 0;
-    // Seed a missing (or zero) counter from the stored ledger, then refuse a
-    // number that already exists. A counter behind the ledger jumps past it.
-    let sequence =
-      storedSequence > 0 ? storedSequence + 1 : (await storedInvoiceSequence(uid)) + 1;
-    if (await invoiceNumberTaken(uid, `${prefix}-${INVOICE_SEQUENCE_BASE + sequence}`)) {
-      sequence = Math.max(sequence, await storedInvoiceSequence(uid)) + 1;
-      if (await invoiceNumberTaken(uid, `${prefix}-${INVOICE_SEQUENCE_BASE + sequence}`)) {
-        throw new Error('Could not allocate a free invoice number. Please try again.');
-      }
-    }
-    if (sequence > INVOICE_SEQUENCE_MAX) {
-      throw new Error('This shop has reached the invoice number limit.');
-    }
-    const invoiceNumber = `${prefix}-${INVOICE_SEQUENCE_BASE + sequence}`;
-    const invoiceId = makeId('inv');
-
-    const isPaid = Boolean(body.paid);
-    const paymentMethod: PaymentMethod | '' = isPaid
-      ? body.paymentMethod || 'cash'
-      : '';
-
-    tx.set(counterRef, { value: sequence, updatedAt: serverTimestamp() });
-    tx.set(doc(db, 'invoices', invoiceId), {
-      ownerId: uid,
-      invoiceNumber,
-      customerId: resolvedCustomerId,
-      customerName: cleanName,
-      customerPhone: resolvedPhone,
-      customerAddress: resolvedAddress,
-      items: resolvedLines,
-      subtotal,
-      vatRate: safeVatRate,
-      vat,
-      total,
-      paid: isPaid,
-      paymentMethod,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    if (retryKey) {
-      tx.set(doc(db, 'users', uid, 'invoiceKeys', retryKey), { invoiceId });
-    }
-
-    // 4. Optional immediate Payment
-    if (isPaid && paymentMethod) {
-      const txnId = body.transactionId?.trim()
-        ? body.transactionId.trim().slice(0, 64).toUpperCase()
-        : `${paymentMethod.slice(0, 3).toUpperCase()}-${crypto
-            .randomUUID()
-            .slice(0, 8)
-            .toUpperCase()}`;
-
-      if (state.payments.some((p) => p.transactionId === txnId)) {
-        throw new Error('A payment with this Transaction ID already exists.');
-      }
-
-      tx.set(doc(db, 'payments', makeId('pay')), {
-        ownerId: uid,
-        invoiceId,
-        invoiceNumber,
-        customerName: cleanName,
-        method: paymentMethod,
-        transactionId: txnId,
-        amount: total,
-        status: 'completed',
-        createdAt: serverTimestamp(),
-      });
-    }
-
-    return {
-      id: invoiceId,
-      invoiceNumber,
-      customerId: resolvedCustomerId,
-      customerName: cleanName,
-      customerPhone: resolvedPhone || undefined,
-      customerEmail: resolvedEmail || undefined,
-      customerAddress: resolvedAddress || undefined,
-      items: resolvedLines,
-      subtotal,
-      vatRate: safeVatRate,
-      vat,
-      total,
-      paid: isPaid,
-      paymentMethod: paymentMethod || undefined,
-      createdAt: nowIso,
-    };
+  }
+  const optional = (value: string | undefined, max: number) => {
+    const cleaned = (value || '').trim().slice(0, max);
+    return cleaned || undefined;
+  };
+  const created = await ledgerPost<Record<string, unknown>>(uid, '/sales', {
+    requestId: requestId.slice(0, 128),
+    ...(body.customerId ? { customerId: body.customerId } : {}),
+    customerName: cleanName,
+    ...(optional(body.customerPhone, 40) ? { customerPhone: optional(body.customerPhone, 40) } : {}),
+    ...(optional(body.customerEmail, 254) ? { customerEmail: optional(body.customerEmail, 254) } : {}),
+    ...(optional(body.customerAddress, 300) ? { customerAddress: optional(body.customerAddress, 300) } : {}),
+    items: toLedgerLines(body.items),
+    vatRate: body.vatRate,
+    paid: body.paid,
+    ...(body.paid ? { paymentMethod: body.paymentMethod || 'cash' } : {}),
+    ...(body.paid && optional(body.transactionId, 64) ? { transactionId: optional(body.transactionId, 64) } : {}),
+    ...(body.expectedTotal !== undefined ? { expectedTotal: body.expectedTotal } : {}),
   });
+  return invoiceFromRecord(String(created.id || ''), created);
 }
 
 /**
- * Deletes an invoice that has no money recorded against it and restores the
- * stock it decremented, in one transaction. Receipts are permanent: an invoice
- * with any payment (including one paid at sale time) keeps its receipts and
- * cannot be deleted from the browser. The rules enforce the same payment guard.
+ * Cancels an invoice with a numbered credit note (CN-1001, ...). Invoices are
+ * never deleted: the server keeps the invoice and its receipts, restocks every
+ * line, and records the refund method for any money collected.
  */
-export async function deleteInvoiceWithoutPayments(
-  invoice: Invoice,
-  payments: Payment[]
-): Promise<void> {
-  if (invoice.paid || (invoice.amountPaid ?? 0) > 0 || payments.some((p) => p.invoiceId === invoice.id)) {
-    throw Object.assign(
-      new Error('This invoice has a recorded payment, so it cannot be deleted. Receipts are kept for the books.'),
-      { code: 'shonchoy/invoice-has-payments' }
-    );
-  }
-  try {
-    await runTransaction(db, async (tx) => {
-      const invoiceRef = doc(db, 'invoices', invoice.id);
-      const snap = await tx.get(invoiceRef);
-      if (!snap.exists()) return;
-
-      const data = snap.data();
-      if (data.paid || Number(data.amountPaid || 0) > 0) {
-        throw Object.assign(
-          new Error('This invoice has a recorded payment, so it cannot be deleted. Receipts are kept for the books.'),
-          { code: 'shonchoy/invoice-has-payments' }
-        );
-      }
-
-      const restoreByItem = new Map<string, number>();
-      for (const line of Array.isArray(data.items) ? data.items : []) {
-        const itemId = String(line?.itemId || '');
-        const qty = Math.trunc(Number(line?.quantity));
-        if (!itemId || !Number.isFinite(qty) || qty <= 0) {
-          throw new Error('This invoice has an incomplete line, so stock cannot be restored safely.');
-        }
-        restoreByItem.set(itemId, (restoreByItem.get(itemId) || 0) + qty);
-      }
-
-      const inventory = new Map<string, number>();
-      for (const [itemId, restore] of restoreByItem) {
-        const itemSnap = await tx.get(doc(db, 'items', itemId));
-        if (!itemSnap.exists()) {
-          throw Object.assign(
-            new Error('An inventory item from this invoice is missing, so stock cannot be restored.'),
-            { code: 'shonchoy/stock-restore-missing-item' }
-          );
-        }
-        const current = Math.trunc(Number(itemSnap.data().quantity));
-        if (!Number.isFinite(current) || current < 0) {
-          throw new Error('Stock for a restored item is not a valid quantity.');
-        }
-        inventory.set(itemId, current + restore);
-      }
-
-      // Firestore requires every transaction read to precede its first write.
-      for (const [itemId, quantity] of inventory) {
-        tx.update(doc(db, 'items', itemId), {
-          quantity,
-          updatedAt: serverTimestamp(),
-        });
-      }
-      tx.delete(invoiceRef);
-    });
-  } catch (error) {
-    if ((error as { code?: string })?.code === 'shonchoy/invoice-has-payments'
-      || (error as { code?: string })?.code === 'shonchoy/stock-restore-missing-item') {
-      throw error;
-    }
-    handleFirestoreError(error, OperationType.DELETE, `invoices/${invoice.id}`);
-  }
+export async function cancelInvoiceWithCreditNote(
+  uid: string,
+  body: { invoiceId: string; reason: string; refundMethod?: PaymentMethod; requestId: string }
+): Promise<CreditNote> {
+  const created = await ledgerPost<Record<string, unknown>>(uid, `/invoices/${encodeURIComponent(body.invoiceId)}/cancel`, {
+    requestId: body.requestId,
+    reason: body.reason.trim().slice(0, 300),
+    ...(body.refundMethod ? { refundMethod: body.refundMethod } : {}),
+  });
+  return creditNoteFromRecord(String(created.id || ''), created);
 }
 
+/**
+ * Records a payment through the server ledger, keyed by the Transaction ID:
+ * a repeat of the same receipt is a no-op, a different receipt reusing the ID
+ * is refused, and the amount is capped at the remaining due in poisha.
+ */
 export async function recordPaymentAtomic(
   uid: string,
-  state: { invoices: Invoice[]; payments: Payment[] },
-  body: {
-    invoiceId: string;
-    method: PaymentMethod;
-    transactionId: string;
-    amount: number;
-  }
+  _state: { invoices: Invoice[]; payments: Payment[] },
+  body: { invoiceId: string; method: PaymentMethod; transactionId: string; amount: number }
 ): Promise<void> {
-  const cleanTxn = body.transactionId.trim().slice(0, 64).toUpperCase();
-  if (!cleanTxn) throw new Error('Transaction ID is required.');
-  const amount = Math.round(body.amount * 100) / 100;
+  const transactionId = body.transactionId.trim().slice(0, 64);
+  const amount = Number(body.amount);
+  if (!transactionId) throw new Error('Enter a valid Transaction ID.');
   if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter a positive payment amount.');
-
-  function checkReplay(prior: { invoiceId: string; amount: number; method: string }) {
-    if (prior.invoiceId !== body.invoiceId || prior.amount !== amount || prior.method !== body.method) {
-      throw new Error('A different payment already uses this Transaction ID.');
-    }
-  }
-
-  const historic = state.payments.find((payment) => payment.transactionId === cleanTxn);
-  if (historic) return checkReplay(historic);
-
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(cleanTxn));
-  const key = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-  const marker = doc(db, 'users', uid, 'paymentKeys', key);
-  const invoiceRef = doc(db, 'invoices', body.invoiceId);
-  const paymentId = makeId('pay');
-  try {
-    await runTransaction(db, async (tx) => {
-      const prior = await tx.get(marker);
-      if (prior.exists()) {
-        const receipt = prior.data();
-        return checkReplay({ invoiceId: receipt.invoiceId, amount: receipt.amount, method: receipt.method });
-      }
-      const snap = await tx.get(invoiceRef);
-      if (!snap.exists()) throw new Error('Invoice not found.');
-      const invoice = snap.data();
-      if (invoice.paid) {
-        throw Object.assign(new Error('This invoice is already marked as paid.'), {
-          code: 'shonchoy/invoice-settled',
-        });
-      }
-      // Work in whole poisha. A receipt may never take the invoice past its total.
-      const dueCents = Math.round(invoice.total * 100) - Math.round((invoice.amountPaid ?? 0) * 100);
-      if (Math.round(amount * 100) > dueCents) {
-        const remaining = Math.max(0, dueCents) / 100;
-        throw Object.assign(
-          new Error(`The payment is more than the ৳${remaining.toFixed(2)} still due on this invoice.`),
-          { code: 'shonchoy/payment-exceeds-due', details: { due: remaining } }
-        );
-      }
-      const amountPaid = (Math.round((invoice.amountPaid ?? 0) * 100) + Math.round(amount * 100)) / 100;
-      const paid = Math.round(amountPaid * 100) >= Math.round(invoice.total * 100);
-      tx.update(invoiceRef, {
-        amountPaid, paid, lastPaymentId: paymentId,
-        paymentMethod: paid ? body.method : '', updatedAt: serverTimestamp(),
-      });
-      const receipt = { invoiceId: body.invoiceId, method: body.method, amount };
-      tx.set(marker, { ...receipt, paymentId });
-      tx.set(doc(db, 'payments', paymentId), {
-        ...receipt, ownerId: uid, invoiceNumber: invoice.invoiceNumber,
-        customerName: invoice.customerName, transactionId: cleanTxn,
-        status: 'completed', createdAt: serverTimestamp(),
-      });
-    });
-  } catch (error) {
-    // A concurrent commit can create the marker before this transaction reaches
-    // its create-only write. Confirm the winner from the server, not the cache.
-    if ((error as { code?: string } | null)?.code !== 'permission-denied') throw error;
-    const committed = await getDocFromServer(marker).catch(() => undefined);
-    if (!committed?.exists()) throw error;
-    const receipt = committed.data();
-    checkReplay({ invoiceId: receipt.invoiceId, amount: receipt.amount, method: receipt.method });
-  }
+  await ledgerPost(uid, '/payments', { invoiceId: body.invoiceId, method: body.method, transactionId, amount });
 }
+

@@ -15,7 +15,7 @@ function shop(items = [{ id: 'rice', quantity: 5, price: 250 }], profile = { def
 }
 // PR A: a bare repeated name is ambiguous, so each default buyer is distinct.
 let buyer = 0;
-const sale = (overrides = {}) => ({ customerName: `Synthetic ${++buyer}`, items: [{ itemId: 'rice', quantity: 1 }], paid: false, ...overrides });
+const sale = (overrides = {}) => ({ requestId: `req-${crypto.randomUUID()}`, customerName: `Synthetic ${++buyer}`, items: [{ itemId: 'rice', quantity: 1 }], paid: false, ...overrides });
 const rows = (store, c) => store.list(c).map(({ id, data }) => ({ id, ...data })).filter((r) => r.ownerId === uid);
 const ledgerOf = (store) => ({
   invoices: rows(store, 'invoices'), payments: rows(store, 'payments'), creditNotes: rows(store, 'creditNotes'),

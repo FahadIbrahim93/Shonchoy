@@ -6,7 +6,7 @@ import { ZodError } from 'zod';
 import { GoogleGenAI } from '@google/genai';
 import { restoreLedger, RestoreConflict } from './restoreLedger.ts';
 import {
-  createFirestoreRateLimitStore, createRateLimiter, securityHeaders,
+  createFirestoreRateLimitStore, createRateLimiter, safeErrorFields, securityHeaders, uidHash,
   type RateLimitFailPolicy, type RateLimitStore,
 } from './httpGuards.ts';
 import { adminLedgerStore } from './ledger/adminStore.ts';
@@ -25,6 +25,8 @@ export interface AppDeps {
   /** Rate-limit counters; defaults to Firestore `rateLimits` on db(). */
   rateLimitStore?: RateLimitStore;
   now?: () => number;
+  /** Limiter store timeout; defaults to RATE_LIMIT_TIMEOUT_MS (tests shorten it). */
+  rateLimitTimeoutMs?: number;
   log?: (entry: Record<string, unknown>) => void;
 }
 
@@ -131,6 +133,7 @@ export async function createApp(options: AppOptions = {}) {
       store: { consume: (input) => limiterStoreFor().consume(input) },
       key: (req) => (req as AuthRequest).user?.uid,
       now: deps.now,
+      timeoutMs: deps.rateLimitTimeoutMs,
       log,
     });
   };
@@ -183,6 +186,7 @@ export async function createApp(options: AppOptions = {}) {
     } catch (error) {
       if (error instanceof ZodError) return res.status(400).json({error: 'Invalid backup at ' + error.issues[0].path.join('.')});
       if (error instanceof RestoreConflict) return res.status(409).json({error: error.message});
+      log({ severity: 'ERROR', event: 'restore-failed', uidHash: uidHash(req.user.uid), ...safeErrorFields(error) });
       return res.status(409).json({error: 'Restore could not commit. Check database access, backup size and record conflicts.'});
     }
   });
@@ -238,7 +242,7 @@ export async function createApp(options: AppOptions = {}) {
 
       return res.json({ answer: response.text ?? '' });
     } catch (err) {
-      console.error('Gemini assistant error:', err);
+      log({ severity: 'ERROR', event: 'advisor-failed', uidHash: uidHash(req.user.uid), ...safeErrorFields(err) });
       return res.status(502).json({
         error: 'Unable to generate AI insights right now. Please try again shortly.',
       });

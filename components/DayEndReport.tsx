@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { CalendarCheck, Download } from 'lucide-react';
-import type { Invoice, Locale, Payment } from '../types';
+import type { CreditNote, Invoice, Locale, Payment } from '../types';
 import { formatBDT, TRANSLATIONS } from '../i18n';
 import {
   buildDayEndReport,
@@ -21,15 +21,16 @@ interface DayEndReportProps {
   locale: Locale;
   invoices: Invoice[];
   payments: Payment[];
+  creditNotes?: CreditNote[];
 }
 
-export const DayEndReport: React.FC<DayEndReportProps> = ({ locale, invoices, payments }) => {
+export const DayEndReport: React.FC<DayEndReportProps> = ({ locale, invoices, payments, creditNotes = [] }) => {
   const t = TRANSLATIONS[locale];
   const todayStr = dhakaDay(new Date());
   const [day, setDay] = useState(todayStr);
   const isToday = day === todayStr;
 
-  const report = useMemo(() => buildDayEndReport(day, invoices, payments), [day, invoices, payments]);
+  const report = useMemo(() => buildDayEndReport(day, invoices, payments, creditNotes), [day, invoices, payments, creditNotes]);
 
   const handleDownload = () => {
     const blob = new Blob([dayEndCsv(report, isToday)], { type: 'text/csv;charset=utf-8;' });
@@ -111,7 +112,40 @@ export const DayEndReport: React.FC<DayEndReportProps> = ({ locale, invoices, pa
           </div>
         ))}
       </div>
-      {report.invoiceCount === 0 && report.paymentCount === 0 && (
+      {report.creditNoteCount > 0 && (
+        <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-3" data-testid="day-end-credit-notes">
+          <h3 className="text-xs font-semibold text-amber-900">
+            {locale === 'bn' ? 'ক্রেডিট নোট (বাতিল)' : 'Credit notes (cancellations)'}
+            {' '}<span className="tabular-nums">({report.creditNoteCount})</span>
+          </h3>
+          <ul className="space-y-1">
+            {report.creditNotes.map((note) => (
+              <li key={note.id} className="flex min-w-0 flex-wrap justify-between gap-x-2 text-xs text-amber-950">
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {note.number} · {locale === 'bn' ? 'ইনভয়েস' : 'Invoice'} {note.invoiceNumber}
+                  {note.collected > 0 && note.refundMethod ? ` · ${locale === 'bn' ? 'ফেরত' : 'refund'} ${PAYMENT_VIEW_METHODS[locale][note.refundMethod]}` : ''}
+                </span>
+                <span className="font-mono tabular-nums">−{formatBDT(note.total)}</span>
+              </li>
+            ))}
+          </ul>
+          <dl className="grid grid-cols-1 gap-1 text-xs text-amber-950 sm:grid-cols-3">
+            <div className="flex min-w-0 flex-wrap justify-between gap-x-2 sm:block" data-testid="day-end-net-sales">
+              <dt>{locale === 'bn' ? 'নিট বিক্রি' : 'Net sales'}</dt>
+              <dd className="font-mono font-semibold tabular-nums [overflow-wrap:anywhere]">{formatBDT(report.netSalesTotal)}</dd>
+            </div>
+            <div className="flex min-w-0 flex-wrap justify-between gap-x-2 sm:block" data-testid="day-end-refunded">
+              <dt>{locale === 'bn' ? 'ফেরত দেওয়া' : 'Refunded'}</dt>
+              <dd className="font-mono font-semibold tabular-nums [overflow-wrap:anywhere]">{formatBDT(report.refundedTotal)}</dd>
+            </div>
+            <div className="flex min-w-0 flex-wrap justify-between gap-x-2 sm:block" data-testid="day-end-drawer-cash">
+              <dt>{locale === 'bn' ? 'ক্যাশ ড্রয়ারে থাকার কথা' : 'Cash expected in drawer'}</dt>
+              <dd className="font-mono font-semibold tabular-nums [overflow-wrap:anywhere]">{formatBDT(report.drawerCash)}</dd>
+            </div>
+          </dl>
+        </div>
+      )}
+      {report.invoiceCount === 0 && report.paymentCount === 0 && report.creditNoteCount === 0 && (
         <p className="text-xs text-slate-500">{t.dayEndEmpty}</p>
       )}
       <p className="text-xs text-slate-600">{t.dayEndDueNote}</p>

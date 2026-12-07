@@ -88,7 +88,7 @@ test('no sequence of payments collects more than the total', async () => {
     const store = new MemoryLedgerStore();
     store.seed('users/s', { defaultVatRate: 0 });
     store.seed('items/x', { ownerId: 's', name: 'x', sku: 'X', quantity: 1, price: pricePoisha / 100 });
-    const inv = await createSale(store, 's', { customerName: 'P', items: [{ itemId: 'x', quantity: 1 }], paid: false });
+    const inv = await createSale(store, 's', { requestId: `prop-${run}`, customerName: 'P', items: [{ itemId: 'x', quantity: 1 }], paid: false });
     let accepted = 0;
     const attempts = 1 + r(8);
     for (let i = 0; i < attempts; i++) {

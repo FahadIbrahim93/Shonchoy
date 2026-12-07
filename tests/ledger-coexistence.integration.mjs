@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
-import { registerHooks } from 'node:module';
 import { initializeApp, deleteApp } from 'firebase/app';
-import { getFirestore, connectFirestoreEmulator, terminate } from 'firebase/firestore';
+import { getFirestore, connectFirestoreEmulator, doc, runTransaction, serverTimestamp, terminate } from 'firebase/firestore';
 import { initializeApp as adminApp, deleteApp as deleteAdmin } from 'firebase-admin/app';
 import { getFirestore as adminStore, Timestamp } from 'firebase-admin/firestore';
 import { adminLedgerStore } from '../server/ledger/adminStore.ts';
 import { createSale } from '../server/ledger/ledger.ts';
 import { cancelInvoice } from '../server/ledger/corrections.ts';
 
-// B-1 is additive and the browser rules are unchanged, so both write paths can
-// meet on the same shop. Main's browser delete (#32) restores stock; it must
-// never restock an invoice the server already cancelled (a double restock).
-// The unchanged rules refuse it because a server-touched item carries
-// server-only fields, so the whole browser transaction aborts.
+// B-1 added the server path next to main's browser writes; B-2 closes the
+// browser side. An old client still running #32's delete-with-restock must
+// never restock an invoice (cancelled by the server or open): the B-2 rules
+// deny every client invoice delete and every client quantity write, so the
+// whole browser transaction aborts and nothing changes. The transaction below
+// is #32's deleteInvoiceWithoutPayments (b77b022) verbatim in its writes;
+// the browser store no longer ships it.
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 assert.match(host ?? '', /^127\.0\.0\.1:\d+$/, 'A disposable loopback emulator is required.');
 const projectId = 'demo-shonchoy';
@@ -25,19 +26,27 @@ const uid = 'coexist' + crypto.randomUUID().replaceAll('-', '').slice(0, 20);
 const client = initializeApp({ projectId, apiKey: 'demo', appId: 'demo' }, uid);
 const clientDb = getFirestore(client);
 connectFirestoreEmulator(clientDb, '127.0.0.1', Number(host.split(':')[1]), { mockUserToken: { sub: uid, email_verified: true } });
-globalThis.coexistFixture = { db: clientDb, auth: {}, OperationType: {}, handleFirestoreError(e) { throw e; } };
-registerHooks({ resolve(spec, ctx, next) {
-  if (spec === './firebase' && ctx.parentURL?.endsWith('firestoreStore.ts')) return {
-    url: 'data:text/javascript,export const {db,auth,OperationType,handleFirestoreError}=globalThis.coexistFixture', shortCircuit: true };
-  return next(spec, ctx);
-} });
-const browser = await import('../services/firestoreStore.ts');
 after(async () => { await terminate(clientDb); await deleteApp(client); await deleteAdmin(admin); });
 
-const qty = async (id) => (await db.doc(`items/${id}`).get()).get('quantity');
-const invoiceFor = async (id) => ({ id, ...(await db.doc(`invoices/${id}`).get()).data(), paid: false, amountPaid: 0 });
+// #32 (b77b022) services/firestoreStore.ts deleteInvoiceWithoutPayments: read
+// the invoice and its items, write quantity + updatedAt back, delete the invoice.
+async function oldBrowserDeleteWithRestock(invoiceId) {
+  await runTransaction(clientDb, async (tx) => {
+    const invoiceRef = doc(clientDb, 'invoices', invoiceId);
+    const snap = await tx.get(invoiceRef);
+    if (!snap.exists()) return;
+    const restore = new Map();
+    for (const line of snap.data().items) restore.set(line.itemId, (restore.get(line.itemId) || 0) + line.quantity);
+    const next = new Map();
+    for (const [itemId, qty] of restore) next.set(itemId, (await tx.get(doc(clientDb, 'items', itemId))).data().quantity + qty);
+    for (const [itemId, quantity] of next) tx.update(doc(clientDb, 'items', itemId), { quantity, updatedAt: serverTimestamp() });
+    tx.delete(invoiceRef);
+  });
+}
 
-test('main\'s browser delete cannot restock a server-cancelled invoice or a server-touched item; nothing changes', async () => {
+const qty = async (id) => (await db.doc(`items/${id}`).get()).get('quantity');
+
+test('main\'s browser delete cannot restock a server-cancelled invoice or an open one; nothing changes', async () => {
   const now = Timestamp.now();
   await db.doc(`users/${uid}`).set({ uid, invoicePrefix: 'INV-2026', defaultVatRate: 0, createdAt: now, updatedAt: now });
   const itemId = `rice-${uid}`;
@@ -50,7 +59,7 @@ test('main\'s browser delete cannot restock a server-cancelled invoice or a serv
   const movementsBefore = (await db.collection('stockMovements').where('ownerId', '==', uid).get()).size;
 
   for (const id of [cancelled.id, open.id]) {
-    await assert.rejects(browser.deleteInvoiceWithoutPayments(await invoiceFor(id), []), (e) => e.code === 'permission-denied');
+    await assert.rejects(oldBrowserDeleteWithRestock(id), (e) => e.code === 'permission-denied');
     assert.equal((await db.doc(`invoices/${id}`).get()).exists, true, 'the invoice is kept');
   }
   assert.equal(await qty(itemId), 4, 'no double restock');

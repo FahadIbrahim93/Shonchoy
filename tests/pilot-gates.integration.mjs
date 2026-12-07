@@ -24,6 +24,15 @@ import {
 import { restoreLedger } from '../server/restoreLedger.ts';
 import { collected, due } from '../services/invoiceBalance.ts';
 import { invoiceCsvDate } from '../services/invoiceDates.ts';
+import { buildBackupExport } from '../services/backupExport.ts';
+import { startEmulatorLedger } from './emulator-ledger.mjs';
+
+// B-2: every sale, receipt, stock count and item creation goes through the
+// server ledger API (Admin SDK on the same emulator project), called by each
+// session's browser store. Gate 2's settled refusal is the stable code
+// shonchoy/invoice-settled; gate 3's cross-shop store calls fail with
+// shonchoy/not-found while the direct-Firestore denials stay; gate 4's restore
+// is unchanged and its follow-up sale goes through the destination's server.
 
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 assert.match(host ?? '', /^127\.0\.0\.1:\d+$/, 'A disposable loopback emulator is required.');
@@ -47,6 +56,14 @@ registerHooks({ resolve(spec, ctx, next) {
 
 const opened = [];
 const admins = [];
+const ledgers = new Map();
+// One ledger server per emulator project; `bind` points the browser client at it.
+async function ledgerFor(project) {
+  if (!ledgers.has(project)) ledgers.set(project, await startEmulatorLedger('pilot', project));
+  const server = ledgers.get(project);
+  server.bind();
+  return server;
+}
 const sha = (value) => createHash('sha256').update(value).digest('hex');
 const sequenceOf = (n) => Number(/(\d+)$/.exec(n || '')?.[1] ?? Number.NaN);
 const rand = () => crypto.randomUUID().replaceAll('-', '').slice(0, 20);
@@ -97,7 +114,10 @@ async function shop(label, { sessions = 1, project = projectId, uid: fixedUid, e
     client.store = store;
     clients.push(client);
   }
+  await ledgerFor(project);
   await clients[0].store.ensureUserProfile({ uid, email });
+  // VAT is the shop's Settings rate (B-2); the gate fixtures sell at 0%.
+  await clients[0].store.updateUserBusinessProfile(uid, { defaultVatRate: 0 });
   const own = (name, c = clients[0]) => getDocs(query(collection(c.db, name), where('ownerId', '==', uid)));
   const snapshot = async (c = clients[0], { serverOnly = false } = {}) => {
     const rows = async (name) => {
@@ -147,13 +167,14 @@ function subscribed(owner) {
     const stop = owner.store.subscribeOwnerStore(owner.uid, {
       onProfile: (v) => { state.profile = v; done(); }, onItems: (v) => { state.items = v; done(); },
       onCustomers: (v) => { state.customers = v; done(); }, onInvoices: (v) => { state.invoices = v; done(); },
-      onPayments: (v) => { state.payments = v; done(); }, onError: (e) => { stop(); reject(e); },
+      onPayments: (v) => { state.payments = v; done(); }, onCreditNotes: (v) => { state.creditNotes = v; done(); },
+      onError: (e) => { stop(); reject(e); },
     });
     // Listeners can answer from the local cache first; settle on the state that
     // stays unchanged once the server snapshots have arrived.
     let timer;
     function done() {
-      if (!['profile', 'items', 'customers', 'invoices', 'payments'].every((k) => state[k])) return;
+      if (!['profile', 'items', 'customers', 'invoices', 'payments', 'creditNotes'].every((k) => state[k])) return;
       clearTimeout(timer);
       timer = setTimeout(() => { stop(); resolve(state); }, 750);
     }
@@ -193,6 +214,7 @@ async function closeClient(client) {
 test.after(async () => {
   if (process.env.PILOT_GATES_EVIDENCE) writeFileSync(process.env.PILOT_GATES_EVIDENCE, JSON.stringify(evidence, null, 2));
   for (const c of [...opened]) await withinGateDeadline('Global Firestore cleanup', () => closeClient(c));
+  for (const server of ledgers.values()) await server.close();
   for (const a of admins) await deleteAdmin(a);
 });
 
@@ -307,7 +329,7 @@ test('gate 2: BDT 1,000 invoice, 400 + retry + 600, and the existing reports agr
   assert.deepEqual(row.payments, ['G2-FIRST 400', 'G2-SECOND 600']);
   assert.deepEqual([row.overviewCollected, row.overviewUnpaid], [1000, 0]);
   assert.deepEqual(row.csvRows.map((r) => [r.number, r.total, r.status]), [[invoice.invoiceNumber, '1000.00', 'Paid']]);
-  await assert.rejects(pay({ invoices: [], payments: [] }, 'G2-THIRD', 1), /already marked as paid/);
+  await assert.rejects(pay({ invoices: [], payments: [] }, 'G2-THIRD', 1), { code: 'shonchoy/invoice-settled', message: /already marked as paid/ });
 
   // This uses the same CSV date function as InvoicesView; a 00:30 Dhaka
   // sale must retain its selected local ledger day, not the previous UTC day.
@@ -336,10 +358,12 @@ test('gate 3: fresh shops start empty and cannot reach each other', async () => 
     const item = await addItem(owner, { name: 'Gate 3 item', sku: 'G3-ITEM', quantity: 4, price: 250 });
     const inv = await owner.store.createInvoiceAtomic(owner.uid, await owner.snapshot(), {
       customerName: 'Gate 3 customer', items: [{ itemId: item.id, quantity: 2 }], vatRate: 0, paid: false,
+      requestId: crypto.randomUUID(),
     });
     await owner.store.recordPaymentAtomic(owner.uid, { invoices: [], payments: [] },
       { invoiceId: inv.id, method: 'cash', transactionId: 'G3-PAY', amount: 100 });
-    await owner.store.updateInventoryItem(item.id, { quantity: 3 });
+    // A stock count through the server (browser quantity writes are denied).
+    await owner.store.adjustInventoryCount(owner.uid, { id: item.id, quantity: 2 }, 3);
     const state = await owner.snapshot();
     assert.equal(state.invoices.length, 1);
     assert.equal(state.invoices[0].invoiceNumber, 'INV-2026-1001');
@@ -363,10 +387,16 @@ test('gate 3: fresh shops start empty and cannot reach each other', async () => 
     await assert.rejects(getDoc(doc(me.db, 'users', other.uid, 'counters', 'invoice')), denied);
     await assert.rejects(setDoc(doc(me.db, 'users', other.uid, 'counters', 'invoice'), { value: 50, updatedAt: serverTimestamp() }), denied);
     // Selling the other shop's stock through the real service fails and writes nothing.
+    const notFound = { code: 'shonchoy/not-found' };
     await assert.rejects(me.store.createInvoiceAtomic(me.uid, { items: [{ id: theirs.item, quantity: 4, name: 'x', sku: 'x', price: 1 }],
-      customers: [], invoices: [], payments: [] }, { customerName: 'Cross shop', items: [{ itemId: theirs.item, quantity: 1 }], vatRate: 0, paid: false }));
+      customers: [], invoices: [], payments: [] }, { customerName: 'Cross shop', items: [{ itemId: theirs.item, quantity: 1 }], vatRate: 0, paid: false,
+      requestId: crypto.randomUUID() }), notFound);
     await assert.rejects(me.store.recordPaymentAtomic(me.uid, { invoices: [], payments: [] },
-      { invoiceId: theirs.invoice, method: 'cash', transactionId: 'G3-CROSS', amount: 1 }));
+      { invoiceId: theirs.invoice, method: 'cash', transactionId: 'G3-CROSS', amount: 1 }), notFound);
+    await assert.rejects(me.store.adjustInventoryCount(me.uid, { id: theirs.item, quantity: 3 }, 99), notFound);
+    await assert.rejects(me.store.cancelInvoiceWithCreditNote(me.uid, { invoiceId: theirs.invoice, reason: 'cross shop', refundMethod: 'cash', requestId: crypto.randomUUID() }), notFound);
+    await assert.rejects(me.store.archiveInventoryItem(me.uid, theirs.item), notFound);
+    await assert.rejects(me.store.archiveCustomerRecord(me.uid, theirs.customer), notFound);
   }
   for (const owner of [a, b]) {
     const state = await owner.snapshot();
@@ -383,21 +413,22 @@ test('gate 4: export, restore into a separate empty shop, reconcile, then sell a
   const oil = await addItem(source, { name: 'Gate 4 oil', sku: 'G4-OIL', quantity: 5, price: 500 });
   const first = await source.store.createInvoiceAtomic(source.uid, await source.snapshot(), {
     customerName: 'Gate 4 customer A', items: [{ itemId: rice.id, quantity: 4 }], vatRate: 0, paid: false,
+    requestId: crypto.randomUUID(),
   });
   await source.store.recordPaymentAtomic(source.uid, { invoices: [], payments: [] },
     { invoiceId: first.id, method: 'cash', transactionId: 'G4-A1', amount: 400 });
   const second = await source.store.createInvoiceAtomic(source.uid, await source.snapshot(), {
     customerName: 'Gate 4 customer B', items: [{ itemId: oil.id, quantity: 2 }], vatRate: 0, paid: true, paymentMethod: 'bkash',
-    transactionId: 'G4-B1',
+    transactionId: 'G4-B1', requestId: crypto.randomUUID(),
   });
   // The Account screen export (AccountView handleExportBackup) built from the app's subscribed state.
   const state = await subscribed(source);
-  const backup = JSON.parse(JSON.stringify({
-    exportedAt: new Date().toISOString(), businessProfile: state.profile,
-    summary: { itemsCount: state.items.length, customersCount: state.customers.length,
-      invoicesCount: state.invoices.length, paymentsCount: state.payments.length },
-    items: state.items, customers: state.customers, invoices: state.invoices, payments: state.payments,
-  }));
+  // B-2: the export is schema v2 (services/backupExport.ts), as AccountView builds it.
+  const backup = JSON.parse(JSON.stringify(buildBackupExport({
+    profile: state.profile, items: state.items, customers: state.customers,
+    invoices: state.invoices, payments: state.payments, creditNotes: state.creditNotes,
+  })));
+  assert.equal(backup.schemaVersion, 2);
   const ledger = (s) => ({
     counts: [s.items.length, s.customers.length, s.invoices.length, s.payments.length],
     numbers: s.invoices.map((i) => i.invoiceNumber).sort(),
@@ -434,6 +465,8 @@ test('gate 4: export, restore into a separate empty shop, reconcile, then sell a
   assert.deepEqual(await restoreLedger(destDb, source.uid, backup), { restored: false });
 
   const dest = await shop('gate4dest', { project: destProject, uid: source.uid, email: source.email });
+  // The follow-up sale goes through a ledger server on the destination project.
+  await ledgerFor(destProject);
   const restored = await subscribed(dest);
   const afterRestore = ledger(restored);
   assert.deepEqual(afterRestore, before, 'the restored shop must reconcile with the export');

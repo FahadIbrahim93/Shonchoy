@@ -11,7 +11,7 @@ import {
   MapPin,
   Phone,
   Search,
-  Trash2,
+  Archive,
   X,
 } from 'lucide-react';
 import type { Customer, Invoice, Locale } from '../types';
@@ -23,7 +23,7 @@ interface CustomersViewProps {
   invoices: Invoice[];
   onOpenAdd: () => void;
   onEditCustomer: (customer: Customer) => void;
-  onDeleteCustomer: (id: string) => void;
+  onArchiveCustomer: (id: string) => void;
   onSelectInvoice: (invoice: Invoice) => void;
 }
 
@@ -33,7 +33,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   invoices,
   onOpenAdd,
   onEditCustomer,
-  onDeleteCustomer,
+  onArchiveCustomer,
   onSelectInvoice,
 }) => {
   const t = TRANSLATIONS[locale];
@@ -229,12 +229,13 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                               if (selectedCustomerId === c.id) {
                                 setSelectedCustomerId(null);
                               }
-                              onDeleteCustomer(c.id);
+                              onArchiveCustomer(c.id);
                             }}
-                            title={t.delete}
+                            title={locale === 'bn' ? 'আর্কাইভ করুন' : 'Archive customer'}
+                            aria-label={locale === 'bn' ? 'আর্কাইভ করুন' : 'Archive customer'}
                             className="p-1.5 text-slate-400 hover:text-red-600 rounded-md hover:bg-slate-100"
                           >
-                            <Trash2 size={14} />
+                            <Archive size={14} aria-hidden="true" />
                           </button>
                         </div>
                       </td>

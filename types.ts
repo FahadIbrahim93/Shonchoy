@@ -31,6 +31,8 @@ export interface Customer {
   email?: string;
   currentAddress: string;
   addressHistory: CustomerAddressEntry[];
+  /** Archived by the server ledger; kept for its invoices and dues, never matched or shown as active. */
+  archived?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -43,6 +45,8 @@ export interface InventoryItem {
   quantity: number;
   price: number;
   lowStockThreshold: number;
+  /** Archived by the server ledger; it can't be sold and is hidden from the active list. */
+  archived?: boolean;
   updatedAt: string;
 }
 
@@ -72,6 +76,8 @@ export interface Invoice {
   paymentMethod?: PaymentMethod;
   /** Set only by the server ledger's cancel route (a numbered credit note). A legacy invoice without it is not cancelled. */
   cancelled?: boolean;
+  cancelledAt?: string;
+  creditNoteId?: string;
   creditNoteNumber?: string;
   createdAt: string;
 }
@@ -87,6 +93,13 @@ export interface CreditNote {
   /** Money that had been collected and is refunded (taka). */
   collected: number;
   refundMethod: PaymentMethod | '';
+  customerName?: string;
+  customerId?: string;
+  reason?: string;
+  /** The cancelled invoice's lines, subtotal and VAT, as the server stored them (carried by the export). */
+  lines?: InvoiceLineItem[];
+  subtotal?: number;
+  vat?: number;
   createdAt: string;
 }
 

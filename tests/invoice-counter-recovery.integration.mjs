@@ -9,9 +9,14 @@ import {
   serverTimestamp, terminate,
 } from 'firebase/firestore';
 import { restoreLedger } from '../server/restoreLedger.ts';
+import { startEmulatorLedger } from './emulator-ledger.mjs';
 
 // Synthetic, emulator-only coverage for the per-shop invoice counter: seeding a
 // ledger that predates the counter, restore interplay and owner isolation.
+// B-2: sales (cases 1-3 and the post-restore sale) go through the server
+// ledger API; restores (4-5) are unchanged; case 6 now asserts the owner
+// cannot write its own counter at all (client counter writes are denied, which
+// is what removes the old browser-transaction PERMISSION_DENIED flake).
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 assert.match(host ?? '', /^127\.0\.0\.1:\d+$/, 'A disposable loopback emulator is required.');
 const projectId = 'demo-shonchoy';
@@ -39,6 +44,7 @@ const admin = adminApp({ projectId }, 'admin-counter-recovery');
 const adminDb = adminStore(admin);
 const clients = [];
 let store;
+let ledger;
 
 function client(uid) {
   const app = initializeApp({ projectId, apiKey: 'demo', appId: 'demo' }, uid);
@@ -52,8 +58,10 @@ async function owner(prefix) {
   const uid = prefix + crypto.randomUUID().replaceAll('-', '');
   const db = client(uid);
   store ??= await import('../services/firestoreStore.ts');
+  ledger ??= await startEmulatorLedger('counter-recovery');
   globalThis.ownerFixture.use(db);
   await store.ensureUserProfile({ uid, email: `${prefix}@example.invalid` });
+  await store.updateUserBusinessProfile(uid, { defaultVatRate: 0 });
   await store.createInventoryItem(uid, [], {
     name: 'Counter fixture', sku: 'CNT-1', category: 'Hardware', quantity: 50, price: 100, lowStockThreshold: 1,
   });
@@ -68,6 +76,7 @@ async function owner(prefix) {
     globalThis.ownerFixture.use(db);
     return store.createInvoiceAtomic(uid, emptyState, {
       customerName: `Counter fixture ${++buyer}`, items: [{ itemId: item.id, quantity: 1 }], vatRate: 0, paid: false,
+      requestId: crypto.randomUUID(),
     });
   };
   const counter = async () => (await adminDb.doc(`users/${uid}/counters/invoice`).get()).get('value');
@@ -107,6 +116,7 @@ function backup(uid, count) {
 }
 
 test.after(async () => {
+  await ledger?.close();
   for (const { app, db } of clients) { await terminate(db); await deleteApp(app); }
   await deleteAdmin(admin);
 });
@@ -157,6 +167,7 @@ test('restore of INV-2026-1001..1003 continues at 1004 and a repeat restore is a
   const item = { id: 'ri' + shop.uid, name: 'Rice', sku: 'R', category: 'Grocery', quantity: 5, price: 250, lowStockThreshold: 1 };
   const sale = await store.createInvoiceAtomic(shop.uid, { items: [item], customers: [], invoices: [], payments: [], invoicePrefix: 'INV-2026' }, {
     customerName: 'Post-restore buyer', items: [{ itemId: item.id, quantity: 1 }], vatRate: 0, paid: false,
+    requestId: crypto.randomUUID(),
   });
   assert.equal(sale.invoiceNumber, 'INV-2026-1004');
   assert.equal(await shop.counter(), 4);
@@ -176,7 +187,7 @@ test('restore succeeds when only a leftover counter remains and never moves it b
   }
 });
 
-test('owner B cannot read or write owner A counters or invoice keys', async () => {
+test('owner B cannot read or write owner A counters or invoice keys; the owner cannot write its own counter at all', async () => {
   const a = await owner('ownera');
   globalThis.ownerFixture.use(a.db);
   const created = await store.createInvoiceAtomic(a.uid, { items: [a.item], customers: [], invoices: [], payments: [], invoicePrefix: 'INV-2026' }, {
@@ -202,5 +213,12 @@ test('owner B cannot read or write owner A counters or invoice keys', async () =
   // The owner cannot rewind its own counter either.
   await assert.rejects(setDoc(doc(a.db, 'users', a.uid, 'counters', 'invoice'), { value: 1, updatedAt: serverTimestamp() }), denied);
   await assert.rejects(setDoc(doc(a.db, 'users', a.uid, 'counters', 'invoice'), { value: 0, updatedAt: serverTimestamp() }), denied);
+  assert.equal(await a.counter(), 1);
+  // B-2: nor move it forward, create the credit-note counter, or write a key;
+  // only the server ledger writes them. The owner can still read its counter.
+  await assert.rejects(setDoc(doc(a.db, 'users', a.uid, 'counters', 'invoice'), { value: 2, updatedAt: serverTimestamp() }), denied);
+  await assert.rejects(setDoc(doc(a.db, 'users', a.uid, 'counters', 'creditNote'), { value: 1, updatedAt: serverTimestamp() }), denied);
+  await assert.rejects(setDoc(doc(a.db, 'users', a.uid, 'invoiceKeys', 'k' + a.uid), { invoiceId: created.id }), denied);
+  assert.equal((await getDoc(doc(a.db, 'users', a.uid, 'counters', 'invoice'))).data().value, 1);
   assert.equal(await a.counter(), 1);
 });

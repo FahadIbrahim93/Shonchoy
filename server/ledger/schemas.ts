@@ -19,7 +19,9 @@ const taka = (label: string) => z.number()
   .refine(hasAtMostTwoDecimals, `${label} must have at most two decimals.`);
 
 export const saleRequest = z.strictObject({
-  requestId: requestId.optional(),
+  // Required (B2-1): every till call carries a stable form-session id, so a
+  // retry after a timeout replays instead of selling twice.
+  requestId,
   customerId: id.optional(),
   customerName: z.string().trim().min(1).max(160),
   customerPhone: optionalText(40),

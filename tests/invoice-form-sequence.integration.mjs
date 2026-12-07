@@ -7,6 +7,9 @@ import {
   getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, query, where, terminate,
 } from 'firebase/firestore';
 import { invoiceFormAfterCreate, openInvoiceForm } from '../services/invoiceRequestId.ts';
+import { startEmulatorLedger } from './emulator-ledger.mjs';
+
+// B-2: the form's session requestId semantics through the server ledger API.
 
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 assert.match(host ?? '', /^127\.0\.0\.1:\d+$/, 'A disposable loopback emulator is required.');
@@ -25,6 +28,7 @@ test('two sequential sales from one invoice form persist two invoices', async ()
     mockUserToken: { sub: uid, email_verified: true },
   });
   const admin = adminApp({ projectId }, 'admin' + uid);
+  let ledger;
   try {
     globalThis.ownerFixture = { db, auth: {}, OperationType: {}, handleFirestoreError(e) { throw e; } };
     registerHooks({ resolve(spec, ctx, next) {
@@ -34,7 +38,10 @@ test('two sequential sales from one invoice form persist two invoices', async ()
       return next(spec, ctx);
     } });
     const store = await import('../services/firestoreStore.ts');
+    ledger = await startEmulatorLedger('form');
     await store.ensureUserProfile({ uid, email: 'form@example.invalid' });
+    // VAT is the shop's Settings rate (B-2): 0% for the form sales below.
+    await store.updateUserBusinessProfile(uid, { defaultVatRate: 0 });
 
     await store.createInventoryItem(uid, [], {
       name: 'Form fixture', sku: 'FORM-1', category: 'Hardware', quantity: 20, price: 100, lowStockThreshold: 1,
@@ -81,6 +88,8 @@ test('two sequential sales from one invoice form persist two invoices', async ()
     const counter = await getDoc(doc(db, 'users', uid, 'counters', 'invoice'));
     assert.equal(counter.data().value, 2, 'the retried sale must not consume a number');
 
+    // The owner moves the shop to 5% in Settings before the Quick Sale.
+    await store.updateUserBusinessProfile(uid, { defaultVatRate: 5 });
     // Quick Sale's displayed cash quote cannot be silently replaced with the
     // newer price from inventory. A rejected quote must write nothing.
     const quote = {
@@ -125,6 +134,7 @@ test('two sequential sales from one invoice form persist two invoices', async ()
     assert.equal((await getDoc(doc(db, 'items', item.id))).data().quantity, 16);
     assert.equal((await getDoc(doc(db, 'users', uid, 'counters', 'invoice'))).data().value, 3);
   } finally {
+    await ledger?.close();
     await terminate(db);
     await deleteApp(app);
     await deleteAdmin(admin);

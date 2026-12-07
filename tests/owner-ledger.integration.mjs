@@ -6,6 +6,10 @@ import { initializeApp as adminApp, deleteApp as deleteAdmin } from 'firebase-ad
 import { getFirestore as adminStore } from 'firebase-admin/firestore';
 import { getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, query, where, updateDoc, terminate } from 'firebase/firestore';
 import { restoreLedger } from '../server/restoreLedger.ts';
+import { startEmulatorLedger } from './emulator-ledger.mjs';
+
+// B-2: sales and receipts go through the server ledger API (Admin SDK on the
+// emulator); restore and the cross-owner denials are unchanged.
 
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 assert.match(host ?? '', /^127\.0\.0\.1:\d+$/, 'A disposable loopback emulator is required.');
@@ -21,6 +25,7 @@ test('shop isolation, ledger recovery and concurrent payment retries', async () 
   });
   const [a,b] = clients;
   const admin = adminApp({projectId}, suffix);
+  let ledger;
   try {
     globalThis.ownerFixture = {db:a.db, auth:{}, OperationType:{}, handleFirestoreError(e){throw e;}};
     registerHooks({resolve(spec, ctx, next) {
@@ -29,8 +34,11 @@ test('shop isolation, ledger recovery and concurrent payment retries', async () 
       return next(spec, ctx);
     }});
     const store = await import('../services/firestoreStore.ts');
+    ledger = await startEmulatorLedger('owner');
     await store.ensureUserProfile({uid:a.uid,email:'fixture@example.invalid'});
     assert.equal((await getDoc(doc(a.db,'users',a.uid))).data().onboardingCompleted,false);
+    // The shop's VAT rate lives in Settings (B-2); these fixtures sell at 0%.
+    await store.updateUserBusinessProfile(a.uid,{defaultVatRate:0});
     const own = (client, name) => getDocs(query(collection(client.db,name),where('ownerId','==',client.uid)));
     for (const group of ['items','customers','invoices','payments']) assert.equal((await own(a,group)).size,0);
     const date = new Date().toISOString();
@@ -80,7 +88,7 @@ test('shop isolation, ledger recovery and concurrent payment retries', async () 
     const item = (await own(a,'items')).docs.find(row => row.data().sku === 'RETRY');
     const pristine = await store.createInvoiceAtomic(a.uid, {
       items:[{id:item.id,...item.data()}], customers:[], invoices:[], payments:[],
-    }, {customerName:'Payment retry fixture', items:[{itemId:item.id,quantity:1}], vatRate:0, paid:false});
+    }, {customerName:'Payment retry fixture', items:[{itemId:item.id,quantity:1}], vatRate:0, paid:false, requestId:crypto.randomUUID()});
     assert.equal(pristine.total,1000);
     const retry = (transactionId,amount) => store.recordPaymentAtomic(
       a.uid,{invoices:[],payments:[]},{invoiceId:pristine.id,method:'cash',transactionId,amount});
@@ -99,6 +107,7 @@ test('shop isolation, ledger recovery and concurrent payment retries', async () 
     assert.equal(settled.amountPaid,1000);
     assert.deepEqual(await receipts(),[400,600]);
   } finally {
+    await ledger?.close();
     for (const client of clients) { await terminate(client.db); await deleteApp(client.app); }
     await deleteAdmin(admin);
   }
