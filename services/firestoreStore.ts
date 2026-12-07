@@ -1,6 +1,12 @@
 import { updateProfile, type User } from 'firebase/auth';
 import { hasRecognizedPaymentFields } from './paymentCollections.ts';
 import {
+  IMPORT_ROW_LIMIT,
+  type ImportResult,
+  type ImportSkip,
+  type ImportSkipReason,
+} from './importSummary.ts';
+import {
   collection,
   deleteDoc,
   doc,
@@ -778,47 +784,110 @@ export async function importInventoryItemsBatch(
     price: number;
     lowStockThreshold: number;
   }[]
-): Promise<{ createdCount: number; skippedCount: number }> {
-  const existingSkus = new Set(
-    existingItems.map((it) => it.sku.trim().toLowerCase())
+): Promise<ImportResult> {
+  // Existing SKUs, live and archived: an archived product keeps its SKU.
+  // InventoryItem may omit `archived` on older snapshots — treat missing as live.
+  const existing = new Map(
+    existingItems.map((it) => [
+      it.sku.trim().toLowerCase(),
+      Boolean((it as InventoryItem & { archived?: boolean }).archived),
+    ])
   );
-  const batch = writeBatch(db);
+  const seenInFile = new Set<string>();
   let createdCount = 0;
-  let skippedCount = 0;
+  const skipped: ImportSkip[] = [];
+  rows.forEach((row, index) => {
+    if (index >= IMPORT_ROW_LIMIT) {
+      skipped.push({
+        reason: 'over-limit',
+        row: index + 1,
+        sku: String(row.sku ?? '').trim().toUpperCase(),
+      });
+    }
+  });
 
-  for (const row of rows.slice(0, 100)) {
+  for (const [index, row] of rows.slice(0, IMPORT_ROW_LIMIT).entries()) {
+    const rowNumber = index + 1;
     const cleanName = row.name.trim().slice(0, 160);
     const cleanSku = row.sku.trim().slice(0, 64).toUpperCase();
-    if (!cleanName || !cleanSku || existingSkus.has(cleanSku.toLowerCase())) {
-      skippedCount += 1;
+    const key = cleanSku.toLowerCase();
+    if (!cleanName || !cleanSku) {
+      skipped.push({ reason: 'missing', row: rowNumber, sku: cleanSku });
       continue;
     }
-    existingSkus.add(cleanSku.toLowerCase());
-    const itemId = makeId('itm');
-    batch.set(doc(db, 'items', itemId), {
-      ownerId: uid,
+    if (seenInFile.has(key)) {
+      skipped.push({ reason: 'repeated', row: rowNumber, sku: cleanSku });
+      continue;
+    }
+    seenInFile.add(key);
+    if (existing.has(key)) {
+      skipped.push({
+        reason: existing.get(key) ? 'archived' : 'exists',
+        row: rowNumber,
+        sku: cleanSku,
+      });
+      continue;
+    }
+
+    const payload = {
       name: cleanName,
       sku: cleanSku,
       category: (row.category.trim() || 'General').slice(0, 80),
       quantity: safeInt(row.quantity, 0, 10_000_000),
       price: safeMoney(row.price),
       lowStockThreshold: safeInt(row.lowStockThreshold, 1, 1_000_000),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    createdCount += 1;
+    };
+
+    try {
+      if (useServerLedger()) {
+        // One server call per row, keyed by the SKU: a retried import replays
+        // the rows it already created instead of creating them twice (C6).
+        // firestore.rules deny client item create, so this must go through ledgerApi.
+        const result = await ledgerApi.createItem({
+          requestId: `import-item-${cleanSku}`,
+          ...payload,
+        });
+        if (result.replayed) {
+          skipped.push({ reason: 'already-imported', row: rowNumber, sku: cleanSku });
+        } else {
+          createdCount += 1;
+          existing.set(key, false);
+        }
+      } else {
+        // Unit-test client ledger path (SHONCHOY_CLIENT_LEDGER=1).
+        const itemId = makeId('itm');
+        await setDoc(doc(db, 'items', itemId), {
+          ownerId: uid,
+          ...payload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        createdCount += 1;
+        existing.set(key, false);
+      }
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      const reason: ImportSkipReason | undefined =
+        code === 'shonchoy/sku-taken' || code === 'shonchoy/sku-conflict'
+          ? 'exists'
+          : code === 'shonchoy/key-conflict'
+            ? 'changed'
+            : code === 'shonchoy/invalid-request'
+              ? 'invalid'
+              : undefined;
+      if (reason) {
+        skipped.push({ reason, row: rowNumber, sku: cleanSku });
+        continue;
+      }
+      if (!useServerLedger()) {
+        handleFirestoreError(error, OperationType.WRITE, 'items (sheet import)');
+      }
+      throw error;
+    }
   }
 
-  if (createdCount === 0) {
-    return { createdCount: 0, skippedCount };
-  }
-
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'items (sheet import batch)');
-  }
-  return { createdCount, skippedCount };
+  skipped.sort((a, b) => a.row - b.row);
+  return { createdCount, skippedCount: skipped.length, skipped };
 }
 
 export async function importCustomersBatch(

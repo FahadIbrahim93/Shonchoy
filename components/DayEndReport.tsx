@@ -14,7 +14,7 @@ import {
 // UI labels do not change the canonical English method labels used by CSV.
 export const PAYMENT_VIEW_METHODS = {
   en: { cash: 'Cash', bkash: 'bKash', nagad: 'Nagad' },
-  bn: { cash: 'নগদ টাকা', bkash: 'বিকাশ', nagad: 'নগদ' },
+  bn: { cash: 'ক্যাশ', bkash: 'বিকাশ', nagad: 'নগদ' },
 } as const;
 
 interface DayEndReportProps {

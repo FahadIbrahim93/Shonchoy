@@ -26,8 +26,8 @@ const MESSAGES: Record<string, { en: Message; bn: Message }> = {
     bn: () => 'এই ইনভয়েস আগেই বাতিল করা হয়েছে।',
   },
   'shonchoy/refund-method-required': {
-    en: () => 'Choose a refund method for the money already collected on this invoice.',
-    bn: () => 'এই ইনভয়েসে নেওয়া টাকার জন্য রিফান্ডের মাধ্যম বাছাই করুন।',
+    en: () => 'Choose a refund method for the money already collected on this invoice (cash, bKash or Nagad).',
+    bn: () => 'এই ইনভয়েসে নেওয়া টাকার জন্য রিফান্ডের মাধ্যম বাছাই করুন (ক্যাশ, বিকাশ বা নগদ)।',
   },
   'shonchoy/insufficient-stock': {
     en: () => 'Not enough stock for this sale.',
