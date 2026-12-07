@@ -1,10 +1,12 @@
 # Scorecard plan: every audit dimension ≥ 9/10
 
-**Purpose:** Turn the [6 Dec audit](AUDIT_2026-12-06.md) (overall 5.9) into a factual path where each dimension can honestly score **≥ 9/10** before selling Shonchoy to clients.  
+**Purpose:** Turn the [6 Dec audit](AUDIT_2026-12-06.md) (overall 5.9 @ `b77b022`) into a factual path where each dimension can honestly score **≥ 9/10** before selling Shonchoy to clients.  
 **Execution vehicle:** [ROADMAP.md](ROADMAP.md) packages (1 Jan 2027 sellable launch) **plus** the accelerations below where the launch cut alone would leave a dimension below 9.  
 **Ledger authority:** draft [#31](https://github.com/FahadIbrahim93/Shonchoy/pull/31) revision 2 (passed). Do not reopen settled decisions D1–D7.
 
 This document is not merge, deploy, hosted-env, or real-shop authorization. Packages marked **Needs Fahad OK** in the roadmap stay blocked until he approves.
+
+**Re-score tip (engineering only, 7 Dec):** [`cd1bbef`](https://github.com/FahadIbrahim93/Shonchoy/commit/cd1bbef) — stack #33/#34/#37/#41 + follow-ups #42. Post-merge CI: [47876190223](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47876190223). Local `npm test` **76/76**. Session critique: [SESSION_EVAL_2026-12-07.md](SESSION_EVAL_2026-12-07.md). **Overall ~7.4 / 10** (unweighted mean of “Now” below). **No dimension is claimed at 9** until its acceptance row is fully met (hosted rules / Gate 5 still open for Security, Tests, Architecture).
 
 ---
 
@@ -20,18 +22,18 @@ A dimension scores ≥ 9 only when **all** of the following are true for that di
 
 ## Dimension → packages → acceptance
 
-| Dimension | Now | Target packages | Acceptance that proves ≥ 9 |
+| Dimension | Now (`cd1bbef`) | Target packages | Acceptance that proves ≥ 9 |
 | --- | --- | --- | --- |
-| **Security** | 5 | **B1, B4/B7** (server ledger + rules lockdown); **B5** production credential guard; **C1–C5** Gate 5 | Client cannot create/update/delete invoices, payments, counters, keys, credit notes, or stock quantity. Cancel issues numbered CN and restocks. Auth-emulator token tests in CI. Staging (then prod) rules deployed only with Fahad OK. |
-| **Architecture** | 5 | **B1, B4**; `createApp` + Vercel entry; client via `ledgerApi.ts` | Browser is read + non-money catalog/contact edits only. Money/stock/archive go through authenticated Express. Server-down UX: no false success. |
-| **Tests** | 8 | **B1** Auth + server-ledger + rate-limit suites; **B4** deny-rule red checks + export/restore; **B9** gates 2–4 on merged head; **C3–C5** Gate 5 | Existing 15 emulator cases stay green; new server suites green; Auth ID-token cases in CI; hosted Gate 5 evidence on exact SHA. |
-| **Code quality** | 5→partial | **N1** Modals + WorkspaceView split landed on scorecard-polish branch (files ≤ ~800; InvoiceDetailModal 820 waiver); B4 cutover shrinks store write surface | No file > ~800 lines on money/UX critical paths without a written waiver. Money modules are small, named, and tested. |
-| **Performance** | 4→partial | **N2** on B-2 (lazy Workspace/Analytics/Account + firebase/charts; entry ~132 kB gzip); **N3** live ledger window (400) + open-unpaid merge + indexes on scorecard-polish branch | Initial JS gzip < 200 kB for shell; Workspace/Analytics lazy; listeners not holding unbounded historical invoices/payments without a window or page. |
-| **Readability** | 6 | **B4** server-down + cancel copy; **E1** Bangla core; remove silent swallows in touched files | No new empty `.catch(() => {})` on money paths; delete/cancel banners use `ledgerErrors`. |
-| **Standards** | 7 | **B1** Vercel Express shape; **B5** fail-closed prod Admin loader; fix/remove unverified Gemini model before any advisor enable (**POST-5** stays off through launch) | Advisor remains off at launch. Production Admin credential path fail-closed. |
-| **Team readiness** | 8 | Keep CONTRIBUTING gate; **B9/C5** evidence; refresh readiness counts when B/C land | Docs cite current test counts and SHAs; no stale “32 tests” claim after next readiness edit. |
-| **Business alignment** | 6 | **E2–E5, E7, F1–F5, D0–D4**; **E3** Workspace default-off; **E6/#30** | Sellable-ready checklist in ROADMAP all true; billing path live; legal pages live; no real data before Fahad OK. |
-| **Ops / i18n / deps** | 5 | **E1** core Bangla; **N4** structured request logs on ledger routes; keep `npm audit` clean; **B10** operator/TTL docs | All money error codes mapped en/bn; ledger routes log request id / uid / outcome without PII dumping; vuln count 0 on freeze SHA. |
+| **Security** | **8** (repo lockdown + server CN cancel + Auth CI; **hosted rules not deployed**) | **B1, B4/B7** landed; **B5** landed; **C1–C5** Gate 5 still open | Client cannot create/update/delete invoices, payments, counters, keys, credit notes, or stock quantity. Cancel issues numbered CN and restocks. Auth-emulator token tests in CI. Staging (then prod) rules deployed only with Fahad OK. |
+| **Architecture** | **8** (`ledgerApi` + `createApp` + Vercel entry on `main`; hosted preview unproven) | **B1, B4** landed; **C0** preview smoke still Fahad | Browser is read + non-money catalog/contact edits only. Money/stock/archive go through authenticated Express. Server-down UX: no false success. |
+| **Tests** | **8** (76 unit; Auth + server-ledger + rate-limit + rules-deny in CI scripts; **Gate 5 missing**) | **B9** gates 2–4 on tip; **C3–C5** Gate 5 | Emulator suites green on exact tip; Auth ID-token cases in CI; hosted Gate 5 evidence on exact SHA. |
+| **Code quality** | **7** (N1 splits landed; InvoiceDetailModal **820** waiver; `firestoreStore` still ~1787 lines) | Further store/App splits or waivers; keep money modules small | No file > ~800 lines on money/UX critical paths without a written waiver. Money modules are small, named, and tested. |
+| **Performance** | **8** (N2 entry gzip ≈133 kB; N3 windows 400/200 in code; **indexes not hosted**) | **C1** index deploy | Initial JS gzip < 200 kB for shell; Workspace/Analytics lazy; listeners not holding unbounded historical invoices/payments without a window or page. |
+| **Readability** | **7** (cancel/`ledgerErrors`; Bangla ক্যাশ; residual English-only edges) | **E1** finish core Bangla | No new empty `.catch(() => {})` on money paths; delete/cancel banners use `ledgerErrors`. |
+| **Standards** | **8** (Vercel Express shape; B5 fail-closed prod Admin; advisor off) | Keep advisor off; verify Gemini id before any enable | Advisor remains off at launch. Production Admin credential path fail-closed. |
+| **Team readiness** | **8** (CONTRIBUTING gate; this re-score; PILOT snapshot refresh) | **B9/C5** evidence on tip | Docs cite current test counts and SHAs; no stale “32 tests” claim after readiness edit. |
+| **Business alignment** | **6** (ledger sellable-ready *code* path advanced; billing/legal/Workspace policy still open) | **E2–E5, E7, F1–F5, D0–D4**; **E3**; **E6/#30** | Sellable-ready checklist in ROADMAP all true; billing path live; legal pages live; no real data before Fahad OK. |
+| **Ops / i18n / deps** | **7** (B10 operator/TTL; N4 ledger logs on routes; `npm audit` 0; E1 incomplete) | Finish **E1**; keep vuln 0 on freeze SHA | All money error codes mapped en/bn; ledger routes log request id / uid / outcome without PII dumping; vuln count 0 on freeze SHA. |
 
 ---
 
@@ -39,30 +41,23 @@ A dimension scores ≥ 9 only when **all** of the following are true for that di
 
 The roadmap correctly defers some items past 1 Jan. SCORECARD accelerations N1–N4 are optional and pull a deferred item into the launch window only with Fahad's explicit OK. Without that OK, a dimension may stay honestly below 9:
 
-### N1 — Split god UI modules (Code quality → 9)
-- Split `components/WorkspaceView.tsx` by tab (`sheetsDrive` / `docs` / `comms`).
-- Split `components/Modals.tsx` into invoice / payment / customer / item modals.
-- Acceptance: each new file < 800 lines; behavior unchanged; verify green.
-- **Schedule:** parallel with B4 from 12–18 Dec; merge before soft freeze (26 Dec).
-- **Needs Fahad OK:** merge only.
+### N1 — Split god UI modules (Code quality → 9) — **merged** (#41)
+- Split `components/WorkspaceView.tsx` by tab; split `components/Modals.tsx` into focused modals.
+- Acceptance: each new file < 800 lines (InvoiceDetailModal **820**, written waiver); verify green. Residual: `firestoreStore` ~1787 lines.
+- **Needs Fahad OK:** none for merge (done). Further store split optional.
 
-### N2 — Lazy routes + Vite chunks (Performance → 9)
-- `React.lazy` for Workspace, Analytics, Account-heavy panels; `manualChunks` for vendor / firebase / charts.
-- Acceptance: shell route loads without Workspace/recharts; Lighthouse or build report shows shell gzip < 200 kB.
-- **Schedule:** 18–22 Dec, before Gate 5.
-- **Needs Fahad OK:** merge only.
+### N2 — Lazy routes + Vite chunks (Performance → 9) — **merged** (#37)
+- `React.lazy` for Workspace, Analytics, Account-heavy panels; `manualChunks` for firebase / charts.
+- Evidence on tip: entry `index-*.js` gzip ≈ **133 kB** (< 200 kB shell budget).
+- **Needs Fahad OK:** none for merge (done).
 
-### N3 — Listener window / paging (Performance → 9)
-- Bound invoice/payment listeners (e.g. rolling Dhaka-local window or paged queries + indexes).
-- Acceptance: emulator test with > N synthetic invoices does not require loading the full history for Overview/day-end; indexes declared (deploy with C1).
-- **Schedule:** start after B4 cutover; hard before production freeze if selling claims “production scale.”
-- **Needs Fahad OK:** merge; index deploy with C1.
+### N3 — Listener window / paging (Performance → 9) — **code merged** (#41); **indexes need C1**
+- Live invoice/payment/credit-note listeners limited (`LIVE_LEDGER_LIMIT=400`, `OPEN_INVOICE_LIMIT=200`) + indexes in `firestore.indexes.json`.
+- **Needs Fahad OK:** index deploy with C1 before claiming production-scale listener safety on hosted.
 
-### N4 — Structured ledger logging (Ops → 9)
-- On `/api/v1/ledger/*` and restore: log `{ route, uid, requestId, outcome, ms }` (no customer PII, no tokens).
-- Acceptance: unit/integration asserts logger called on success and 4xx/5xx; smoke still passes.
-- **Schedule:** land inside B1 or immediate follow-up stacked on B1.
-- **Needs Fahad OK:** merge with B1/B3.
+### N4 — Structured ledger logging (Ops → 9) — **merged with B-1**
+- On `/api/v1/ledger/*`: log `{ route, uid, requestId, outcome, ms }` via `server/ledger/log.ts` (no customer PII, no tokens).
+- **Needs Fahad OK:** none for merge (done).
 
 ---
 
@@ -70,20 +65,17 @@ The roadmap correctly defers some items past 1 Jan. SCORECARD accelerations N1�
 
 ```text
 Audit (done @ b77b022)
-  → B1 server ledger additive (open PR by 10 Dec; no second B-1 branch)
-  → Checkpoint 1 + A9 (Fahad)
-  → B3 merge B1 (Fahad)
+  → B1 + B2 + N1/N2/N3/B5/B10 MERGED on main (cd1bbef / 0da96a2) ← you are here
   → C0 Vercel preview smoke (Fahad)
-  → B4 cutover + N1/N2 in parallel
-  → B5 production guard
-  → B7 merge cutover (Fahad)
-  → C1–C5 Gate 5 (Fahad-heavy)
-  → N3 if not already in
+  → C1 staging rules + indexes deploy (Fahad)
+  → B9 gates 2–4 evidence on tip
+  → C3–C5 Gate 5 (Fahad-heavy)
+  → E1 / billing / legal as scheduled
   → D0–D4 production (Fahad-only)
   → Launch 1 Jan 2027
 ```
 
-**Do not start a second B-1.** Continue/open the single B-1 implementation branch from current `main` using [#31](https://github.com/FahadIbrahim93/Shonchoy/pull/31) rev 2. Extend the #32 limiter; do not reimplement it. Do not treat #32 delete-and-restock as the long-term cancel model (D3).
+**Do not open a second B-1 or B-2.** Ledger code is on `main`. Parallel stacks #35/#36/#39/#40 are closed. Do not treat #32 delete-and-restock as the long-term cancel model (D3); cancel is credit notes.
 
 ---
 
@@ -108,4 +100,4 @@ After each merged package that claims a dimension lift:
 2. Update this table’s “Now” column in a small docs PR with SHA + CI URL.
 3. Refuse to claim 9 if a high/critical audit finding for that dimension is still open.
 
-Target freeze SHA for sellable claims: the Gate-5-signed revision after B7 + E1, plus any of N1–N4 that Fahad has explicitly approved, not `b77b022`.
+Target freeze SHA for sellable claims: the Gate-5-signed revision after C5 + E1 (and billing/legal as required), **not** `b77b022` and **not** `cd1bbef` alone. N1–N4 code is already on `main`; index deploy (N3) still needs C1.
