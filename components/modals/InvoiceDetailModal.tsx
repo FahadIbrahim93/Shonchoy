@@ -55,6 +55,7 @@ import {
   uploadBinaryFileToDrive,
   WorkspaceApiError,
 } from '../../services/workspaceApi';
+import { isWorkspaceScreensEnabled } from '../../services/workspaceLaunch';
 import { GoogleSignInButton } from '../GoogleSignInButton';
 import {
   WorkspaceConfirmModal,
@@ -87,6 +88,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
 }) => {
   const t = TRANSLATIONS[locale];
   const theme = getAccentTheme(businessProfile?.brandAccent);
+  const workspaceEnabled = isWorkspaceScreensEnabled(businessProfile);
   const companyName = businessProfile?.businessName?.trim() || 'Shonchoy';
   const taxLabel = businessProfile?.taxLabel?.trim() || t.vat;
   const termsDays = businessProfile?.paymentTermsDays ?? 7;
@@ -465,34 +467,38 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
             >
               <Printer size={14} /> {t.print}
             </button>
-            <button
-              type="button"
-              onClick={handleExportToDoc}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
-            >
-              <FileText size={14} /> Google Doc
-            </button>
-            <button
-              type="button"
-              onClick={handleArchivePdfToDrive}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
-            >
-              <HardDriveUpload size={14} /> {t.archivePdfToDrive}
-            </button>
-            <button
-              type="button"
-              onClick={handleOpenGmailDrawer}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
-            >
-              <Mail size={14} /> Gmail
-            </button>
-            <button
-              type="button"
-              onClick={handleScheduleDueReminder}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
-            >
-              <Calendar size={14} /> Reminder
-            </button>
+            {workspaceEnabled && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleExportToDoc}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <FileText size={14} /> Google Doc
+                </button>
+                <button
+                  type="button"
+                  onClick={handleArchivePdfToDrive}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <HardDriveUpload size={14} /> {t.archivePdfToDrive}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenGmailDrawer}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Mail size={14} /> Gmail
+                </button>
+                <button
+                  type="button"
+                  onClick={handleScheduleDueReminder}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Calendar size={14} /> Reminder
+                </button>
+              </>
+            )}
             {!invoice.paid && (
               <button
                 type="button"
@@ -513,8 +519,8 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
           </div>
         </div>
 
-        {/* Workspace Inline Status / Connect Bar */}
-        {!accessToken && (
+        {/* Workspace Inline Status / Connect Bar — launch-gated (E3) */}
+        {workspaceEnabled && !accessToken && (
           <div className="no-print px-6 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
             <span>
               Connect Google Workspace once to run Docs, Drive PDF archives, Gmail, or Calendar reminders.
@@ -527,7 +533,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
           </div>
         )}
 
-        {showEmailDrawer && (
+        {workspaceEnabled && showEmailDrawer && (
           <form
             onSubmit={handleSendInvoiceEmail}
             className="no-print px-6 py-3.5 bg-slate-50 border-b border-slate-200 space-y-2.5"

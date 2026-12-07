@@ -24,6 +24,7 @@ import type {
 } from '../types';
 import { TRANSLATIONS } from '../i18n';
 import { ACCENT_THEMES, getAccentTheme } from '../services/theme';
+import { isWorkspaceScreensEnabled } from '../services/workspaceLaunch';
 
 const BUSINESS_TYPES: BusinessType[] = [
   'Retail',
@@ -117,12 +118,15 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const [driveFolderId, setDriveFolderId] = useState(
     profile?.driveFolderId || ''
   );
+  const [workspaceScreensEnabled, setWorkspaceScreensEnabled] = useState(
+    isWorkspaceScreensEnabled(profile)
+  );
 
   // Account settings state
   const [displayName, setDisplayName] = useState(profile?.displayName || '');
 
   const [savingSection, setSavingSection] = useState<
-    'business' | 'invoicing' | 'customization' | 'account' | null
+    'business' | 'invoicing' | 'customization' | 'account' | 'workspace' | null
   >(null);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
@@ -147,6 +151,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
     setShowCustomerAddressOnInvoice(profile.showCustomerAddressOnInvoice);
     setLinkedSpreadsheetId(profile.linkedSpreadsheetId);
     setDriveFolderId(profile.driveFolderId);
+    setWorkspaceScreensEnabled(isWorkspaceScreensEnabled(profile));
     setDisplayName(profile.displayName);
   }, [profile]);
 
@@ -245,6 +250,27 @@ export const AccountView: React.FC<AccountViewProps> = ({
         err instanceof Error
           ? err.message
           : 'Failed to save customization settings.'
+      );
+    } finally {
+      setSavingSection(null);
+    }
+  };
+
+  const handleSaveWorkspaceLaunch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setFeedback('');
+    setSavingSection('workspace');
+    try {
+      await onUpdateProfile({
+        workspaceScreensEnabled,
+      });
+      showSaved();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to save Workspace launch setting.'
       );
     } finally {
       setSavingSection(null);
@@ -440,6 +466,57 @@ export const AccountView: React.FC<AccountViewProps> = ({
         </form>
       </section>
 
+      {/* Workspace launch gate (E3): off by default; keep code, opt in here */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6">
+        <div className="flex items-start gap-3 pb-4 border-b border-slate-100">
+          <div className="p-2 bg-slate-100 text-slate-700 rounded-lg shrink-0">
+            <Layers size={18} />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              {t.workspace}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Off for launch. Enable only when this shop needs Docs, Drive,
+              Gmail, Calendar, or Tasks.
+            </p>
+          </div>
+        </div>
+        <form onSubmit={handleSaveWorkspaceLaunch} className="mt-5 space-y-4">
+          <label className="flex items-start gap-2.5 text-xs font-medium text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={workspaceScreensEnabled}
+              onChange={(e) => setWorkspaceScreensEnabled(e.target.checked)}
+              className="mt-0.5 rounded border-slate-300 text-slate-900"
+            />
+            <span>
+              Enable {t.workspace} screens for this shop
+              <span className="block font-normal text-slate-500 mt-0.5">
+                When off, the nav hub and Workspace consent actions stay hidden.
+              </span>
+            </span>
+          </label>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={onOpenWorkspace}
+              disabled={!workspaceScreensEnabled}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white"
+            >
+              <Layers size={13} /> {t.openWorkspaceHub}
+            </button>
+            <button
+              type="submit"
+              disabled={savingSection === 'workspace'}
+              className={`px-4 py-2 text-xs font-medium text-white rounded-lg disabled:opacity-50 ${theme.primaryBg} ${theme.primaryHover}`}
+            >
+              {savingSection === 'workspace' ? t.saving : t.saveChanges}
+            </button>
+          </div>
+        </form>
+      </section>
+
       {/* Brand & Invoice Customization + Workspace Links */}
       <section className="bg-white border border-slate-200 rounded-xl p-6">
         <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-100">
@@ -456,13 +533,6 @@ export const AccountView: React.FC<AccountViewProps> = ({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onOpenWorkspace}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50"
-          >
-            <Layers size={13} /> {t.openWorkspaceHub}
-          </button>
         </div>
 
         <form onSubmit={handleSaveCustomization} className="mt-5 space-y-5">
@@ -540,6 +610,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
             </label>
           </div>
 
+          {workspaceScreensEnabled && (
           <div className="pt-3 border-t border-slate-100 space-y-3">
             <div>
               <h3 className="text-xs font-semibold text-slate-800">
@@ -578,6 +649,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
               </div>
             </div>
           </div>
+          )}
 
           <div className="flex justify-end pt-2">
             <button

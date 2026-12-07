@@ -55,6 +55,10 @@ import {
 } from './services/firestoreStore';
 import { errorCode, errorMessage } from './services/ledgerErrors';
 import { createTask, WorkspaceApiError } from './services/workspaceApi';
+import {
+  filterNavViewsForLaunch,
+  isWorkspaceScreensEnabled,
+} from './services/workspaceLaunch';
 import { AuthGate } from './components/AuthGate';
 import { OverviewView } from './components/OverviewView';
 import { QuickSaleDialog } from './components/QuickSaleDialog';
@@ -234,6 +238,14 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
       return latest || prev;
     });
   }, [invoices]);
+
+  useEffect(() => {
+    if (activeView === 'workspace' && !isWorkspaceScreensEnabled(profile)) {
+      setActiveView('overview');
+    }
+  }, [activeView, profile]);
+
+  const workspaceEnabled = isWorkspaceScreensEnabled(profile);
 
   const handleSignOut = async () => {
     try {
@@ -444,16 +456,24 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
 
   const theme = getAccentTheme(profile?.brandAccent);
 
-  const navItems: { id: ActiveView; label: string; icon: React.ReactNode }[] = [
-    { id: 'overview', label: t.overview, icon: <LayoutDashboard size={16} /> },
-    { id: 'invoices', label: t.invoices, icon: <FileText size={16} /> },
-    { id: 'customers', label: t.customers, icon: <Users size={16} /> },
-    { id: 'inventory', label: t.inventory, icon: <Package size={16} /> },
-    { id: 'payments', label: t.payments, icon: <CreditCard size={16} /> },
-    { id: 'analytics', label: t.analytics, icon: <BarChart3 size={16} /> },
-    { id: 'workspace', label: t.workspace, icon: <Layers size={16} /> },
-    { id: 'account', label: t.accountAndBusiness, icon: <Building2 size={16} /> },
-  ];
+  const navItems: { id: ActiveView; label: string; icon: React.ReactNode }[] =
+    filterNavViewsForLaunch(
+      [
+        { id: 'overview', label: t.overview, icon: <LayoutDashboard size={16} /> },
+        { id: 'invoices', label: t.invoices, icon: <FileText size={16} /> },
+        { id: 'customers', label: t.customers, icon: <Users size={16} /> },
+        { id: 'inventory', label: t.inventory, icon: <Package size={16} /> },
+        { id: 'payments', label: t.payments, icon: <CreditCard size={16} /> },
+        { id: 'analytics', label: t.analytics, icon: <BarChart3 size={16} /> },
+        { id: 'workspace', label: t.workspace, icon: <Layers size={16} /> },
+        {
+          id: 'account',
+          label: t.accountAndBusiness,
+          icon: <Building2 size={16} />,
+        },
+      ],
+      profile
+    );
 
   const menuLabel = locale === 'bn' ? 'মেনু খুলুন' : 'Open menu';
   const navLabel = locale === 'bn' ? 'প্রধান নেভিগেশন' : 'Main navigation';
@@ -748,7 +768,11 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   onNavigate={setActiveView}
                   onSelectInvoice={setSelectedInvoice}
                   onQuickRestock={(it) => handleAdjustQuantity(it, 10)}
-                  onCreateRestockTask={(it) => void handleCreateRestockTask(it)}
+                  onCreateRestockTask={
+                    workspaceEnabled
+                      ? (it) => void handleCreateRestockTask(it)
+                      : undefined
+                  }
                 />
               )}
 
@@ -795,7 +819,11 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   }}
                   onAdjustQuantity={handleAdjustQuantity}
                   onDeleteItem={handleDeleteItem}
-                  onCreateRestockTask={(it) => void handleCreateRestockTask(it)}
+                  onCreateRestockTask={
+                    workspaceEnabled
+                      ? (it) => void handleCreateRestockTask(it)
+                      : undefined
+                  }
                 />
               )}
 
@@ -820,7 +848,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                 </Suspense>
               )}
 
-              {activeView === 'workspace' && (
+              {activeView === 'workspace' && workspaceEnabled && (
                 <Suspense fallback={<p className="p-4 text-sm text-slate-600">Loading…</p>}>
                   <WorkspaceView
                     locale={locale}
