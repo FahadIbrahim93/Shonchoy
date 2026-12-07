@@ -5,6 +5,7 @@ All notable changes to Shonchoy are listed here, newest first, in the style of [
 ## [Unreleased]
 
 ### Added
+- Gate 5 prep + first hosted C0 smoke on SHA `920621a` (PR #50): checklist/template/`npm run smoke:staging`; READY deploy `dpl_mX4s7R5ZaGdW3oWfqznTk1pdpznx` on `shonchoy-staging` returned `/api/health` **500** (production marker built; staging env missing; later confirmed missing `server/app.ts` in the function). **Not** a Gate 5 pass. Fahad C1/C3–C5 still open.
 - B9 gates 2–4 evidence on tip [`f4d0848`](https://github.com/FahadIbrahim93/Shonchoy/commit/f4d08484a10bcc3e132153bbc9bf9fc74df6818b): `npm run verify` **76/76**, fresh-emulator CI **19/19**, Auth-emulator **1/1**, tip Actions [47883459859](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47883459859); recorded in [pilot readiness](docs/PILOT_READINESS.md). Synthetic / loopback only. Not a Gate 5 claim.
 - Post-merge documentation refresh: scorecard re-score ~7.4 @ `cd1bbef`, roadmap/SESSION/PILOT tip updates, [session evaluation](docs/SESSION_EVAL_2026-12-07.md) (overall 8/10). Not a Gate 5 claim.
 - B-2 follow-ups on `main` [`cd1bbef`](https://github.com/FahadIbrahim93/Shonchoy/commit/cd1bbef) ([#42](https://github.com/FahadIbrahim93/Shonchoy/pull/42), 2026-12-07): all-time collections split into collected / refunded / net; Bangla cash label ক্যাশ (নগদ = Nagad); inventory import via server `ledgerApi.createItem` with per-row skip reasons. Offline backup `--file` checker not ported (invariants shape differs). Post-merge CI [47876190223](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47876190223).
@@ -22,6 +23,7 @@ All notable changes to Shonchoy are listed here, newest first, in the style of [
 - Pilot stock-gate test isolates emulator transport failures ([#19](https://github.com/FahadIbrahim93/Shonchoy/pull/19), merged into the #13 branch, landed on `main` with #13).
 
 ### Fixed
+- Vercel staging `/api/health` packaging: bundle `api/entry.ts` → `api/index.js` during build so `server/` is not left as a bare `.ts` import (`ERR_MODULE_NOT_FOUND` / `FUNCTION_INVOCATION_FAILED`). Normalize escaped PEM newlines in staging Admin JSON. (PR #50)
 - Firestore's transitive gRPC dependency patched via a scoped override ([#24](https://github.com/FahadIbrahim93/Shonchoy/pull/24), 2026-12-05).
 - Invoices CSV rows and file name use the local day, matching the date filter ([#14](https://github.com/FahadIbrahim93/Shonchoy/pull/14), 2026-12-04).
 

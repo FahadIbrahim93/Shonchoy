@@ -14,7 +14,35 @@
 | Stock and payments | Fresh-emulator CI **19/19** across 10 files (includes pilot gate 1–2, money-guards, server-ledger, rate-limit, rules-deny). Auth-emulator script **1/1**. Cancel = credit note + restock on `main`. | Hosted rules still pre-deploy. |
 | Fresh shop and data ownership | Synthetic owner fixtures; Admin-repointed emulator harness; pilot gate 3 + owner isolation in emulator CI on this tip. | Real Google identity and file boundaries with two authorized staging accounts are unverified. |
 | Recovery and day-end | Pilot gate 4 export/restore + day-end / counter-recovery suites green on this tip; operator guide cancel/server-down/TTL (B10). | No hosted Drive-to-Firestore restore. No Safari, full accessibility, or real-device performance sign-off. |
-| Hosted pilot | **Blocked.** Vercel `shonchoy-staging` has no deployment. Staging Firebase project created but not configured. B5 fail-closed prod Admin loader is **code-only** until env is set. [Workspace #15](https://github.com/FahadIbrahim93/Shonchoy/pull/15) unused draft. | C0 preview; C1 rules/indexes; Gate 5 with approved test users before any real data. |
+| Hosted pilot | **C0 FAIL** on READY deploys of PR #50: `/api/health` 500 `FUNCTION_INVOCATION_FAILED`. Runtime logs: missing `/var/task/server/app.ts` (API packaging). Separately, first deploy built production marker when staging Preview env was incomplete. B5 prod Admin loader remains **code-only**. [Workspace #15](https://github.com/FahadIbrahim93/Shonchoy/pull/15) unused draft. | Land API bundle fix + keep staging Preview env; Fahad C1 + two test Google owners; C3–C5. |
+
+### Gate 5 prep — checklist / smoke template (not a hosted pass)
+
+Checklist: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md). Evidence blank: [archive/GATE5_EVIDENCE_TEMPLATE.md](archive/GATE5_EVIDENCE_TEMPLATE.md). Unauthenticated preview smoke: `STAGING_BASE_URL=… npm run smoke:staging`.
+
+### Gate 5 / C0 unauthenticated smoke — 7 Dec 2026 UTC · SHA `920621a` · **FAIL (not Gate 5 pass)**
+
+| Field | Value |
+| --- | --- |
+| Candidate SHA | [`920621a6c46c7eff5a314e89a0530aaeb7c06319`](https://github.com/FahadIbrahim93/Shonchoy/commit/920621a6c46c7eff5a314e89a0530aaeb7c06319) (PR [#50](https://github.com/FahadIbrahim93/Shonchoy/pull/50)) |
+| Deployment | `dpl_mX4s7R5ZaGdW3oWfqznTk1pdpznx` · state **READY** · project `shonchoy-staging` · Vercel target labeled **production** on that project · git source |
+| Preview URL | `https://shonchoy-staging-git-cursor-878570-hopetheorybd-2156s-projects.vercel.app` |
+| Alias | `https://shonchoy-staging.vercel.app` |
+| Command | `STAGING_BASE_URL=<preview> npm run smoke:staging` |
+| Outcome | **FAIL** — `/api/health` → **500** `FUNCTION_INVOCATION_FAILED` (same on project alias). Direct `*.vercel.app` deployment host → **302** Vercel Authentication (smoke treats as BLOCKED when anonymous). |
+| Root cause (logs) | `ERR_MODULE_NOT_FOUND: Cannot find module '/var/task/server/app.ts' imported from /var/task/api/index.js` on `nodejs26.x`. Packaging, not only Firebase env. |
+| Build observation | First READY deploy emitted **production** marker (staging env incomplete). A later READY deploy can emit the **staging** marker once Preview env is set and still 500 until the API bundle fix ships. |
+| Not claimed | Google sign-in, owner A→B, Quick Sale, restore, server-down, C1 rules deploy, Gate 5 PASS |
+
+| Waiting on | Exact blocker |
+| --- | --- |
+| Antigravity / A4 | Staging Firebase console finish (Google sign-in, authorized domain, public web config out-of-band) |
+| Antigravity / C0 | Keep Preview env: `SHONCHOY_FIREBASE_TARGET=staging`, staging project/database/client config, `SHONCHOY_STAGING_ADMIN_CREDENTIALS_JSON` (runtime Sensitive). Redeploy after API bundle fix lands; confirm Node **24.x**. Confirm whether Git deploy to this project’s Production target is intentional vs Preview-only policy. |
+| Antigravity / C2 | Protected preview that serves Express JSON health after packaging + env |
+| Fahad / C1 | Deploy `firestore.rules` + `firestore.indexes.json` to **staging only** + TTL; never production |
+| Fahad / C3–C5 | Two synthetic Google owners; Quick Sale / restore / server-down; sign-off |
+
+No Gate 5 PASS row until the template is filled for a green hosted SHA and Fahad signs. Do not infer hosted Google or restore from B9 loopback results.
 
 ### B9 — Gates 2–4 evidence on tip `f4d0848` (8 December 2026 Asia/Dhaka)
 

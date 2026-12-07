@@ -16,7 +16,26 @@ Do not deploy the ordinary build as staging. An unconfigured production build co
 
 ## Vercel
 
-`vercel.json` rewrites `/api/*` to the Express function entry `api/index.ts` and SPA deep links to `index.html`. It sets `"git.deploymentEnabled": false` so Git pushes never auto-deploy. Built browser assets are expected under `public/**` on Vercel (the platform ignores `express.static`). Environment variables are set on the Vercel project by Fahad (Preview only), never committed. No external Firebase, Vercel or Google project configuration is performed by this code.
+`vercel.json` rewrites `/api/*` to the Express function entry. Source is `api/entry.ts`; `npm run build` bundles it to `api/index.js` (server modules inlined, npm packages external) so Vercel does not leave a bare `../server/app.ts` import. SPA deep links go to `index.html`. `"git.deploymentEnabled": false` so Git pushes never auto-deploy. Built browser assets are expected under `public/**` on Vercel (the platform ignores `express.static`). `includeFiles` ships the Vite Firebase target markers under `dist/`. Environment variables are set on the Vercel project by Fahad/Antigravity (Preview), never committed. Prefer Node **24.x** (`package.json` `engines`). No external Firebase, Vercel or Google project configuration is performed by this code.
+
+### Preview env checklist (operators; agents cannot set these)
+
+| Name | Where | Notes |
+| --- | --- | --- |
+| `SHONCHOY_FIREBASE_TARGET` | Preview **build + runtime** | Must be `staging` |
+| `SHONCHOY_STAGING_PROJECT_ID` | Preview build + runtime | Isolated project ≠ production |
+| `SHONCHOY_STAGING_DATABASE_ID` | Preview build + runtime | Usually `(default)` |
+| `SHONCHOY_STAGING_CLIENT_CONFIG` | Preview build + runtime | Public web config JSON only |
+| `SHONCHOY_STAGING_ADMIN_CREDENTIALS_JSON` | Preview **runtime only** (Sensitive) | Staging service-account JSON; PEM `\n` escapes are normalized |
+| Emulator / `SHONCHOY_ALLOW_HOSTED_FIREBASE` | **Unset** on Preview | Staging guard rejects them |
+
+After a protected Preview URL exists, unauthenticated packaging smoke (not Gate 5 sign-off):
+
+```sh
+STAGING_BASE_URL='https://<protected-preview-host>' npm run smoke:staging
+```
+
+Full Gate 5 steps and ownership: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md).
 
 ## Rate-limit TTL (console)
 

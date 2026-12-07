@@ -152,7 +152,7 @@ function initFirebase(env: NodeJS.ProcessEnv): {
 
 /**
  * Build the Express app without listening. Used by local `server.ts` and the
- * Vercel `api/index.ts` entry. Additive B-1 ledger routes are mounted; browser
+ * Vercel `api/entry.ts` → bundled `api/index.js` entry. Additive B-1 ledger routes are mounted; browser
  * Firestore writes remain unchanged until B-2.
  */
 export async function createApp(options: CreateAppOptions = {}): Promise<Express> {
