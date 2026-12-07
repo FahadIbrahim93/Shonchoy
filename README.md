@@ -2,7 +2,7 @@
 
 Bangla and English billing, stock, and customer dues for small shops. Shonchoy records cash, bKash, and Nagad receipts; it does not move money.
 
-**Status: pre-pilot.** The code on `main` has passed CI and synthetic browser checks. No production deployment or live Google recovery has been verified. Do not onboard real records yet. The top priority is to make Shonchoy enterprise-grade and sellable-ready before the Hope Theory Labs launch on 1 January 2027; see the [roadmap](docs/ROADMAP.md) and the [scorecard plan to ≥ 9/10](docs/SCORECARD_TO_NINE.md). Latest evidence-based review: [principal audit @ b77b022](docs/AUDIT_2026-12-06.md). See also [pilot readiness](docs/PILOT_READINESS.md).
+**Status: pre-pilot.** `main` tip [`cd1bbef`](https://github.com/FahadIbrahim93/Shonchoy/commit/cd1bbef) includes the server ledger, rules lockdown (in repo), credit-note cancel, and scorecard polish; CI is green. No production deployment, hosted rules deploy, or Gate 5 has been verified. Do not onboard real records yet. Sellable-ready target: Hope Theory Labs launch 1 January 2027 — [roadmap](docs/ROADMAP.md), [scorecard ~7.4 @ cd1bbef](docs/SCORECARD_TO_NINE.md), [principal audit @ b77b022](docs/AUDIT_2026-12-06.md) (baseline 5.9), [pilot readiness](docs/PILOT_READINESS.md), [session eval 7 Dec](docs/SESSION_EVAL_2026-12-07.md).
 
 ## Available on main
 

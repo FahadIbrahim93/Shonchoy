@@ -4,9 +4,9 @@ Start with the [current pilot readiness](docs/PILOT_READINESS.md) and [hosted re
 
 ## Merged on main (7 Dec 2026)
 
-`main` tip after stack merge: [`0da96a2`](https://github.com/FahadIbrahim93/Shonchoy/commit/0da96a2). Squash-merged verified cursor stack **#34 → #37 → #41** (plus docs **#33**). Post-merge Engineering checks on `0da96a2`: [run 47873112250](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47873112250) success. Superseded parallel PRs **#35 / #36 / #39 / #40** closed with comments. **Not done:** Gate 5 hosted rehearsal, staging/prod Firebase rules/index deploy, Vercel env — still Fahad-only. Do not deploy from this note.
+`main` tip: [`cd1bbef`](https://github.com/FahadIbrahim93/Shonchoy/commit/cd1bbef) ([#42](https://github.com/FahadIbrahim93/Shonchoy/pull/42) follow-ups). Stack beneath: **#33** docs, **#34 → #37 → #41** (stack merge [`0da96a2`](https://github.com/FahadIbrahim93/Shonchoy/commit/0da96a2)). Post-merge CI: [47873112250](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47873112250) on `0da96a2`; [47876190223](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47876190223) on `cd1bbef`. Local `npm test` **76/76**. Superseded parallel PRs **#35 / #36 / #39 / #40** closed. Session ratings: [docs/SESSION_EVAL_2026-12-07.md](docs/SESSION_EVAL_2026-12-07.md) (overall **8/10**). Engineering scorecard re-score ~**7.4/10** in [docs/SCORECARD_TO_NINE.md](docs/SCORECARD_TO_NINE.md). **Not done:** Gate 5, staging/prod rules/index deploy, Vercel env — Fahad-only. Do not deploy from this note.
 
-Follow-up branch `cursor/b2-followups-port-3706` (`e082239`): net all-time collections, Bangla ক্যাশ wording, inventory import via `ledgerApi.createItem` with skip reasons (fixes client `writeBatch` under item-create deny). Offline `--file` backup checker from #40 skipped (different invariants shape on main).
+#42 on `main`: net all-time collections, Bangla ক্যাশ wording, inventory import via `ledgerApi.createItem` with skip reasons (fixes client `writeBatch` under item-create deny). Offline `--file` backup checker from #40 skipped (different invariants shape on main).
 
 ## Scorecard polish (N1/N3/B10) — landed via #41
 
