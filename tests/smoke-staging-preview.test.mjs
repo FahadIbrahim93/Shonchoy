@@ -38,6 +38,14 @@ test('smoke:staging script classifies 302 / HTML protection shells as BLOCKED', 
   assert.match(source, /process\.exit\(2\)/);
 });
 
+test('smoke:staging supports STAGING_VERCEL_SHARE cookie-jar path', () => {
+  const source = readFileSync(script, 'utf8');
+  assert.match(source, /STAGING_VERCEL_SHARE/);
+  assert.match(source, /_vercel_share/);
+  assert.match(source, /establishShareSession/);
+  assert.match(source, /status === 307/);
+});
+
 test('smoke:staging asserts Express security headers on /api/health, not static SPA', () => {
   const source = readFileSync(script, 'utf8');
   assert.match(source, /serveSpa:false/);

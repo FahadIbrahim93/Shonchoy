@@ -33,9 +33,10 @@ After a protected Preview URL exists, unauthenticated packaging smoke (not Gate 
 
 ```sh
 STAGING_BASE_URL='https://<protected-preview-host>' npm run smoke:staging
+# Optional (never commit values): STAGING_VERCEL_SHARE=… or bypass header pair
 ```
 
-Full Gate 5 steps and ownership: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md).
+Full Gate 5 steps and ownership: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md). Fahad copy-paste: [GATE5_FAHAD_CHECKLIST.md](GATE5_FAHAD_CHECKLIST.md).
 
 ## Rate-limit TTL (console)
 
