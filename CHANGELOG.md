@@ -23,6 +23,7 @@ All notable changes to Shonchoy are listed here, newest first, in the style of [
 - Pilot stock-gate test isolates emulator transport failures ([#19](https://github.com/FahadIbrahim93/Shonchoy/pull/19), merged into the #13 branch, landed on `main` with #13).
 
 ### Fixed
+- Commit bundled `api/index.js` so Vercel `functions` pattern matches (CLI deploy of #50 tip failed with `unused_function` when the file was gitignored).
 - Vercel staging `/api/health` packaging: bundle `api/entry.ts` → `api/index.js` during build so `server/` is not left as a bare `.ts` import (`ERR_MODULE_NOT_FOUND` / `FUNCTION_INVOCATION_FAILED`). Normalize escaped PEM newlines in staging Admin JSON. (PR #50)
 - Firestore's transitive gRPC dependency patched via a scoped override ([#24](https://github.com/FahadIbrahim93/Shonchoy/pull/24), 2026-12-05).
 - Invoices CSV rows and file name use the local day, matching the date filter ([#14](https://github.com/FahadIbrahim93/Shonchoy/pull/14), 2026-12-04).

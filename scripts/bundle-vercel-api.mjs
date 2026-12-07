@@ -5,6 +5,9 @@
  * imports unresolved (FUNCTION_INVOCATION_FAILED / ERR_MODULE_NOT_FOUND).
  * Emitting a single ESM api/index.js with packages external lets NFT trace
  * npm deps while local TypeScript sources ship inside the function.
+ *
+ * The outfile is committed: vercel.json functions patterns are matched against
+ * the repo before build, so a gitignored api/index.js causes unused_function.
  */
 import * as esbuild from 'esbuild';
 import { dirname, join } from 'node:path';
@@ -14,7 +17,7 @@ import { existsSync, rmSync } from 'node:fs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outfile = join(root, 'api', 'index.js');
 
-// Prefer the bundled JS entry; remove a stale compiled sibling if present.
+// Prefer the bundled JS entry; remove a stale TypeScript sibling if present.
 if (existsSync(join(root, 'api', 'index.ts'))) {
   rmSync(join(root, 'api', 'index.ts'));
 }
