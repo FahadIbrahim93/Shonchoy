@@ -55,7 +55,13 @@ import {
 } from './services/firestoreStore';
 import { errorCode, errorMessage } from './services/ledgerErrors';
 import { createTask, WorkspaceApiError } from './services/workspaceApi';
+import {
+  filterNavViewsForLaunch,
+  isWorkspaceScreensEnabled,
+} from './services/workspaceLaunch';
 import { AuthGate } from './components/AuthGate';
+import { PrivacyPolicyPage } from './components/legal/PrivacyPolicyPage';
+import { TermsOfServicePage } from './components/legal/TermsOfServicePage';
 import { OverviewView } from './components/OverviewView';
 import { QuickSaleDialog } from './components/QuickSaleDialog';
 import { InvoicesView } from './components/InvoicesView';
@@ -74,6 +80,7 @@ import {
   ItemFormModal,
   RecordPaymentModal,
 } from './components/Modals';
+import { resolvePublicPath, type PublicPath } from './services/publicPath';
 
 const AnalyticsView = lazy(() =>
   import('./components/AnalyticsView').then((m) => ({ default: m.AnalyticsView }))
@@ -102,6 +109,9 @@ const App: React.FC = () => {
     const saved = localStorage.getItem('shonchoy_locale');
     return saved === 'bn' ? 'bn' : 'en';
   });
+  const [publicPath, setPublicPath] = useState<PublicPath>(() =>
+    resolvePublicPath(window.location.pathname)
+  );
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   useEffect(() => initAuth((next) => {
@@ -109,12 +119,32 @@ const App: React.FC = () => {
     setAuthReady(true);
   }), []);
 
+  useEffect(() => {
+    const syncPath = () => setPublicPath(resolvePublicPath(window.location.pathname));
+    window.addEventListener('popstate', syncPath);
+    return () => window.removeEventListener('popstate', syncPath);
+  }, []);
+
   useEffect(() => { document.documentElement.lang = locale; }, [locale]);
 
   const handleToggleLocale = (next: Locale) => {
     setLocale(next);
     localStorage.setItem('shonchoy_locale', next);
   };
+
+  switch (publicPath) {
+    case 'privacy':
+      return <PrivacyPolicyPage />;
+    case 'terms':
+      return <TermsOfServicePage />;
+    case 'app':
+      break;
+    default: {
+      const _exhaustive: never = publicPath;
+      return _exhaustive;
+    }
+  }
+
   if (!authReady) return <div aria-busy="true" />;
   if (!user) return <AuthGate locale={locale} onChangeLocale={handleToggleLocale} />;
   return <OwnerStore key={user.uid} user={user} locale={locale} handleToggleLocale={handleToggleLocale} />;
@@ -234,6 +264,14 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
       return latest || prev;
     });
   }, [invoices]);
+
+  useEffect(() => {
+    if (activeView === 'workspace' && !isWorkspaceScreensEnabled(profile)) {
+      setActiveView('overview');
+    }
+  }, [activeView, profile]);
+
+  const workspaceEnabled = isWorkspaceScreensEnabled(profile);
 
   const handleSignOut = async () => {
     try {
@@ -444,16 +482,24 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
 
   const theme = getAccentTheme(profile?.brandAccent);
 
-  const navItems: { id: ActiveView; label: string; icon: React.ReactNode }[] = [
-    { id: 'overview', label: t.overview, icon: <LayoutDashboard size={16} /> },
-    { id: 'invoices', label: t.invoices, icon: <FileText size={16} /> },
-    { id: 'customers', label: t.customers, icon: <Users size={16} /> },
-    { id: 'inventory', label: t.inventory, icon: <Package size={16} /> },
-    { id: 'payments', label: t.payments, icon: <CreditCard size={16} /> },
-    { id: 'analytics', label: t.analytics, icon: <BarChart3 size={16} /> },
-    { id: 'workspace', label: t.workspace, icon: <Layers size={16} /> },
-    { id: 'account', label: t.accountAndBusiness, icon: <Building2 size={16} /> },
-  ];
+  const navItems: { id: ActiveView; label: string; icon: React.ReactNode }[] =
+    filterNavViewsForLaunch(
+      [
+        { id: 'overview', label: t.overview, icon: <LayoutDashboard size={16} /> },
+        { id: 'invoices', label: t.invoices, icon: <FileText size={16} /> },
+        { id: 'customers', label: t.customers, icon: <Users size={16} /> },
+        { id: 'inventory', label: t.inventory, icon: <Package size={16} /> },
+        { id: 'payments', label: t.payments, icon: <CreditCard size={16} /> },
+        { id: 'analytics', label: t.analytics, icon: <BarChart3 size={16} /> },
+        { id: 'workspace', label: t.workspace, icon: <Layers size={16} /> },
+        {
+          id: 'account',
+          label: t.accountAndBusiness,
+          icon: <Building2 size={16} />,
+        },
+      ],
+      profile
+    );
 
   const menuLabel = locale === 'bn' ? 'মেনু খুলুন' : 'Open menu';
   const navLabel = locale === 'bn' ? 'প্রধান নেভিগেশন' : 'Main navigation';
@@ -748,7 +794,11 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   onNavigate={setActiveView}
                   onSelectInvoice={setSelectedInvoice}
                   onQuickRestock={(it) => handleAdjustQuantity(it, 10)}
-                  onCreateRestockTask={(it) => void handleCreateRestockTask(it)}
+                  onCreateRestockTask={
+                    workspaceEnabled
+                      ? (it) => void handleCreateRestockTask(it)
+                      : undefined
+                  }
                 />
               )}
 
@@ -795,7 +845,11 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   }}
                   onAdjustQuantity={handleAdjustQuantity}
                   onDeleteItem={handleDeleteItem}
-                  onCreateRestockTask={(it) => void handleCreateRestockTask(it)}
+                  onCreateRestockTask={
+                    workspaceEnabled
+                      ? (it) => void handleCreateRestockTask(it)
+                      : undefined
+                  }
                 />
               )}
 
@@ -820,7 +874,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                 </Suspense>
               )}
 
-              {activeView === 'workspace' && (
+              {activeView === 'workspace' && workspaceEnabled && (
                 <Suspense fallback={<p className="p-4 text-sm text-slate-600">Loading…</p>}>
                   <WorkspaceView
                     locale={locale}

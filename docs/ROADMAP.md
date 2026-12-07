@@ -181,7 +181,7 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 
 ### A6 — Launch decision batch
 
-**What to do.** Fahad, with a one-page options brief, decides: trial length (recommend 14 days), grace (7 days) and read-only (30 days); Workspace screens default-off for launch (screens stay in the code); the “open-source” claim in `metadata.json` when no LICENSE file exists; production hosting layout (separate Vercel project, domain, Vercel protection off for the public URL).
+**What to do.** Fahad, with a one-page options brief, decides: trial length (recommend 14 days), grace (7 days) and read-only (30 days); Workspace screens default-off for launch (screens stay in the code); whether the product is open source (A6 decision: **no** — strip the claim; do not add an OSS LICENSE); production hosting layout (separate Vercel project, domain, Vercel protection off for the public URL).
 
 **Acceptance.** Written decisions exist for E2, E3, E4, F2 and D1–D4 to follow.
 
@@ -431,11 +431,11 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 
 ### E4 — License claim fix
 
-**What to do.** After A6, fix the “open-source” claim in `metadata.json`. Add a LICENSE only if Fahad chooses one; otherwise remove or correct the claim. Required before the public sales page.
+**What to do.** After A6 (product is **not** open source): remove the “open-source” claim from `metadata.json`, `index.html`, and any other user-facing description. Do **not** add an OSS LICENSE. Required before the public sales page.
 
-**Acceptance.** The repo's public claim matches the license file (or the absence of one).
+**Acceptance.** No public “open-source” claim remains; no OSS LICENSE file is introduced.
 
-**Depends on:** A6. **Files (estimate):** `metadata.json`, optional `LICENSE`, maybe README. **Needs Fahad OK:** yes (merge).
+**Depends on:** A6. **Files (estimate):** `metadata.json`, `index.html`, related docs/config. **Needs Fahad OK:** yes (merge).
 
 ### E5 — Support path and owner onboarding guide
 
@@ -497,7 +497,7 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 
 **What to do.** After the PRA (or agreed alternative) is approved, go live and test with a small self-payment. Write payment instructions (number or QR, TrxID capture). Hard date 22 December.
 
-**Acceptance.** A test receipt with a TrxID exists, and shops can be told how to pay. Do not put the real number into the public repo until Fahad approves the instructions text.
+**Acceptance.** A test receipt with a TrxID exists, and shops can be told how to pay. Hope Theory authorized interim personal number **01670944800** for product/docs copy (7 Dec 2026); keep gateway automation out of launch.
 
 **Depends on:** A5. **Files (estimate):** instructions draft. **Needs Fahad OK:** yes (money).
 
@@ -594,6 +594,8 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 ## Billing at ৳500/month or ৳5,000/year
 
 Launch billing is **manual bKash/Nagad**, a subscription sheet, and a plan field Fahad sets. That is enough for the first shops. Gateway automation is POST-3 / F8.
+
+**Interim receive number (Hope Theory A6, 7 Dec 2026):** personal bKash/Nagad **01670944800** (same for both for now). Product copy lives in Account → Shonchoy subscription and the Terms draft; shops send TrxID + shop name to hopetheorylabs@gmail.com / 01718463471. No payment-gateway API at launch.
 
 Needed for the first paying shop: F1–F5, E2, F7. The entitlement PR (F6) can wait until 10 January. Yearly-plan mechanics beyond the stated price can wait.
 

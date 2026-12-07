@@ -4,21 +4,50 @@
 
 ## Evidence snapshot
 
-7 December 2026, Asia/Dhaka (evening).
+8 December 2026, Asia/Dhaka (early morning) / 7 December 2026 UTC evening.
 
-Product tip: [`cd1bbef`](https://github.com/FahadIbrahim93/Shonchoy/commit/cd1bbef) — server ledger B-1/B-2, rules lockdown in repo, credit-note cancel, N1/N2/N3/B5/B10, follow-ups #42. Post-merge CI [47876190223](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47876190223) passed. Local `npm test` **76/76** on that SHA. Engineering scorecard re-score ~**7.4/10** ([SCORECARD_TO_NINE.md](SCORECARD_TO_NINE.md)); session critique [SESSION_EVAL_2026-12-07.md](SESSION_EVAL_2026-12-07.md). **Gate 5 (hosted rehearsal) is still unverified. Repo rules are not a hosted rules deploy.**
+**B9 tip:** [`f4d08484a10bcc3e132153bbc9bf9fc74df6818b`](https://github.com/FahadIbrahim93/Shonchoy/commit/f4d08484a10bcc3e132153bbc9bf9fc74df6818b) — docs tip `#43` on ledger product [`cd1bbef`](https://github.com/FahadIbrahim93/Shonchoy/commit/cd1bbef) (server ledger B-1/B-2, rules lockdown in repo, credit-note cancel, N1/N2/N3/B5/B10, follow-ups #42). Tip Actions CI [47883459859](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47883459859) **success**. Local Node **v24.23.0**, Java **21**, loopback Firestore emulator **v1.19.8** (SHA-256 `9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d`), synthetic fixtures / `demo-shonchoy` only. Engineering scorecard re-score ~**7.4/10** ([SCORECARD_TO_NINE.md](SCORECARD_TO_NINE.md)); session critique [SESSION_EVAL_2026-12-07.md](SESSION_EVAL_2026-12-07.md). **Gate 5 (hosted rehearsal) is still unverified. Repo rules are not a hosted rules deploy.**
 
 | Gate | Evidence | Still open |
 | --- | --- | --- |
-| Install, build, runtime | Exact tip CI green; local **76** unit tests; typecheck/rules lint/build/smoke via Engineering checks. Entry JS gzip ≈133 kB after N2. | No hosted runtime or authenticated end-to-end proof (C0/C3). |
-| Stock and payments | Server ledger paths + rules-deny / money-guards / server-ledger / rate-limit suites in `test:emulator` (10 files) and Auth-emulator script. Cancel = credit note + restock on `main`. | Re-paste a full fresh-emulator log for this tip under B9. Hosted rules still pre-deploy. |
-| Fresh shop and data ownership | Synthetic owner fixtures; Admin-repointed emulator harness for ledger. | Real Google identity and file boundaries with two authorized staging accounts are unverified. |
-| Recovery and day-end | Export/restore v2 and day-end credit-note lines on `main`; operator guide cancel/server-down/TTL (B10). | No hosted Drive-to-Firestore restore. No Safari, full accessibility, or real-device performance sign-off. |
+| Install, build, runtime | Exact tip `npm ci` + `npm run verify` **pass** (typecheck, rules lint, **76/76** unit tests, Vite build, production smoke). Tip CI green. Entry JS gzip ≈133 kB after N2. | No hosted runtime or authenticated end-to-end proof (C0/C3). |
+| Stock and payments | Fresh-emulator CI **19/19** across 10 files (includes pilot gate 1–2, money-guards, server-ledger, rate-limit, rules-deny). Auth-emulator script **1/1**. Cancel = credit note + restock on `main`. | Hosted rules still pre-deploy. |
+| Fresh shop and data ownership | Synthetic owner fixtures; Admin-repointed emulator harness; pilot gate 3 + owner isolation in emulator CI on this tip. | Real Google identity and file boundaries with two authorized staging accounts are unverified. |
+| Recovery and day-end | Pilot gate 4 export/restore + day-end / counter-recovery suites green on this tip; operator guide cancel/server-down/TTL (B10). | No hosted Drive-to-Firestore restore. No Safari, full accessibility, or real-device performance sign-off. |
 | Hosted pilot | **Blocked.** Vercel `shonchoy-staging` has no deployment. Staging Firebase project created but not configured. B5 fail-closed prod Admin loader is **code-only** until env is set. [Workspace #15](https://github.com/FahadIbrahim93/Shonchoy/pull/15) unused draft. | C0 preview; C1 rules/indexes; Gate 5 with approved test users before any real data. |
+
+### B9 — Gates 2–4 evidence on tip `f4d0848` (8 December 2026 Asia/Dhaka)
+
+Retest lines: date · SHA · environment · command · pass/fail · remaining gap. Synthetic owners / loopback Firebase only. No hosted claim.
+
+**Environment.** Node v24.23.0, OpenJDK 21.0.13, Firestore emulator jar `cloud-firestore-emulator-v1.19.8` (checksum verified), `FIRESTORE_EMULATOR_HOST=127.0.0.1:8713`, Auth emulator `127.0.0.1:9099` for the Auth script, project `demo-shonchoy`. No cloud credential set for these runs. Metadata GCE lookups timed out without connecting to hosted Firestore.
+
+| Check | Command / link | Outcome |
+| --- | --- | --- |
+| Install | `npm ci` | **pass** (515 packages; 0 vulnerabilities via `npm audit --omit=dev`) |
+| Verify (gate 1 machine path) | `npm run verify` | **pass** — `tsc`, rules lint, **76/76** unit tests, Vite build, production smoke (`/`, deep link, `/api/health`, restore/ledger auth reject) |
+| Fresh-emulator CI (gates 1–4 + money/server/rules) | `FIRESTORE_EMULATOR_HOST=127.0.0.1:8713 bash scripts/test-firestore-ci.sh "$jar" "$logs"` | **pass** — **19/19** tests, **10** files, fresh emulator per file |
+| Auth-emulator ledger tokens | `FIRESTORE_EMULATOR_HOST=127.0.0.1:8713 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 bash scripts/test-auth-ci.sh "$jar" "$auth_logs"` | **pass** — **1/1** (valid sale; missing/forged/wrong-project → 401/403; cross-owner not-found) |
+| Tip Actions CI | [47883459859](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47883459859) on `f4d0848` | **success** |
+
+**Pilot gate outcomes inside the fresh-emulator run** (`tests/pilot-gates.integration.mjs`):
+
+1. **Gate 1 (stock race)** · **pass** · two sessions selling 4 of 5 units commit exactly one sale.
+2. **Gate 2 (payments / reports)** · **pass** · BDT 1,000 invoice, 400 + retry + 600; existing reports agree.
+3. **Gate 3 (fresh shop / isolation)** · **pass** · fresh shops start empty and cannot reach each other.
+4. **Gate 4 (export / restore)** · **pass (loopback only)** · export, restore into a separate empty shop, reconcile, then sell again. **Not** hosted Drive-to-Firestore.
+
+**Also green in the same CI launcher:** owner-ledger, invoice-numbering, invoice-form-sequence, invoice-counter-recovery (6), day-end-report, money-guards, server-ledger, rate-limit, rules-deny (2).
+
+**Unresolved / not claimed.** Gate 5 hosted rehearsal; staging rules/indexes deploy (C1); Vercel preview (C0); real Google accounts; Safari / a11y / device perf. Expected `PERMISSION_DENIED` lines appear in emulator logs where deny-rule tests exercise client writes — not failures.
+
+### Earlier snapshot (7 December 2026) — historical
+
+Product tip then cited [`cd1bbef`](https://github.com/FahadIbrahim93/Shonchoy/commit/cd1bbef) with post-merge CI [47876190223](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47876190223) and local `npm test` **76/76**. Prefer the B9 tip above for current exact-SHA claims; ledger product under the tip remains `cd1bbef`.
 
 ### Earlier snapshot (5 December 2026) — historical
 
-Product baseline then: [`d4503d1`](https://github.com/FahadIbrahim93/Shonchoy/commit/d4503d198b696b01bcd95393b3567084bc7298dc). [Post-merge CI](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47523832126) passed. That tip cited **32** unit tests (stale vs later counts). Prefer the 7 December tip above for current claims.
+Product baseline then: [`d4503d1`](https://github.com/FahadIbrahim93/Shonchoy/commit/d4503d198b696b01bcd95393b3567084bc7298dc). [Post-merge CI](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47523832126) passed. That tip cited **32** unit tests (stale vs later counts). Prefer the B9 tip above for current claims.
 
 ## Decision log
 

@@ -52,7 +52,8 @@ service cloud.firestore {
           'businessAddress', 'binOrTin', 'invoicePrefix', 'defaultVatRate',
           'bkashNumber', 'nagadNumber', 'invoiceFooterNote',
           'brandAccent', 'taxLabel', 'paymentTermsDays', 'invoiceTemplateStyle',
-          'showCustomerAddressOnInvoice', 'linkedSpreadsheetId', 'driveFolderId',
+          'showCustomerAddressOnInvoice', 'workspaceScreensEnabled',
+          'linkedSpreadsheetId', 'driveFolderId',
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
@@ -61,7 +62,8 @@ service cloud.firestore {
           'businessAddress', 'binOrTin', 'invoicePrefix', 'defaultVatRate',
           'bkashNumber', 'nagadNumber', 'invoiceFooterNote',
           'brandAccent', 'taxLabel', 'paymentTermsDays', 'invoiceTemplateStyle',
-          'showCustomerAddressOnInvoice', 'linkedSpreadsheetId', 'driveFolderId',
+          'showCustomerAddressOnInvoice', 'workspaceScreensEnabled',
+          'linkedSpreadsheetId', 'driveFolderId',
           'createdAt', 'updatedAt'
         ])
         && data.uid is string
@@ -88,6 +90,7 @@ service cloud.firestore {
         && data.paymentTermsDays is int && data.paymentTermsDays >= 0 && data.paymentTermsDays <= 365
         && data.invoiceTemplateStyle in ['classic', 'compact', 'detailed']
         && data.showCustomerAddressOnInvoice is bool
+        && data.workspaceScreensEnabled is bool
         && isBoundedString(data.linkedSpreadsheetId, 128)
         && (data.linkedSpreadsheetId == '' || isValidId(data.linkedSpreadsheetId))
         && isBoundedString(data.driveFolderId, 128)
@@ -229,7 +232,8 @@ service cloud.firestore {
             'businessAddress', 'binOrTin', 'invoicePrefix', 'defaultVatRate',
             'bkashNumber', 'nagadNumber', 'invoiceFooterNote',
             'brandAccent', 'taxLabel', 'paymentTermsDays', 'invoiceTemplateStyle',
-            'showCustomerAddressOnInvoice', 'linkedSpreadsheetId', 'driveFolderId',
+            'showCustomerAddressOnInvoice', 'workspaceScreensEnabled',
+            'linkedSpreadsheetId', 'driveFolderId',
             'updatedAt'
           ])
         );
