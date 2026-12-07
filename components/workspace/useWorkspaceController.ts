@@ -15,6 +15,7 @@ import {
   ensureWorkspaceSessionToken,
   subscribeWorkspaceToken,
 } from '../../services/firebase';
+import type { ImportResult } from '../../services/importSummary';
 import { getAccentTheme } from '../../services/theme';
 import type { ParsedDriveBackupSnapshot } from '../../services/workspaceInvoiceSync';
 import {
@@ -65,7 +66,7 @@ export interface WorkspaceControllerProps {
       price: number;
       lowStockThreshold: number;
     }[]
-  ) => Promise<{ createdCount: number; skippedCount: number }>;
+  ) => Promise<ImportResult>;
   onImportCustomerRows?: (
     rows: {
       name: string;

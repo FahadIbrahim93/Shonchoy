@@ -7,7 +7,12 @@
 // that issue day. Net sales = gross sales that day minus credit notes issued
 // that day. Cancelled invoices are out of dues.
 import type { CreditNote, Invoice, Payment, PaymentMethod } from '../types';
-import { completedReceipts, PAYMENT_METHODS, sumCollectedByMethod } from './paymentCollections.ts';
+import {
+  completedReceipts,
+  PAYMENT_METHODS,
+  sumCollectedByMethod,
+  sumRefundedByMethod,
+} from './paymentCollections.ts';
 import { due } from './invoiceBalance.ts';
 
 export const REPORT_TIME_ZONE = 'Asia/Dhaka';
@@ -67,10 +72,6 @@ const fromCents = (cents: number) => cents / 100;
 const sum = <T>(list: T[], pick: (x: T) => number) =>
   fromCents(list.reduce((s, x) => s + toCents(pick(x)), 0));
 
-function emptyMethods(): Record<PaymentMethod, number> {
-  return { cash: 0, bkash: 0, nagad: 0 };
-}
-
 export function buildDayEndReport(
   day: string,
   invoices: Invoice[],
@@ -91,24 +92,23 @@ export function buildDayEndReport(
     )
   ).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
-  const collectedByMethod = sumCollectedByMethod(dayPayments);
-  const refundedByMethod = emptyMethods();
-  for (const note of dayCreditNotes) {
-    const method = note.refundMethod;
-    const amount = Number(note.collected || 0);
-    if (!method || !(method in refundedByMethod) || !(amount > 0)) continue;
-    refundedByMethod[method] = fromCents(
-      toCents(refundedByMethod[method]) + toCents(amount)
-    );
-    collectedByMethod[method] = fromCents(
-      toCents(collectedByMethod[method]) - toCents(amount)
-    );
-  }
+  // Gross receipts for the day, then the shared refund rule (same as all-time).
+  const grossByMethod = sumCollectedByMethod(dayPayments);
+  const refundedByMethod = sumRefundedByMethod(dayCreditNotes);
+  // collectedByMethod stays net-after-refunds so existing day-end cards/tests hold.
+  const collectedByMethod = {
+    cash: fromCents(toCents(grossByMethod.cash) - toCents(refundedByMethod.cash)),
+    bkash: fromCents(toCents(grossByMethod.bkash) - toCents(refundedByMethod.bkash)),
+    nagad: fromCents(toCents(grossByMethod.nagad) - toCents(refundedByMethod.nagad)),
+  };
 
   const salesTotal = sum(dayInvoices, (inv) => inv.total);
   const creditNotesTotal = sum(dayCreditNotes, (cn) => cn.total);
   const grossCollected = sum(dayPayments, (p) => p.amount);
-  const refundedTotal = sum(dayCreditNotes, (cn) => Number(cn.collected || 0));
+  const refundedTotal =
+    toCents(refundedByMethod.cash) +
+    toCents(refundedByMethod.bkash) +
+    toCents(refundedByMethod.nagad);
 
   return {
     day,
@@ -117,7 +117,7 @@ export function buildDayEndReport(
     netSalesTotal: fromCents(toCents(salesTotal) - toCents(creditNotesTotal)),
     invoiceCount: dayInvoices.length,
     creditNoteCount: dayCreditNotes.length,
-    collectedTotal: fromCents(toCents(grossCollected) - toCents(refundedTotal)),
+    collectedTotal: fromCents(toCents(grossCollected) - refundedTotal),
     collectedByMethod,
     refundedByMethod,
     paymentCount: dayPayments.length,

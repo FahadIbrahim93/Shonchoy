@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Search, Smartphone, Banknote } from 'lucide-react';
 import type { CreditNote, Invoice, Locale, Payment, PaymentMethod } from '../types';
-import { sumCollectedByMethod } from '../services/paymentCollections';
+import { summarizeCollections } from '../services/paymentCollections';
 import { DayEndReport, PAYMENT_VIEW_METHODS } from './DayEndReport';
 import { formatBDT, TRANSLATIONS } from '../i18n';
 
@@ -33,16 +33,22 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
     );
   });
 
-  const totalsByMethod = sumCollectedByMethod(payments);
+  // All-time money: collected before refunds, refunded on credit notes, and
+  // net (what the shop still holds). Same refund rule as the day-end report.
+  const collections = summarizeCollections(payments, creditNotes);
 
   const methods = PAYMENT_VIEW_METHODS[locale];
   const historyTitle = locale === 'bn' ? 'পেমেন্টের ইতিহাস' : 'Payment history';
   const filterLabel = locale === 'bn' ? 'পেমেন্টের ধরন' : 'Payment method filter';
-  const totalTitle = locale === 'bn' ? 'এখন পর্যন্ত মোট আদায়' : 'All-time collections';
+  const totalTitle = locale === 'bn' ? 'এখন পর্যন্ত মোট আদায় (ফেরত বাদে)' : 'All-time collections (after refunds)';
+  const splitCopy = locale === 'bn'
+    ? { collected: 'ফেরতের আগে আদায়', refunded: 'ফেরত দেওয়া', net: 'নিট (হাতে থাকা)', line: 'আদায়', back: 'ফেরত' }
+    : { collected: 'Collected before refunds', refunded: 'Refunded', net: 'Net (kept)', line: 'Collected', back: 'Refunded' };
+  const minus = (value: number) => (value > 0 ? '−' : '') + formatBDT(value);
   const totals = [
-    { method: 'bkash', label: locale === 'bn' ? 'বিকাশে আদায়' : 'bKash Collections', Icon: Smartphone, color: 'text-pink-600' },
-    { method: 'nagad', label: locale === 'bn' ? 'নগদে আদায়' : 'Nagad Collections', Icon: Smartphone, color: 'text-amber-600' },
-    { method: 'cash', label: locale === 'bn' ? 'নগদ টাকায় আদায়' : 'Cash Register', Icon: Banknote, color: 'text-emerald-600' },
+    { method: 'bkash', label: locale === 'bn' ? 'বিকাশ (নিট)' : 'bKash (net)', Icon: Smartphone, color: 'text-pink-600' },
+    { method: 'nagad', label: locale === 'bn' ? 'নগদ (নিট)' : 'Nagad (net)', Icon: Smartphone, color: 'text-amber-600' },
+    { method: 'cash', label: locale === 'bn' ? 'ক্যাশ (নিট)' : 'Cash (net)', Icon: Banknote, color: 'text-emerald-600' },
   ] as const;
   const focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700';
   const dateFormat = new Intl.DateTimeFormat(locale === 'bn' ? 'bn-BD' : 'en-GB', {
@@ -75,6 +81,18 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
 
       <section aria-label={totalTitle} className="space-y-2">
         <h2 className="text-sm font-semibold text-slate-800">{totalTitle}</h2>
+        <dl className="grid grid-cols-1 gap-x-4 gap-y-1 rounded-xl border border-slate-200 bg-white p-3 text-sm sm:grid-cols-3 sm:p-4">
+          {([
+            [splitCopy.collected, formatBDT(collections.collectedTotal)],
+            [splitCopy.refunded, minus(collections.refundedTotal)],
+            [splitCopy.net, formatBDT(collections.netTotal)],
+          ] as const).map(([label, value], index) => (
+            <div key={label} className="flex min-w-0 items-baseline justify-between gap-2 sm:block">
+              <dt className="text-xs text-slate-600">{label}</dt>
+              <dd className={`font-mono tabular-nums [overflow-wrap:anywhere] ${index === 2 ? 'font-semibold text-slate-900' : 'text-slate-800'}`}>{value}</dd>
+            </div>
+          ))}
+        </dl>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {totals.map(({ method, label, Icon, color }) => (
             <div key={method} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-5">
@@ -83,7 +101,10 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
                 <Icon aria-hidden="true" size={15} className={`shrink-0 ${color}`} />
               </div>
               <p className="mt-1.5 font-mono text-lg font-semibold tabular-nums text-slate-900 [overflow-wrap:anywhere]">
-                {formatBDT(totalsByMethod[method])}
+                {formatBDT(collections.netByMethod[method])}
+              </p>
+              <p className="mt-1 text-xs text-slate-600 tabular-nums [overflow-wrap:anywhere]">
+                {splitCopy.line} {formatBDT(collections.collectedByMethod[method])} · {splitCopy.back} {minus(collections.refundedByMethod[method])}
               </p>
             </div>
           ))}

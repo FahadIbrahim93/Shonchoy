@@ -16,6 +16,7 @@ import type {
   UserBusinessProfile,
 } from '../../types';
 import { WORKSPACE_SCOPE_CATALOG } from '../../services/googleWorkspaceAuth';
+import type { ImportResult } from '../../services/importSummary';
 import { GoogleSignInButton } from '../GoogleSignInButton';
 import { WorkspaceConfirmModal } from '../WorkspaceConfirmModal';
 import {
@@ -51,7 +52,7 @@ interface WorkspaceViewProps {
       price: number;
       lowStockThreshold: number;
     }[]
-  ) => Promise<{ createdCount: number; skippedCount: number }>;
+  ) => Promise<ImportResult>;
   onImportCustomerRows?: (
     rows: {
       name: string;
