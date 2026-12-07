@@ -51,5 +51,9 @@ export function resolveStagingRuntime(
       !serviceAccount.private_key.startsWith('-----BEGIN PRIVATE KEY-----')) {
     throw new Error('Staging Admin credential must belong to the dedicated staging Firebase project.');
   }
-  return { projectId: target.projectId, clientEmail: serviceAccount.client_email, privateKey: serviceAccount.private_key };
+  // Vercel "Sensitive" env JSON often stores PEM newlines as the two-char sequence \n.
+  const privateKey = serviceAccount.private_key.includes('\\n')
+    ? serviceAccount.private_key.replace(/\\n/g, '\n')
+    : serviceAccount.private_key;
+  return { projectId: target.projectId, clientEmail: serviceAccount.client_email, privateKey };
 }

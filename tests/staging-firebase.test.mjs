@@ -69,6 +69,15 @@ test('staging startup requires matching browser project and DB plus separate Adm
   assert.throws(() => resolveStagingRuntime(target, {}, marker), /Admin credential/);
   assert.throws(() => resolveStagingRuntime(target, { SHONCHOY_STAGING_ADMIN_CREDENTIALS_JSON: JSON.stringify({ ...goodCredential, project_id: HOSTED_PROJECT_ID }) }, marker), /dedicated staging/);
   assert.deepEqual(resolveStagingRuntime(target, env, marker), { projectId, clientEmail: goodCredential.client_email, privateKey: unusedKey });
+  const escapedPem = unusedKey.replace(/\n/g, '\\n');
+  const escapedEnv = {
+    SHONCHOY_STAGING_ADMIN_CREDENTIALS_JSON: JSON.stringify({ ...goodCredential, private_key: escapedPem }),
+  };
+  assert.deepEqual(resolveStagingRuntime(target, escapedEnv, marker), {
+    projectId,
+    clientEmail: goodCredential.client_email,
+    privateKey: unusedKey,
+  });
 });
 
 test('regular server runtime refuses staging build or Admin credentials', () => {

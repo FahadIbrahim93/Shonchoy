@@ -14,7 +14,7 @@
 | Stock and payments | Fresh-emulator CI **19/19** across 10 files (includes pilot gate 1–2, money-guards, server-ledger, rate-limit, rules-deny). Auth-emulator script **1/1**. Cancel = credit note + restock on `main`. | Hosted rules still pre-deploy. |
 | Fresh shop and data ownership | Synthetic owner fixtures; Admin-repointed emulator harness; pilot gate 3 + owner isolation in emulator CI on this tip. | Real Google identity and file boundaries with two authorized staging accounts are unverified. |
 | Recovery and day-end | Pilot gate 4 export/restore + day-end / counter-recovery suites green on this tip; operator guide cancel/server-down/TTL (B10). | No hosted Drive-to-Firestore restore. No Safari, full accessibility, or real-device performance sign-off. |
-| Hosted pilot | **C0 FAIL on READY deploy** of SHA `920621a` (`dpl_mX4s7R5ZaGdW3oWfqznTk1pdpznx`): `/api/health` 500; build used production Firebase marker. Staging Firebase still unconfigured for Gate 5 identities. B5 prod Admin loader remains **code-only**. [Workspace #15](https://github.com/FahadIbrahim93/Shonchoy/pull/15) unused draft. | Antigravity fix staging env + rebuild; Fahad C1 + two test Google owners; C3–C5 rehearsal + sign-off. |
+| Hosted pilot | **C0 FAIL** on READY deploys of PR #50: `/api/health` 500 `FUNCTION_INVOCATION_FAILED`. Runtime logs: missing `/var/task/server/app.ts` (API packaging). Separately, first deploy built production marker when staging Preview env was incomplete. B5 prod Admin loader remains **code-only**. [Workspace #15](https://github.com/FahadIbrahim93/Shonchoy/pull/15) unused draft. | Land API bundle fix + keep staging Preview env; Fahad C1 + two test Google owners; C3–C5. |
 
 ### Gate 5 prep — checklist / smoke template (not a hosted pass)
 
@@ -30,14 +30,15 @@ Checklist: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md). Evidence blank: [archive/GA
 | Alias | `https://shonchoy-staging.vercel.app` |
 | Command | `STAGING_BASE_URL=<preview> npm run smoke:staging` |
 | Outcome | **FAIL** — `/api/health` → **500** `FUNCTION_INVOCATION_FAILED` (same on project alias). Direct `*.vercel.app` deployment host → **302** Vercel Authentication (smoke treats as BLOCKED when anonymous). |
-| Build observation | Vite emitted `dist/shonchoy-production-target.json` (ordinary production build). Staging marker `shonchoy-staging-target.json` was **not** produced. `vercel.json` still `includeFiles` the staging marker for `api/index.ts`. |
+| Root cause (logs) | `ERR_MODULE_NOT_FOUND: Cannot find module '/var/task/server/app.ts' imported from /var/task/api/index.js` on `nodejs26.x`. Packaging, not only Firebase env. |
+| Build observation | First READY deploy emitted **production** marker (staging env incomplete). A later READY deploy can emit the **staging** marker once Preview env is set and still 500 until the API bundle fix ships. |
 | Not claimed | Google sign-in, owner A→B, Quick Sale, restore, server-down, C1 rules deploy, Gate 5 PASS |
 
 | Waiting on | Exact blocker |
 | --- | --- |
 | Antigravity / A4 | Staging Firebase console finish (Google sign-in, authorized domain, public web config out-of-band) |
-| Antigravity / C0 | Set **staging** build+runtime env (`SHONCHOY_FIREBASE_TARGET=staging`, staging project/database/client config, `SHONCHOY_STAGING_ADMIN_CREDENTIALS_JSON`); rebuild so staging marker exists; fix `/api/health` 500. Confirm whether Git deploy to this project’s Production target is intentional vs Preview-only policy (`vercel.json` `git.deploymentEnabled: false` did not prevent this git deploy). |
-| Antigravity / C2 | Protected preview that serves Express JSON health after env fix |
+| Antigravity / C0 | Keep Preview env: `SHONCHOY_FIREBASE_TARGET=staging`, staging project/database/client config, `SHONCHOY_STAGING_ADMIN_CREDENTIALS_JSON` (runtime Sensitive). Redeploy after API bundle fix lands; confirm Node **24.x**. Confirm whether Git deploy to this project’s Production target is intentional vs Preview-only policy. |
+| Antigravity / C2 | Protected preview that serves Express JSON health after packaging + env |
 | Fahad / C1 | Deploy `firestore.rules` + `firestore.indexes.json` to **staging only** + TTL; never production |
 | Fahad / C3–C5 | Two synthetic Google owners; Quick Sale / restore / server-down; sign-off |
 

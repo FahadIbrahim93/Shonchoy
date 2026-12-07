@@ -7,8 +7,8 @@
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
   "functions": {
-    "api/index.ts": {
-      "includeFiles": "dist/shonchoy-staging-target.json"
+    "api/index.js": {
+      "includeFiles": "{dist/shonchoy-staging-target.json,dist/shonchoy-production-target.json}"
     }
   }
 }

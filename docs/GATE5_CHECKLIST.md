@@ -72,9 +72,10 @@ A miss is **FAIL** or **BLOCKED**, never a silent skip. Defects → C4 fix PRs �
 As of PR [#50](https://github.com/FahadIbrahim93/Shonchoy/pull/50) smoke against READY deploy `dpl_mX4s7R5ZaGdW3oWfqznTk1pdpznx` (SHA `920621a`, 7 Dec 2026 UTC):
 
 1. **Antigravity / A4:** Staging Firebase console still needs Google sign-in, authorized domain, and public web config out-of-band (not proven by this deploy).
-2. **Antigravity / C0 — FAIL observed:** Git deploy of `920621a` to `shonchoy-staging` is **READY**, but `STAGING_BASE_URL=<git preview> npm run smoke:staging` gets **`/api/health` 500** `FUNCTION_INVOCATION_FAILED`. Build log shows **`shonchoy-production-target.json`** only (no staging marker). Env must force staging target + Admin credentials; redeploy; re-smoke until health returns `{ok:true}` and unauth ledger/restore 401.
-3. **Protection:** Anonymous hit on the raw deployment host returns **302** Vercel Authentication (expected). Agents need an approved bypass or authorized session for repeatable smoke after C0 is fixed.
-4. **Fahad / C1:** Hosted rules/indexes not deployed to staging; production untouched.
-5. **Fahad / C3–C5:** Two synthetic Google owners; Quick Sale / restore / server-down; sign-off — still blocked until C0 is green.
+2. **Antigravity / C0 — packaging root cause (runtime logs):** `/api/health` 500 was `ERR_MODULE_NOT_FOUND: Cannot find module '/var/task/server/app.ts'` — Vercel compiled `api/index.ts` → `api/index.js` but left the `.ts` import and did not ship `server/`. Fix on this branch: bundle `api/entry.ts` → `api/index.js` during `npm run build`, `includeFiles` for staging/production markers, `engines.node=24.x`. After redeploy of this SHA, re-smoke.
+3. **Antigravity / C0 — env still required:** Preview must set staging target + client config + `SHONCHOY_STAGING_ADMIN_CREDENTIALS_JSON` (see [STAGING_FIREBASE.md](STAGING_FIREBASE.md)). An earlier READY deploy built the **production** marker when staging env was missing; a later deploy can show the staging marker and still 500 until packaging is fixed.
+4. **Protection:** Anonymous hit on the raw deployment host returns **302** Vercel Authentication (expected). Agents need an approved bypass or authorized session for repeatable smoke after C0 is fixed.
+5. **Fahad / C1:** Hosted rules/indexes not deployed to staging; production untouched.
+6. **Fahad / C3–C5:** Two synthetic Google owners; Quick Sale / restore / server-down; sign-off — still blocked until C0 is green.
 
 When C0 health is green, re-run `npm run smoke:staging`, then execute section 1 with Fahad’s accounts, then paste evidence into PILOT_READINESS.

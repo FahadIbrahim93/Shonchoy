@@ -14,7 +14,25 @@ test('vercel.json disables Git auto-deploy and has no deploy hooks', () => {
   assert.equal(raw.env, undefined);
   assert.equal(raw.aliases, undefined);
   assert.ok(Array.isArray(raw.rewrites));
-  assert.ok(raw.functions?.['api/index.ts']?.includeFiles);
+  // Bundled ESM entry (scripts/bundle-vercel-api.mjs); markers are fs-read at runtime.
+  const includeFiles = raw.functions?.['api/index.js']?.includeFiles;
+  assert.equal(typeof includeFiles, 'string');
+  assert.match(includeFiles, /shonchoy-staging-target\.json/);
+  assert.match(includeFiles, /shonchoy-production-target\.json/);
+  assert.equal(raw.functions?.['api/index.ts'], undefined);
+});
+
+test('Vercel API source is api/entry.ts and build emits bundled api/index.js', () => {
+  const entry = readFileSync(join(root, 'api', 'entry.ts'), 'utf8');
+  assert.match(entry, /createApp/);
+  assert.match(entry, /serveSpa:\s*false/);
+  const bundleScript = readFileSync(join(root, 'scripts', 'bundle-vercel-api.mjs'), 'utf8');
+  assert.match(bundleScript, /['"]entry\.ts['"]/);
+  assert.match(bundleScript, /['"]index\.js['"]/);
+  assert.match(bundleScript, /packages:\s*['"]external['"]/);
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  assert.match(pkg.scripts.build, /bundle-vercel-api/);
+  assert.equal(pkg.engines?.node, '24.x');
 });
 
 test('CI workflows never invoke the Vercel CLI or hold a Vercel token name', () => {
