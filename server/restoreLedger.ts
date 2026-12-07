@@ -11,19 +11,25 @@ const item = z.object({
   id, name: text(160), sku: text(64), category: text(80),
   quantity: z.int().min(0).max(10_000_000), price: amount.positive(),
   lowStockThreshold: z.int().min(1).max(1_000_000), updatedAt: date,
+  archived: z.boolean().optional(),
 });
 const customer = z.object({
   id, name: text(160), phone: z.string().max(40), email: z.string().max(254).optional(),
   currentAddress: z.string().max(300), addressHistory: z.array(z.object({
     address: z.string().max(300), recordedAt: z.iso.datetime({ offset: true }), note: z.string().optional(),
   })).max(50), createdAt: date, updatedAt: date,
+  archived: z.boolean().optional(),
 });
 const invoice = z.object({
   id, invoiceNumber: text(64), customerId: id, customerName: text(160),
   customerPhone: z.string().max(40).default(''), customerAddress: z.string().max(300).default(''),
   items: z.array(z.object({itemId: id, name: text(160), sku: text(64), quantity: z.int().positive(), price: amount})).min(1).max(50),
   subtotal: amount, vatRate: z.number().min(0).max(100), vat: amount, total: amount,
-  paid: z.boolean(), amountPaid: amount.optional(), paymentMethod: z.union([method, z.literal('')]).default(''), createdAt: date,
+  paid: z.boolean(), amountPaid: amount.optional(), paymentMethod: z.union([method, z.literal('')]).default(''),
+  cancelled: z.boolean().optional(),
+  cancelledAt: date.optional(),
+  creditNoteNumber: z.string().max(64).optional(),
+  createdAt: date,
 });
 const payment = z.object({
   id, invoiceId: id, invoiceNumber: text(64), customerName: text(160), method,
@@ -32,9 +38,24 @@ const payment = z.object({
   // Zod strip it and silently restore the row using fallback method/status.
   needsReview: z.literal(false).optional(),
 });
+const creditNote = z.object({
+  id,
+  number: text(64),
+  invoiceId: id,
+  invoiceNumber: text(64),
+  customerName: text(160),
+  total: amount,
+  collected: amount,
+  refundMethod: z.union([method, z.null()]).optional(),
+  reason: z.string().max(300).optional(),
+  createdAt: date,
+});
 const backup = z.object({
+  // v1 backups omit version; v2 carries credit notes and opening movements.
+  version: z.union([z.literal(1), z.literal(2)]).optional().default(1),
   businessProfile: z.object({ uid: id }), exportedAt: date, items: z.array(item),
   customers: z.array(customer), invoices: z.array(invoice), payments: z.array(payment),
+  creditNotes: z.array(creditNote).optional().default([]),
 });
 
 export class RestoreConflict extends Error {}
@@ -69,6 +90,36 @@ export async function restoreLedger(db: Firestore, uid: string, raw: unknown) {
       }});
     }
   }
+  for (const row of data.creditNotes) {
+    if (!invoices.has(row.invoiceId)) {
+      throw new RestoreConflict('A credit note refers to a missing invoice.');
+    }
+    add('creditNotes', row);
+  }
+
+  // Export v2 does not carry stock movements or audit events. After restore,
+  // movement history restarts from one deterministic opening movement per item.
+  for (const row of data.items) {
+    const movementId = createHash('sha256')
+      .update(`restore-opening:${uid}:${row.id}`)
+      .digest('hex')
+      .slice(0, 32);
+    writes.push({
+      path: `stockMovements/mov-${movementId}`,
+      fields: {
+        ownerId: uid,
+        itemId: row.id,
+        kind: 'opening',
+        from: 0,
+        to: row.quantity,
+        delta: row.quantity,
+        ref: null,
+        reason: 'opening',
+        createdAt: data.exportedAt,
+      },
+    });
+  }
+
   // Keep the shop's invoice counter ahead of the restored numbers so the next
   // sale cannot reuse one of them. It stays in the fingerprint, but is written
   // separately below: a deleted ledger can leave its counter behind (clients may
@@ -95,7 +146,7 @@ export async function restoreLedger(db: Firestore, uid: string, raw: unknown) {
   const receipt = db.doc(`users/${uid}/restores/${fingerprint}`);
   return db.runTransaction(async tx => {
     if ((await tx.get(receipt)).exists) return { restored: false };
-    for (const collection of ['items', 'customers', 'invoices', 'payments']) {
+    for (const collection of ['items', 'customers', 'invoices', 'payments', 'creditNotes']) {
       const records = await tx.get(db.collection(collection).where('ownerId', '==', uid).limit(1));
       if (!records.empty) throw new RestoreConflict('Full restore requires an empty shop ledger.');
     }

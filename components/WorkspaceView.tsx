@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  CreditNote,
   Customer,
   InventoryItem,
   Invoice,
@@ -95,6 +96,7 @@ interface WorkspaceViewProps {
   customers: Customer[];
   invoices: Invoice[];
   payments: Payment[];
+  creditNotes?: CreditNote[];
   onUpdateProfile: (
     updates: Partial<
       Omit<UserBusinessProfile, 'uid' | 'email' | 'role' | 'createdAt' | 'updatedAt'>
@@ -148,6 +150,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   customers,
   invoices,
   payments,
+  creditNotes = [],
   onUpdateProfile,
   onImportInventoryRows,
   onImportCustomerRows,
@@ -436,6 +439,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           `File: ${fileName} (upserted in folder)`,
           `Invoices: ${invoices.length} · Inventory SKUs: ${items.length}`,
           `Customers: ${customers.length} · Payments: ${payments.length}`,
+          `Credit notes: ${creditNotes.length}`,
         ],
         confirmLabel: t.wsUploadBackup,
         cancelLabel: t.cancel,
@@ -452,12 +456,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             folder.id,
             fileName,
             {
+              version: 2,
               exportedAt: new Date().toISOString(),
               businessProfile: profile,
               items,
               customers,
               invoices,
               payments,
+              creditNotes,
             },
             { upsert: true }
           );

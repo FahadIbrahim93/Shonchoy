@@ -815,6 +815,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   customers={customers}
                   invoices={invoices}
                   payments={payments}
+                  creditNotes={creditNotes}
                   onUpdateProfile={handleUpdateProfile}
                   onImportInventoryRows={(rows) =>
                     importInventoryItemsBatch(user.uid, items, rows)
@@ -833,6 +834,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   customers={customers}
                   invoices={invoices}
                   payments={payments}
+                  creditNotes={creditNotes}
                   onUpdateProfile={handleUpdateProfile}
                   onOpenWorkspace={() => setActiveView('workspace')}
                   onSignOut={handleSignOut}
