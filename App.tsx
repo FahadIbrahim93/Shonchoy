@@ -56,6 +56,8 @@ import {
 import { errorCode, errorMessage } from './services/ledgerErrors';
 import { createTask, WorkspaceApiError } from './services/workspaceApi';
 import { AuthGate } from './components/AuthGate';
+import { PrivacyPolicyPage } from './components/legal/PrivacyPolicyPage';
+import { TermsOfServicePage } from './components/legal/TermsOfServicePage';
 import { OverviewView } from './components/OverviewView';
 import { QuickSaleDialog } from './components/QuickSaleDialog';
 import { InvoicesView } from './components/InvoicesView';
@@ -74,6 +76,7 @@ import {
   ItemFormModal,
   RecordPaymentModal,
 } from './components/Modals';
+import { resolvePublicPath, type PublicPath } from './services/publicPath';
 
 const AnalyticsView = lazy(() =>
   import('./components/AnalyticsView').then((m) => ({ default: m.AnalyticsView }))
@@ -102,6 +105,9 @@ const App: React.FC = () => {
     const saved = localStorage.getItem('shonchoy_locale');
     return saved === 'bn' ? 'bn' : 'en';
   });
+  const [publicPath, setPublicPath] = useState<PublicPath>(() =>
+    resolvePublicPath(window.location.pathname)
+  );
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   useEffect(() => initAuth((next) => {
@@ -109,12 +115,32 @@ const App: React.FC = () => {
     setAuthReady(true);
   }), []);
 
+  useEffect(() => {
+    const syncPath = () => setPublicPath(resolvePublicPath(window.location.pathname));
+    window.addEventListener('popstate', syncPath);
+    return () => window.removeEventListener('popstate', syncPath);
+  }, []);
+
   useEffect(() => { document.documentElement.lang = locale; }, [locale]);
 
   const handleToggleLocale = (next: Locale) => {
     setLocale(next);
     localStorage.setItem('shonchoy_locale', next);
   };
+
+  switch (publicPath) {
+    case 'privacy':
+      return <PrivacyPolicyPage />;
+    case 'terms':
+      return <TermsOfServicePage />;
+    case 'app':
+      break;
+    default: {
+      const _exhaustive: never = publicPath;
+      return _exhaustive;
+    }
+  }
+
   if (!authReady) return <div aria-busy="true" />;
   if (!user) return <AuthGate locale={locale} onChangeLocale={handleToggleLocale} />;
   return <OwnerStore key={user.uid} user={user} locale={locale} handleToggleLocale={handleToggleLocale} />;
