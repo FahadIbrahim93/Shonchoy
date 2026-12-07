@@ -5,6 +5,8 @@ All notable changes to Shonchoy are listed here, newest first, in the style of [
 ## [Unreleased]
 
 ### Added
+- Scorecard polish (stacked on B-2, unmerged): Modals and WorkspaceView split under ~800 lines (N1); live invoice/payment/credit-note listener windows with open-unpaid merge + indexes (N3); operator guide updates for cancel / server-down / rollback / TTL. No merge or deploy claimed from this note alone.
+- Ledger B-2 cutover (draft): client money via `ledgerApi`, rules lockdown, credit-note cancel, export/restore v2, B5 production Admin fail-closed loader, N2 lazy routes. Stacked on B-1; merge needs Fahad OK.
 - Ledger B-1 (additive, browser writes unchanged): `createApp()` factory, Vercel `api/index.ts` + `vercel.json` (Git auto-deploy off), `/api/health`, Admin ledger routes (sales, payments, cancel with numbered credit notes, stock adjust, item create, archives), shared Firestore rate limits with per-scope fail-open/fail-closed, read-only invariant script, Auth-emulator ID-token CI, and server-ledger / rate-limit emulator suites. No merge or deploy claimed from this note alone.
 - Fail-closed staging Firebase guard: staging builds and the Express runtime must name a distinct staging project through environment variables and refuse the production project ([#25](https://github.com/FahadIbrahim93/Shonchoy/pull/25), 2026-12-05; originally #20). Verified locally only.
 - Simple day-end report on the Payments screen, using Asia/Dhaka days and a CSV download ([#16](https://github.com/FahadIbrahim93/Shonchoy/pull/16), 2026-12-05).

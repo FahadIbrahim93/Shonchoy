@@ -9,6 +9,7 @@ import {
   getDocsFromServer,
   limit,
   onSnapshot,
+  orderBy,
   query,
   runTransaction,
   serverTimestamp,
@@ -36,6 +37,11 @@ import type {
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { resolveInvoiceCustomer } from './customerMatch.ts';
 import { bindLedgerAuth, ledgerApi } from './ledgerApi.ts';
+
+/** Live listener window for money history (SCORECARD N3). Unpaid open invoices
+ * are merged from a second query so Overview dues stay correct beyond the window. */
+export const LIVE_LEDGER_LIMIT = 400;
+export const OPEN_INVOICE_LIMIT = 200;
 
 /**
  * Signed-in browser sessions use the Admin ledger API.
@@ -558,19 +564,57 @@ export function subscribeOwnerStore(
     (error) => emitError(error, 'customers')
   );
 
-  const unsubInvoices = onSnapshot(
-    query(collection(db, 'invoices'), where('ownerId', '==', uid)),
+  const recentInvoices = new Map<string, Invoice>();
+  const openInvoices = new Map<string, Invoice>();
+  const publishInvoices = () => {
+    const merged = new Map<string, Invoice>([...recentInvoices, ...openInvoices]);
+    callbacks.onInvoices(sortByIsoDesc([...merged.values()], (inv) => inv.createdAt));
+  };
+
+  const unsubRecentInvoices = onSnapshot(
+    query(
+      collection(db, 'invoices'),
+      where('ownerId', '==', uid),
+      orderBy('createdAt', 'desc'),
+      limit(LIVE_LEDGER_LIMIT)
+    ),
     (snap) => {
-      const list: Invoice[] = snap.docs.map((d) =>
-        invoiceFromRecord(d.id, d.data() as Record<string, unknown>)
-      );
-      callbacks.onInvoices(sortByIsoDesc(list, (inv) => inv.createdAt));
+      recentInvoices.clear();
+      for (const d of snap.docs) {
+        const inv = invoiceFromRecord(d.id, d.data() as Record<string, unknown>);
+        recentInvoices.set(inv.id, inv);
+      }
+      publishInvoices();
     },
     (error) => emitError(error, 'invoices')
   );
 
+  // Keep open unpaid invoices even when they fall outside the recent window.
+  const unsubOpenInvoices = onSnapshot(
+    query(
+      collection(db, 'invoices'),
+      where('ownerId', '==', uid),
+      where('paid', '==', false),
+      limit(OPEN_INVOICE_LIMIT)
+    ),
+    (snap) => {
+      openInvoices.clear();
+      for (const d of snap.docs) {
+        const inv = invoiceFromRecord(d.id, d.data() as Record<string, unknown>);
+        if (!inv.cancelled) openInvoices.set(inv.id, inv);
+      }
+      publishInvoices();
+    },
+    (error) => emitError(error, 'invoices/open')
+  );
+
   const unsubPayments = onSnapshot(
-    query(collection(db, 'payments'), where('ownerId', '==', uid)),
+    query(
+      collection(db, 'payments'),
+      where('ownerId', '==', uid),
+      orderBy('createdAt', 'desc'),
+      limit(LIVE_LEDGER_LIMIT)
+    ),
     (snap) => {
       const list: Payment[] = snap.docs.map((d) => {
         const data = d.data();
@@ -595,19 +639,24 @@ export function subscribeOwnerStore(
           createdAt: toIsoString(data.createdAt),
         };
       });
-      callbacks.onPayments(sortByIsoDesc(list, (p) => p.createdAt));
+      callbacks.onPayments(list);
     },
     (error) => emitError(error, 'payments')
   );
 
   const unsubCreditNotes = callbacks.onCreditNotes
     ? onSnapshot(
-        query(collection(db, 'creditNotes'), where('ownerId', '==', uid)),
+        query(
+          collection(db, 'creditNotes'),
+          where('ownerId', '==', uid),
+          orderBy('createdAt', 'desc'),
+          limit(LIVE_LEDGER_LIMIT)
+        ),
         (snap) => {
           const list: CreditNote[] = snap.docs.map((d) =>
             creditNoteFromRecord(d.id, d.data() as Record<string, unknown>)
           );
-          callbacks.onCreditNotes!(sortByIsoDesc(list, (cn) => cn.createdAt));
+          callbacks.onCreditNotes!(list);
         },
         (error) => emitError(error, 'creditNotes')
       )
@@ -617,7 +666,8 @@ export function subscribeOwnerStore(
     unsubProfile();
     unsubItems();
     unsubCustomers();
-    unsubInvoices();
+    unsubRecentInvoices();
+    unsubOpenInvoices();
     unsubPayments();
     unsubCreditNotes();
   };

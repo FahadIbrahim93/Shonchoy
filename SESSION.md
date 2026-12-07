@@ -2,6 +2,10 @@
 
 Start with the [current pilot readiness](docs/PILOT_READINESS.md) and [hosted release checklist](docs/HOSTED_RELEASE.md). The notes below preserve older work and may describe features as pending that are now on main. Historical machine paths and commands are not current setup instructions.
 
+## Scorecard polish (N1/N3/B10) stacked on B-2
+
+Branch `cursor/scorecard-polish-3706` from B-2 head `c284aca`. Modals and WorkspaceView split under ~800 lines (N1); live invoice/payment/credit-note listeners limited to 400 with unpaid open merge (N3) + indexes; operator guide cancel/server-down/rollback/TTL. Draft PR stacked on #37. Merge needs Fahad OK. Do not deploy indexes.
+
 ## Ledger B-2 cutover (in progress)
 
 Branch `cursor/ledger-b2-cutover-3706` (draft PR #37) stacked on B-1 head `0cbb1b7`. Client routes sales/payments/cancel/item create/stock/archives through `ledgerApi` when signed in. Cancel replaces Delete; A9 day-end credit notes; export/restore v2. Emulator suites re-pointed to Admin via `tests/admin-ledger-harness.mjs`. Full rules lockdown: clients cannot create/update/delete invoices, payments, counters, paymentKeys, invoiceKeys, item create/delete, or mutate `items.quantity`; customers cannot be deleted; credit notes / movements / audit / cancelKeys / stockKeys / itemKeys / rateLimits stay Admin-only. Local evidence on lockdown head (this commit): `npm run lint:rules` green; `bash scripts/test-firestore-ci.sh` all suites green including `rules-deny` (2) and `money-guards` (1); `npm run verify` green (63 unit tests + build + smoke). B5 production Admin fail-closed loader (`SHONCHOY_PROD_ADMIN_CREDENTIALS_JSON` + production build marker) is on this branch; see `docs/PRODUCTION_FIREBASE.md`. Emulator CI no longer sets `SHONCHOY_CLIENT_LEDGER` (unit tests still do). Phone-width Quick Sale server-down footer tightened (`break-words`, full-width Retry); fixture + unit test + 390px screenshot evidence. N2 lazy routes + firebase/charts chunks on this branch (entry JS ~132 kB gzip). Still open before B6/B7: N1/N3 (Fahad OK); Gate 5 / merges remain Fahad. N4 structured ledger logs already exist from B-1. Do not deploy rules.
