@@ -37,7 +37,11 @@ import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { resolveInvoiceCustomer } from './customerMatch.ts';
 import { bindLedgerAuth, ledgerApi } from './ledgerApi.ts';
 
-/** Unit/emulator suites keep the client write path until they are re-pointed. */
+/**
+ * Signed-in browser sessions use the Admin ledger API.
+ * Unit tests set SHONCHOY_CLIENT_LEDGER=1 to exercise the temporary client
+ * helpers (e.g. deleteInvoiceWithoutPayments) without a live Express server.
+ */
 function useServerLedger(): boolean {
   if (process.env.SHONCHOY_CLIENT_LEDGER === '1') return false;
   return Boolean(auth.currentUser);
@@ -1464,8 +1468,8 @@ export async function createInvoiceAtomic(
 
 /**
  * Cancels an invoice through the Admin ledger (numbered credit note + restock).
- * With SHONCHOY_CLIENT_LEDGER=1 (unit/emulator until re-pointed), unpaid invoices
- * still use the temporary delete-and-restock path from #32.
+ * Unit tests with SHONCHOY_CLIENT_LEDGER=1 still fall back to the temporary
+ * unpaid delete-and-restock helper from #32.
  */
 export async function cancelInvoiceAtomic(
   invoice: Invoice,

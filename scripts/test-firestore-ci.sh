@@ -9,8 +9,6 @@ if [[ "$FIRESTORE_EMULATOR_HOST" != "127.0.0.1:8713" ]]; then
   echo "Refusing to run against a non-CI Firestore endpoint." >&2
   exit 1
 fi
-# Keep the temporary client write path for suites not yet re-pointed at B-2.
-export SHONCHOY_CLIENT_LEDGER="${SHONCHOY_CLIENT_LEDGER:-1}"
 mkdir -p "$out"
 files="$(node --input-type=module -e '
   import fs from "node:fs";
@@ -20,8 +18,6 @@ files="$(node --input-type=module -e '
     throw new Error("CI must run every explicit integration file in test:emulator.");
   }
   let i = 1;
-  // Optional preload for temporary B-2 client-ledger dual-path.
-  if (tokens[i] === "--import" && tokens[i + 1]) i += 2;
   if (tokens[i] !== "--test") {
     throw new Error("CI must run every explicit integration file in test:emulator.");
   }
