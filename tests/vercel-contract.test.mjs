@@ -37,6 +37,8 @@ test('Vercel API source is api/entry.ts and committed api/index.js is the bundle
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   assert.match(pkg.scripts.build, /bundle-vercel-api/);
   assert.equal(pkg.engines?.node, '24.x');
+  // jwks-rsa still require()'s jose; jose@6 is ESM-only and exits the Vercel function.
+  assert.equal(pkg.overrides?.jose, '4.15.9');
 });
 
 test('CI workflows never invoke the Vercel CLI or hold a Vercel token name', () => {
