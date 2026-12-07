@@ -359,11 +359,9 @@ service cloud.firestore {
         && !exists(/databases/$(database)/documents/payments/$(incoming().lastPaymentId))
         && installmentMatches(invoiceId, incoming().lastPaymentId)
         && incoming().diff(existing()).affectedKeys().hasOnly(['paid', 'paymentMethod', 'amountPaid', 'lastPaymentId', 'updatedAt']);
-      // Receipts are permanent, so an invoice with money recorded against it
-      // (paid at sale time or by any installment) cannot be deleted either.
-      allow delete: if isEmailVerified() && isValidId(invoiceId) && isOwner(existing().ownerId)
-        && existing().paid == false
-        && existing().get('amountPaid', 0) == 0;
+      // B-2: invoices are never deleted. Mistakes are cancelled with a numbered
+      // credit note written by the Admin ledger (restock + movement + audit).
+      allow delete: if false;
     }
 
     function installmentMatches(invoiceId, paymentId) {

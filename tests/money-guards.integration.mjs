@@ -98,7 +98,7 @@ test('payments are capped at the due, receipts are permanent, names never merge 
     await assert.rejects(upfront(140), denied, 'a paid-at-sale receipt above the total');
     await upfront(100);
 
-    // An invoice without money on it can still be deleted, and its stock returns.
+    // B-2: invoices are never deleted (paid or unpaid). Cancel is Admin-only.
     const stockBeforeUnpaid = (await getDoc(doc(db, 'items', item.id))).data().quantity;
     const unpaid = await store.createInvoiceAtomic(uid, stale, {
       customerName: 'Guard customer', customerPhone: '+880 1700-000001',
@@ -106,10 +106,11 @@ test('payments are capped at the due, receipts are permanent, names never merge 
     });
     assert.equal(unpaid.customerId, invoice.customerId, 'a matching phone links the same customer');
     assert.equal((await getDoc(doc(db, 'items', item.id))).data().quantity, stockBeforeUnpaid - 2);
-    await store.deleteInvoiceWithoutPayments(unpaid, []);
-    assert.equal((await own('invoices')).some((row) => row.id === unpaid.id), false);
-    assert.equal((await getDoc(doc(db, 'items', item.id))).data().quantity, stockBeforeUnpaid,
-      'deleting an unpaid invoice restores the exact quantities it decremented');
+    await assert.rejects(deleteDoc(doc(db, 'invoices', unpaid.id)), denied);
+    await assert.rejects(store.deleteInvoiceWithoutPayments(unpaid, []), denied);
+    assert.equal((await own('invoices')).some((row) => row.id === unpaid.id), true);
+    assert.equal((await getDoc(doc(db, 'items', item.id))).data().quantity, stockBeforeUnpaid - 2,
+      'a refused client delete does not restock; cancel via the server ledger does');
 
     // A repeated name without a phone asks instead of merging, from a stale snapshot.
     const stockBefore = (await getDoc(doc(db, 'items', item.id))).data().quantity;
