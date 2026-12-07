@@ -58,9 +58,18 @@ async function fetchPath(path, init = {}) {
   return response;
 }
 
-function isProtectionChallenge(response) {
-  // Vercel Authentication often returns 401/403 HTML for anonymous callers.
-  return response.status === 401 || response.status === 403;
+function isProtectionStatus(status) {
+  // Vercel Authentication: 401/403, or 302 to the login wall.
+  return status === 401 || status === 403 || status === 302;
+}
+
+function looksLikeVercelShellHtml(body) {
+  return (
+    /<!DOCTYPE html/i.test(body) &&
+    (/instant-preview-site\.vercel\.app/i.test(body) ||
+      /Deployment is building/i.test(body) ||
+      /Protected by Vercel Authentication/i.test(body))
+  );
 }
 
 try {
@@ -72,12 +81,25 @@ try {
     process.exit(2);
   }
 
-  if (isProtectionChallenge(health) && !bypassValue) {
+  if (isProtectionStatus(health.status) && !bypassValue) {
     console.error(
       `BLOCKED: ${baseUrl}/api/health returned ${health.status} (likely Vercel protection). ` +
         'Provide an approved bypass header/value out-of-band, or run from an authorized session.'
     );
     process.exit(2);
+  }
+
+  const healthType = health.headers.get('content-type') ?? '';
+  if (healthType.includes('text/html')) {
+    const html = await health.text();
+    if (looksLikeVercelShellHtml(html)) {
+      console.error(
+        `BLOCKED: ${baseUrl}/api/health returned HTML (Vercel building/protection shell), not Express JSON.`
+      );
+      process.exit(2);
+    }
+    console.error(`FAIL: /api/health returned unexpected HTML (content-type ${healthType})`);
+    process.exit(1);
   }
 
   assert.equal(health.status, 200, `/api/health expected 200, got ${health.status}`);

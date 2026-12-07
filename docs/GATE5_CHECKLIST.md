@@ -69,12 +69,12 @@ A miss is **FAIL** or **BLOCKED**, never a silent skip. Defects → C4 fix PRs �
 
 ## 3. Current blockers (update when staging moves)
 
-As of this checklist landing on tip prep against `origin/main` (see PR for SHA):
+As of PR [#50](https://github.com/FahadIbrahim93/Shonchoy/pull/50) smoke against READY deploy `dpl_mX4s7R5ZaGdW3oWfqznTk1pdpznx` (SHA `920621a`, 7 Dec 2026 UTC):
 
-1. **Antigravity / A4:** Staging Firebase project exists in docs as “created Dec 6” but is **not configured** (Google provider, authorized domain, web app config handed out-of-band).
-2. **Antigravity / C0:** Vercel `shonchoy-staging` has **no deployment** and no Preview env in the last recorded check.
-3. **Fahad / C1:** Hosted rules/indexes not deployed to staging; production must stay untouched.
-4. **Fahad / C2–C3:** No protected preview SHA; no two authorized test Google owners for rehearsal.
-5. **Agents:** Cannot run hosted Google / restore / server-down drills until 1–4 clear. Unauthenticated smoke waits on a reachable `STAGING_BASE_URL`.
+1. **Antigravity / A4:** Staging Firebase console still needs Google sign-in, authorized domain, and public web config out-of-band (not proven by this deploy).
+2. **Antigravity / C0 — FAIL observed:** Git deploy of `920621a` to `shonchoy-staging` is **READY**, but `STAGING_BASE_URL=<git preview> npm run smoke:staging` gets **`/api/health` 500** `FUNCTION_INVOCATION_FAILED`. Build log shows **`shonchoy-production-target.json`** only (no staging marker). Env must force staging target + Admin credentials; redeploy; re-smoke until health returns `{ok:true}` and unauth ledger/restore 401.
+3. **Protection:** Anonymous hit on the raw deployment host returns **302** Vercel Authentication (expected). Agents need an approved bypass or authorized session for repeatable smoke after C0 is fixed.
+4. **Fahad / C1:** Hosted rules/indexes not deployed to staging; production untouched.
+5. **Fahad / C3–C5:** Two synthetic Google owners; Quick Sale / restore / server-down; sign-off — still blocked until C0 is green.
 
-When staging becomes available, run `npm run smoke:staging` first, then execute section 1 with Fahad’s accounts, then paste evidence.
+When C0 health is green, re-run `npm run smoke:staging`, then execute section 1 with Fahad’s accounts, then paste evidence into PILOT_READINESS.

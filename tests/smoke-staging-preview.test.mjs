@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -28,4 +29,11 @@ test('smoke:staging exits 2 when only one bypass env is set', () => {
   });
   assert.equal(result.status, 2);
   assert.match(result.stderr, /both STAGING_PROTECTION_BYPASS_HEADER and STAGING_PROTECTION_BYPASS_VALUE/);
+});
+
+test('smoke:staging script classifies 302 / HTML protection shells as BLOCKED', () => {
+  const source = readFileSync(script, 'utf8');
+  assert.match(source, /status === 302/);
+  assert.match(source, /looksLikeVercelShellHtml/);
+  assert.match(source, /process\.exit\(2\)/);
 });
