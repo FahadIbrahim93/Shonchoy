@@ -22,7 +22,7 @@ test('vercel.json disables Git auto-deploy and has no deploy hooks', () => {
   assert.equal(raw.functions?.['api/index.ts'], undefined);
 });
 
-test('Vercel API source is api/entry.ts and build emits bundled api/index.js', () => {
+test('Vercel API source is api/entry.ts and committed api/index.js is the bundled entry', () => {
   const entry = readFileSync(join(root, 'api', 'entry.ts'), 'utf8');
   assert.match(entry, /createApp/);
   assert.match(entry, /serveSpa:\s*false/);
@@ -30,6 +30,10 @@ test('Vercel API source is api/entry.ts and build emits bundled api/index.js', (
   assert.match(bundleScript, /['"]entry\.ts['"]/);
   assert.match(bundleScript, /['"]index\.js['"]/);
   assert.match(bundleScript, /packages:\s*['"]external['"]/);
+  const bundled = readFileSync(join(root, 'api', 'index.js'), 'utf8');
+  assert.match(bundled, /\/api\/health/);
+  assert.match(bundled, /from ["']express["']/);
+  assert.doesNotMatch(bundled, /from ['"]\.\.\/server\/app\.ts['"]/);
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   assert.match(pkg.scripts.build, /bundle-vercel-api/);
   assert.equal(pkg.engines?.node, '24.x');
