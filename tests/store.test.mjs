@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { rows } from './store-fixture.mjs';
 registerHooks({ resolve(spec, ctx, next) {
-  if (['firebase/firestore', 'firebase/auth', './firebase'].includes(spec))
+  if (['firebase/firestore', 'firebase/auth', './firebase', './firestoreDb'].includes(spec))
     return { url: new URL('./store-fixture.mjs', import.meta.url).href, shortCircuit: true };
   return next(spec, ctx);
 } });

@@ -10,7 +10,6 @@ import {
   type Auth,
   type User,
 } from 'firebase/auth';
-import { connectFirestoreEmulator, getFirestore, type Firestore } from 'firebase/firestore';
 import {
   firebaseEnvFromInjection,
   resolveFirebaseTarget,
@@ -19,25 +18,21 @@ import {
   type FirebaseTarget,
 } from './firebaseTarget';
 
+// Firestore is deliberately NOT imported here: this module is on the initial
+// (signed-out) bundle, and the Firestore SDK is the largest client dependency.
+// `services/firestoreDb.ts` creates the client and is loaded with the store
+// after sign-in (see `services/store.ts`).
+
 import {
   applyWorkspaceScopesToProvider,
   WORKSPACE_SCOPES,
 } from './googleWorkspaceAuth';
 
-const HOSTED_FIRESTORE_DATABASE_FALLBACK =
-  'ai-studio-shonchoyinvoicem-18188bda-30f1-4b0c-bb42-3736728ee62f';
-
 const firebaseTarget = resolveFirebaseTarget(readClientFirebaseEnv());
-const app = initializeApp(firebaseTarget.clientConfig);
-export const auth = getAuth(app);
-export const db =
-  firebaseTarget.mode === 'hosted'
-    ? getFirestore(
-        app,
-        firebaseTarget.firestoreDatabaseId || HOSTED_FIRESTORE_DATABASE_FALLBACK
-      )
-    : getFirestore(app);
-connectConfiguredEmulators(auth, db, firebaseTarget);
+export const firebaseApp = initializeApp(firebaseTarget.clientConfig);
+export const auth = getAuth(firebaseApp);
+export { firebaseTarget };
+connectAuthEmulatorToTarget(auth, firebaseTarget);
 logFirebaseTarget(firebaseTarget);
 
 function readClientFirebaseEnv(): FirebaseEnv {
@@ -76,11 +71,9 @@ function readClientFirebaseEnv(): FirebaseEnv {
   );
 }
 
-function connectConfiguredEmulators(auth: Auth, db: Firestore, target: FirebaseTarget): void {
+function connectAuthEmulatorToTarget(auth: Auth, target: FirebaseTarget): void {
   if (target.mode !== 'emulator') return;
-  const firestore = splitEmulatorHost(target.firestoreEmulatorHost);
   const authHost = splitEmulatorHost(target.authEmulatorHost);
-  connectFirestoreEmulator(db, firestore.host, firestore.port);
   connectAuthEmulator(auth, `http://${authHost.host}:${authHost.port}`, {
     disableWarnings: true,
   });

@@ -30,6 +30,9 @@ test('concurrent first sales mint distinct invoice numbers and a retry reuses it
       if (spec === './firebase' && ctx.parentURL?.endsWith('firestoreStore.ts')) return {
         url: 'data:text/javascript,export const {db,auth,OperationType,handleFirestoreError}=globalThis.ownerFixture',
         shortCircuit: true };
+      if (spec === './firestoreDb' && ctx.parentURL?.endsWith('firestoreStore.ts')) return {
+        url: 'data:text/javascript,export const {db}=globalThis.ownerFixture',
+        shortCircuit: true };
       return next(spec, ctx);
     } });
     const store = await import('../services/firestoreStore.ts');

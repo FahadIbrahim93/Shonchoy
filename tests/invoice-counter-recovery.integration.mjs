@@ -27,9 +27,11 @@ const sequenceOf = (invoiceNumber) => {
 globalThis.ownerFixture = { db: null, auth: {}, OperationType: {}, handleFirestoreError(e) { throw e; } };
 registerHooks({ resolve(spec, ctx, next) {
   if (spec === './firebase' && ctx.parentURL?.endsWith('firestoreStore.ts')) return {
+    url: 'data:text/javascript,export const {auth,OperationType,handleFirestoreError}=globalThis.ownerFixture',
+    shortCircuit: true };
+  if (spec === './firestoreDb' && ctx.parentURL?.endsWith('firestoreStore.ts')) return {
     url: 'data:text/javascript,' + encodeURIComponent(
       'export let db=globalThis.ownerFixture.db;' +
-      'export const {auth,OperationType,handleFirestoreError}=globalThis.ownerFixture;' +
       'globalThis.ownerFixture.use=(next)=>{db=next;};'),
     shortCircuit: true };
   return next(spec, ctx);

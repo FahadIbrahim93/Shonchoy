@@ -31,6 +31,9 @@ test('two sequential sales from one invoice form persist two invoices', async ()
       if (spec === './firebase' && ctx.parentURL?.endsWith('firestoreStore.ts')) return {
         url: 'data:text/javascript,export const {db,auth,OperationType,handleFirestoreError}=globalThis.ownerFixture',
         shortCircuit: true };
+      if (spec === './firestoreDb' && ctx.parentURL?.endsWith('firestoreStore.ts')) return {
+        url: 'data:text/javascript,export const {db}=globalThis.ownerFixture',
+        shortCircuit: true };
       return next(spec, ctx);
     } });
     const store = await import('../services/firestoreStore.ts');

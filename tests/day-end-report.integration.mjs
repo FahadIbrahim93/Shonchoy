@@ -30,7 +30,9 @@ test('two shops: each day-end report shows only its own shop', async () => {
   registerHooks({ resolve(spec, ctx, next) {
     const shop = ctx.parentURL?.match(/firestoreStore\.ts\?shop=(\w)/)?.[1];
     if (spec === './firebase' && shop) return { shortCircuit: true, url:
-      `data:text/javascript,export const {db,auth,OperationType,handleFirestoreError}=globalThis.dayEndShops.${shop}` };
+      `data:text/javascript,export const {auth,OperationType,handleFirestoreError}=globalThis.dayEndShops.${shop}` };
+    if (spec === './firestoreDb' && shop) return { shortCircuit: true, url:
+      `data:text/javascript,export const {db}=globalThis.dayEndShops.${shop}` };
     return next(spec, ctx);
   } });
   try {

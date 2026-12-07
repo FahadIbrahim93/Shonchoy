@@ -32,7 +32,11 @@ import type {
   PaymentMethod,
   UserBusinessProfile,
 } from '../types';
-import { auth, db, handleFirestoreError, OperationType } from './firebase';
+import { auth, handleFirestoreError, OperationType } from './firebase';
+// The Firestore client lives in a module that only this file (and therefore
+// the dynamically loaded store gateway) imports, so it stays out of the
+// signed-out bundle. The instance is created once, at module load.
+import { db } from './firestoreDb';
 import { resolveInvoiceCustomer } from './customerMatch.ts';
 
 function makeId(prefix: string): string {

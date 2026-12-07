@@ -51,7 +51,7 @@ import {
   updateCustomerRecord,
   updateInventoryItem,
   updateUserBusinessProfile,
-} from './services/firestoreStore';
+} from './services/store';
 import { createTask, WorkspaceApiError } from './services/workspaceApi';
 import { AuthGate } from './components/AuthGate';
 // Screens load on first use so the shell (auth + navigation + overview state)

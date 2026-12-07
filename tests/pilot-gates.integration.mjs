@@ -40,7 +40,11 @@ registerHooks({ resolve(spec, ctx, next) {
   const owner = /firestoreStore\.ts\?session=([\w-]+)$/.exec(ctx.parentURL || '');
   if (spec === './firebase' && owner) return {
     url: 'data:text/javascript,' + encodeURIComponent(
-      `export const {db,auth,OperationType,handleFirestoreError}=globalThis.pilotSessions[${JSON.stringify(owner[1])}];`),
+      `export const {auth,OperationType,handleFirestoreError}=globalThis.pilotSessions[${JSON.stringify(owner[1])}];`),
+    shortCircuit: true };
+  if (spec === './firestoreDb' && owner) return {
+    url: 'data:text/javascript,' + encodeURIComponent(
+      `export const {db}=globalThis.pilotSessions[${JSON.stringify(owner[1])}];`),
     shortCircuit: true };
   return next(spec, ctx);
 } });

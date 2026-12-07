@@ -48,8 +48,10 @@ export default defineConfig(({ mode }) => {
           // an app release does not re-download them. Screens are already split
           // by `React.lazy` in App.tsx.
           manualChunks: {
-            'vendor-firebase': ['firebase/app', 'firebase/auth', 'firebase/firestore'],
-            'vendor-charts': ['recharts'],
+            // Auth is on the signed-out route; Firestore is loaded only by the
+            // store gateway after sign-in, so it gets its own async chunk.
+            'vendor-firebase': ['firebase/app', 'firebase/auth'],
+            'vendor-firestore': ['firebase/firestore'],
             'vendor-icons': ['lucide-react'],
           },
         },

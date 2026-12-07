@@ -44,12 +44,23 @@ echo "9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d  $jar" | 
 
 `npm run test:emulator` is the integration manifest with a caller-managed emulator, not the isolated CI launcher. Do not treat a shared-emulator rerun as a replacement for failed CI. Record the exact revision and distinguish local, CI, and hosted evidence.
 
+## Bundle budget
+
+The signed-out route must stay under 200 kB gzip. `npm run verify` builds the app and then runs `scripts/check-bundle-budget.mjs`, which sums the gzip size of every asset `dist/index.html` loads (entry, modulepreload links, stylesheet) and fails if the total exceeds the budget or if the report references the Firestore SDK. CI runs the same gate.
+
+Keeping it there depends on two rules:
+
+- `services/firebase.ts` imports `firebase/app` and `firebase/auth` only. The Firestore client is `services/firestoreDb.ts`.
+- `App.tsx` calls the ledger through `services/store.ts`, which `import()`s `services/firestoreStore.ts` on the first authenticated call. Anything that statically imports `firestoreStore.ts` (or `firebase/firestore`) from the entry path puts ~148 kB gzip back on the first paint.
+
+Measured initial route at N2 step 2: 150.9 kB gzip (entry 103.1 + app/auth 32.7 + icons 7.7 + CSS 7.4). Deferred: Firestore 148.1, store 7.7, recharts 125.5, Workspace 11.7, screens 1.9-12.6.
+
 ## Code map
 
 | Area | Entry point |
 | --- | --- |
 | App shell, locale, and primary screens | `App.tsx`, `components/`, `i18n.ts` |
-| Walk-in cash checkout | `components/QuickSaleDialog.tsx`, `services/firestoreStore.ts` |
+| Walk-in cash checkout | `components/QuickSaleDialog.tsx`, `services/store.ts`, `services/firestoreStore.ts` |
 | Day-end report and receipt classification | `components/DayEndReport.tsx`, `services/dayEndReport.ts`, `services/paymentCollections.ts` |
 | Ledger persistence and access boundaries | `services/firestoreStore.ts`, `firestore.rules`, `firestore.indexes.json` |
 | Firebase target, sign-in, and Workspace | `services/firebaseTarget.ts`, `services/firebase.ts`, `services/googleWorkspaceAuth.ts` |
