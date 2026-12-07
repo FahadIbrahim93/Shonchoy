@@ -40,6 +40,15 @@ const BUSINESS_TYPES: BusinessType[] = [
   'Other',
 ];
 
+const BUSINESS_TYPE_LABEL_KEYS: Record<BusinessType, string> = {
+  Retail: 'businessTypeRetail',
+  Wholesale: 'businessTypeWholesale',
+  Grocery: 'businessTypeGrocery',
+  Distributor: 'businessTypeDistributor',
+  Services: 'businessTypeServices',
+  Other: 'businessTypeOther',
+};
+
 const ACCENT_LIST: BrandAccent[] = [
   'emerald',
   'blue',
@@ -47,6 +56,14 @@ const ACCENT_LIST: BrandAccent[] = [
   'slate',
   'amber',
 ];
+
+const ACCENT_LABEL_KEYS: Record<BrandAccent, string> = {
+  emerald: 'accentEmerald',
+  blue: 'accentBlue',
+  indigo: 'accentIndigo',
+  slate: 'accentSlate',
+  amber: 'accentAmber',
+};
 
 interface AccountViewProps {
   locale: Locale;
@@ -106,7 +123,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const [bkashNumber, setBkashNumber] = useState(profile?.bkashNumber || '');
   const [nagadNumber, setNagadNumber] = useState(profile?.nagadNumber || '');
   const [invoiceFooterNote, setInvoiceFooterNote] = useState(
-    profile?.invoiceFooterNote || 'Thank you for your business!'
+    profile?.invoiceFooterNote || t.defaultInvoiceFooterNote
   );
 
   // Brand & Layout Customization + Workspace links
@@ -185,7 +202,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
       showSaved();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Failed to save business info.'
+        err instanceof Error ? err.message : t.failedSaveBusiness
       );
     } finally {
       setSavingSection(null);
@@ -198,7 +215,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
     setFeedback('');
     const safePrefix = invoicePrefix.trim();
     if (!safePrefix) {
-      setError('Invoice prefix cannot be empty.');
+      setError(t.invoicePrefixRequired);
       return;
     }
     setSavingSection('invoicing');
@@ -219,7 +236,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
       showSaved();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Failed to save invoicing settings.'
+        err instanceof Error ? err.message : t.failedSaveInvoicing
       );
     } finally {
       setSavingSection(null);
@@ -233,11 +250,11 @@ export const AccountView: React.FC<AccountViewProps> = ({
     const cleanSheet = linkedSpreadsheetId.trim();
     const cleanFolder = driveFolderId.trim();
     if (cleanSheet && !/^[a-zA-Z0-9_-]+$/.test(cleanSheet)) {
-      setError('Linked Sheet ID may only contain letters, numbers, - and _.');
+      setError(t.invalidSheetId);
       return;
     }
     if (cleanFolder && !/^[a-zA-Z0-9_-]+$/.test(cleanFolder)) {
-      setError('Drive Folder ID may only contain letters, numbers, - and _.');
+      setError(t.invalidFolderId);
       return;
     }
     setSavingSection('customization');
@@ -254,7 +271,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
       setError(
         err instanceof Error
           ? err.message
-          : 'Failed to save customization settings.'
+          : t.failedSaveCustomization
       );
     } finally {
       setSavingSection(null);
@@ -287,7 +304,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
     setError('');
     setFeedback('');
     if (!displayName.trim()) {
-      setError('Display name cannot be empty.');
+      setError(t.displayNameRequired);
       return;
     }
     setSavingSection('account');
@@ -298,7 +315,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
       showSaved();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Failed to update account profile.'
+        err instanceof Error ? err.message : t.failedUpdateAccount
       );
     } finally {
       setSavingSection(null);
@@ -376,7 +393,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 maxLength={160}
                 value={businessName}
                 onChange={(e) => setBusinessName(e.target.value)}
-                placeholder="e.g. Shonchoy Traders"
+                placeholder={t.businessNamePlaceholder}
                 className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none ${theme.ringFocus}`}
               />
             </div>
@@ -392,7 +409,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
               >
                 {BUSINESS_TYPES.map((type) => (
                   <option key={type} value={type}>
-                    {type}
+                    {t[BUSINESS_TYPE_LABEL_KEYS[type]]}
                   </option>
                 ))}
               </select>
@@ -439,7 +456,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 maxLength={300}
                 value={businessAddress}
                 onChange={(e) => setBusinessAddress(e.target.value)}
-                placeholder="e.g. House 14, Road 7, Banani, Dhaka"
+                placeholder={t.addressPlaceholder}
                 className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none ${theme.ringFocus}`}
               />
             </div>
@@ -453,7 +470,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 maxLength={64}
                 value={binOrTin}
                 onChange={(e) => setBinOrTin(e.target.value)}
-                placeholder="e.g. 001234567-0101"
+                placeholder={t.binPlaceholder}
                 className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono focus:outline-none ${theme.ringFocus}`}
               />
             </div>
@@ -566,7 +583,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                     >
                       {selected && <Check size={10} />}
                     </span>
-                    <span>{option.label}</span>
+                    <span>{t[ACCENT_LABEL_KEYS[accentKey]]}</span>
                   </button>
                 );
               })}
@@ -635,7 +652,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                   maxLength={128}
                   value={linkedSpreadsheetId}
                   onChange={(e) => setLinkedSpreadsheetId(e.target.value)}
-                  placeholder="Optional Google Sheet ID"
+                  placeholder={t.optionalSheetIdPlaceholder}
                   className={`w-full px-3 py-2 text-xs border border-slate-200 rounded-lg font-mono focus:outline-none ${theme.ringFocus}`}
                 />
               </div>
@@ -648,7 +665,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                   maxLength={128}
                   value={driveFolderId}
                   onChange={(e) => setDriveFolderId(e.target.value)}
-                  placeholder="Optional Google Drive Folder ID"
+                  placeholder={t.optionalDriveFolderIdPlaceholder}
                   className={`w-full px-3 py-2 text-xs border border-slate-200 rounded-lg font-mono focus:outline-none ${theme.ringFocus}`}
                 />
               </div>
@@ -711,7 +728,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 maxLength={24}
                 value={taxLabel}
                 onChange={(e) => setTaxLabel(e.target.value)}
-                placeholder="VAT / GST / Tax"
+                placeholder={t.taxLabelPlaceholder}
                 className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none ${theme.ringFocus}`}
               />
             </div>
@@ -785,7 +802,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
               maxLength={300}
               value={invoiceFooterNote}
               onChange={(e) => setInvoiceFooterNote(e.target.value)}
-              placeholder="Thank you for your business!"
+              placeholder={t.defaultInvoiceFooterNote}
               className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none ${theme.ringFocus} resize-none`}
             />
           </div>
@@ -893,7 +910,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
             <div>
               <span className="text-slate-500 block">{t.accountRole}</span>
               <span className="text-slate-900 font-medium mt-0.5 block capitalize">
-                {profile?.role || 'owner'}
+                {profile?.role && profile.role !== 'owner' ? profile.role : t.roleOwner}
               </span>
             </div>
           </div>

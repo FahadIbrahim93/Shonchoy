@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Customer, Invoice, Locale } from '../types';
-import { formatBDT, TRANSLATIONS } from '../i18n';
+import { formatBDT, formatMsg, TRANSLATIONS } from '../i18n';
 
 interface CustomersViewProps {
   locale: Locale;
@@ -181,7 +181,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                         </p>
                         {c.addressHistory.length > 1 && (
                           <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                            {c.addressHistory.length} addresses in history
+                            {formatMsg(t.addressesInHistory, { count: c.addressHistory.length })}
                           </p>
                         )}
                       </td>
@@ -210,7 +210,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                           <button
                             type="button"
                             onClick={() => setSelectedCustomerId(c.id)}
-                            title="View Profile & History"
+                            title={t.viewProfileHistory}
                             className="p-1.5 text-slate-500 hover:text-emerald-700 rounded-md hover:bg-slate-100"
                           >
                             <Eye size={15} />
@@ -301,7 +301,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                   <History size={13} /> {t.addressHistory}
                 </h3>
                 {selectedCustomer.addressHistory.length === 0 ? (
-                  <p className="text-sm text-slate-500">No addresses recorded yet.</p>
+                  <p className="text-sm text-slate-500">{t.noAddressesRecorded}</p>
                 ) : (
                   <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
                     {[...selectedCustomer.addressHistory].reverse().map((entry, idx) => (
@@ -321,7 +321,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                               {entry.address}
                             </p>
                             <p className="text-xs text-slate-500 mt-0.5">
-                              {idx === 0 ? 'Current' : 'Previous'}
+                              {idx === 0 ? t.addressCurrent : t.addressPrevious}
                               {entry.note ? ` · ${entry.note}` : ''}
                             </p>
                           </div>

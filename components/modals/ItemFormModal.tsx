@@ -98,7 +98,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
     e.preventDefault();
     setError('');
     if (!name.trim() || !sku.trim()) {
-      setError('Item name and SKU are required.');
+      setError(t.itemNameSkuRequired);
       return;
     }
     setSubmitting(true);
@@ -113,7 +113,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
       });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save item.');
+      setError(err instanceof Error ? err.message : t.failedSaveItem);
     } finally {
       setSubmitting(false);
     }
@@ -145,14 +145,14 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
 
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">
-              Item Name *
+              {t.itemName} *
             </label>
             <input
               type="text"
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Kalijira Aromatic Rice (25kg)"
+              placeholder={t.itemNamePlaceholder}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
             />
           </div>
@@ -180,7 +180,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                 type="text"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                placeholder="Staples"
+                placeholder={t.itemCategoryPlaceholder}
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
               />
             </div>
@@ -201,7 +201,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">
-                Price (৳)
+                {t.priceLabel}
               </label>
               <input
                 type="number"
@@ -214,7 +214,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">
-                Alert Min
+                {t.alertMin}
               </label>
               <input
                 type="number"

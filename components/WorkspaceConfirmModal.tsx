@@ -1,5 +1,7 @@
 import React from 'react';
 import { AlertTriangle, ShieldCheck, X } from 'lucide-react';
+import type { Locale } from '../types';
+import { TRANSLATIONS } from '../i18n';
 
 export interface WorkspaceConfirmRequest {
   title: string;
@@ -12,6 +14,7 @@ export interface WorkspaceConfirmRequest {
 }
 
 interface WorkspaceConfirmModalProps {
+  locale?: Locale;
   request: WorkspaceConfirmRequest;
   busy: boolean;
   onCancel: () => void;
@@ -19,11 +22,13 @@ interface WorkspaceConfirmModalProps {
 }
 
 export const WorkspaceConfirmModal: React.FC<WorkspaceConfirmModalProps> = ({
+  locale = 'en',
   request,
   busy,
   onCancel,
   onConfirm,
 }) => {
+  const t = TRANSLATIONS[locale];
   return (
     <div
       className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/55 p-4"
@@ -58,7 +63,7 @@ export const WorkspaceConfirmModal: React.FC<WorkspaceConfirmModalProps> = ({
             type="button"
             onClick={onCancel}
             disabled={busy}
-            aria-label="Close"
+            aria-label={t.close}
             className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 disabled:opacity-40"
           >
             <X size={16} />
@@ -90,7 +95,7 @@ export const WorkspaceConfirmModal: React.FC<WorkspaceConfirmModalProps> = ({
               disabled={busy}
               className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40"
             >
-              {request.cancelLabel || 'Cancel'}
+              {request.cancelLabel || t.cancel}
             </button>
             <button
               type="button"
@@ -102,7 +107,7 @@ export const WorkspaceConfirmModal: React.FC<WorkspaceConfirmModalProps> = ({
                   : 'bg-slate-900 hover:bg-slate-800'
               }`}
             >
-              {busy ? 'Processing...' : request.confirmLabel}
+              {busy ? t.processing : request.confirmLabel}
             </button>
           </div>
         </div>
