@@ -35,19 +35,21 @@ import {
 import { buildForecast } from './services/forecast';
 import { getAccentTheme } from './services/theme';
 import {
-  createCustomerRecord,
-  createInventoryItem,
   cancelInvoiceAtomic,
   createInvoiceAtomic,
-  deleteCustomerRecord,
-  deleteInventoryItem,
   ensureUserProfile,
   recordPaymentAtomic,
   subscribeOwnerStore,
-  updateCustomerRecord,
-  updateInventoryItem,
   updateUserBusinessProfile,
 } from './services/firestoreStore';
+import {
+  createCustomerRecord,
+  createInventoryItem,
+  deleteCustomerRecord,
+  deleteInventoryItem,
+  updateCustomerRecord,
+  updateInventoryItem,
+} from './services/entityWrites';
 import {
   importCustomersBatch,
   importInventoryItemsBatch,
