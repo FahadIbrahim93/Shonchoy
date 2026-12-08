@@ -647,6 +647,10 @@ function computeInvoiceTotals(lines, vatRatePercent = 0) {
 function duePoisha(totalTaka, amountPaidTaka) {
   return Math.max(0, toPoisha(totalTaka) - toPoisha(amountPaidTaka));
 }
+function collectedTaka(invoice2) {
+  if (typeof invoice2.amountPaid === "number") return invoice2.amountPaid;
+  return invoice2.paid ? Number(invoice2.total || 0) : 0;
+}
 
 // domain/ledgerKeys.ts
 import { createHash as createHash2 } from "node:crypto";
@@ -735,12 +739,6 @@ function resolveInvoiceCustomer(customers, input) {
     );
   }
   return void 0;
-}
-
-// services/invoiceBalance.ts
-function collected(invoice2) {
-  if (typeof invoice2.amountPaid === "number") return invoice2.amountPaid;
-  return invoice2.paid ? Number(invoice2.total || 0) : 0;
 }
 
 // server/ledger/errors.ts
@@ -1293,7 +1291,7 @@ function createAdminLedgerStore(db) {
             409
           );
         }
-        const remaining = duePoisha(Number(invoice2.total || 0), collected(invoice2));
+        const remaining = duePoisha(Number(invoice2.total || 0), collectedTaka(invoice2));
         if (amountPoisha > remaining) {
           throw new LedgerError(
             "shonchoy/payment-exceeds-due",
@@ -1302,7 +1300,7 @@ function createAdminLedgerStore(db) {
             { due: fromPoisha(remaining) }
           );
         }
-        const amountPaidPoisha = toPoisha(collected(invoice2)) + amountPoisha;
+        const amountPaidPoisha = toPoisha(collectedTaka(invoice2)) + amountPoisha;
         const amountPaid = fromPoisha(amountPaidPoisha);
         const paid = amountPaidPoisha >= toPoisha(Number(invoice2.total || 0));
         tx.update(invoiceRef, {
@@ -1380,8 +1378,8 @@ function createAdminLedgerStore(db) {
             409
           );
         }
-        const collected2 = collected(invoice2);
-        const collectedPoisha = toPoisha(collected2);
+        const collected = collectedTaka(invoice2);
+        const collectedPoisha = toPoisha(collected);
         if (collectedPoisha > 0 && !input.refundMethod) {
           throw new LedgerError(
             "shonchoy/refund-method-required",
@@ -1473,7 +1471,7 @@ function createAdminLedgerStore(db) {
           invoiceNumber: invoice2.invoiceNumber,
           customerName: invoice2.customerName,
           total: Number(invoice2.total || 0),
-          collected: collected2,
+          collected,
           refundMethod: collectedPoisha > 0 ? input.refundMethod : null,
           reason: (input.reason || "").trim().slice(0, 300),
           lines,

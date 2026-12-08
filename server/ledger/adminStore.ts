@@ -7,7 +7,7 @@ import {
   type Firestore,
   type Transaction,
 } from 'firebase-admin/firestore';
-import { computeInvoiceTotals, duePoisha } from '../../domain/invoiceMath.ts';
+import { collectedTaka, computeInvoiceTotals, duePoisha } from '../../domain/invoiceMath.ts';
 import { fromPoisha, toPoisha } from '../../domain/money.ts';
 import {
   invoiceRequestKey,
@@ -15,7 +15,6 @@ import {
   paymentTransactionKey,
 } from '../../domain/ledgerKeys.ts';
 import { resolveInvoiceCustomer } from '../../services/customerMatch.ts';
-import { collected as collectedTaka } from '../../services/invoiceBalance.ts';
 import type { Customer, CustomerAddressEntry, PaymentMethod } from '../../types.ts';
 import { LedgerError, assertNever } from './errors.ts';
 import type {

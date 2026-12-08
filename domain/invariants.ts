@@ -1,6 +1,5 @@
-import { computeInvoiceTotals, duePoisha } from './invoiceMath.ts';
+import { collectedTaka, computeInvoiceTotals, duePoisha } from './invoiceMath.ts';
 import { toPoisha } from './money.ts';
-import { collected as collectedTaka } from '../services/invoiceBalance.ts';
 
 export type InvariantInvoice = {
   id: string;
