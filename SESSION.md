@@ -287,7 +287,7 @@ Branch `chore/phase0-verify-gate`. No push, no PR.
 - The populated-scan sweep now also drives Customers: the quick-sale flow opens Add Customer, fills name/phone, scans the form, saves, and scans the populated table. The scan caught a real populated-only defect: zero balances in `components/CustomersView.tsx` rendered with `text-slate-400` (~2.8:1 on white); both zero-value ternaries now use `text-slate-500`. The customer form fields also gained `htmlFor`/`id` pairs (`cust-name`, `cust-phone`, `cust-email`, `cust-address`, `cust-address-note`).
 - On `e2807aa` + `2a03950`: `npm run verify` passed (tsc, `eslint .`, 117 tests under coverage floors — measured 55.68/81.28/62.58, Vite build, no bundle drift, production smoke) and Playwright e2e passed 11 of 11. Residuals unchanged: Workspace tabs scanned disconnected only; connected Google flows and the backup-inspector modal remain unscanned; the unit-suite one-off above is not explained by a failing test name because the reporter output was truncated before capture. Synthetic fixtures and loopback emulators only.
 
-## Bengali-locale WCAG sweep on `PLACEHOLDER`, 9 December 2026 (Asia/Dhaka)
+## Bengali-locale WCAG sweep on `315b061`, 9 December 2026 (Asia/Dhaka)
 
 Branch `chore/phase0-verify-gate`. No push, no PR.
 
