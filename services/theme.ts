@@ -70,9 +70,9 @@ export const ACCENT_THEMES: Record<BrandAccent, AccentTheme> = {
   amber: {
     id: 'amber',
     label: 'Amber Gold',
-    primaryBg: 'bg-amber-600',
-    primaryHover: 'hover:bg-amber-700',
-    navActiveBg: 'bg-amber-600 text-white',
+    primaryBg: 'bg-amber-700',
+    primaryHover: 'hover:bg-amber-800',
+    navActiveBg: 'bg-amber-700 text-white',
     navUnderline: 'decoration-amber-600',
     ringFocus: 'focus:border-amber-600',
     softBg: 'bg-amber-50',

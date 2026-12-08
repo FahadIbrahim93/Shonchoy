@@ -385,10 +385,11 @@ export const AccountView: React.FC<AccountViewProps> = ({
         <form onSubmit={handleSaveBusiness} className="mt-5 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              <label className="block text-xs font-medium text-slate-600 mb-1.5" htmlFor="account-business-name">
                 {t.businessName}
               </label>
               <input
+                id="account-business-name"
                 type="text"
                 maxLength={160}
                 value={businessName}
@@ -399,10 +400,11 @@ export const AccountView: React.FC<AccountViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              <label className="block text-xs font-medium text-slate-600 mb-1.5" htmlFor="account-business-type">
                 {t.businessType}
               </label>
               <select
+                id="account-business-type"
                 value={businessType}
                 onChange={(e) => setBusinessType(e.target.value as BusinessType)}
                 className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none ${theme.ringFocus}`}
@@ -734,10 +736,11 @@ export const AccountView: React.FC<AccountViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              <label className="block text-xs font-medium text-slate-600 mb-1.5" htmlFor="account-vat-rate">
                 {t.defaultVatRate}
               </label>
               <input
+                id="account-vat-rate"
                 type="number"
                 min={0}
                 max={100}
@@ -749,10 +752,11 @@ export const AccountView: React.FC<AccountViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              <label className="block text-xs font-medium text-slate-600 mb-1.5" htmlFor="account-payment-terms">
                 {t.paymentTermsDays}
               </label>
               <input
+                id="account-payment-terms"
                 type="number"
                 min={0}
                 max={365}
@@ -876,10 +880,11 @@ export const AccountView: React.FC<AccountViewProps> = ({
         <form onSubmit={handleSaveAccount} className="mt-5 space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              <label className="block text-xs font-medium text-slate-600 mb-1.5" htmlFor="account-owner-name">
                 {t.ownerDisplayName}
               </label>
               <input
+                id="account-owner-name"
                 type="text"
                 required
                 maxLength={160}
