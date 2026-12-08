@@ -806,7 +806,10 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
           locale={locale}
           items={items}
           customers={customers}
-          vatRate={profile?.defaultVatRate}
+          // The server owns VAT for sales and stores 0 at launch (see
+          // createSale in server/ledger/adminStore.ts); charging profile VAT
+          // here makes expectedTotal conflict on every quick sale.
+          vatRate={0}
           taxLabel={profile?.taxLabel}
           onClose={() => setShowQuickSale(false)}
           onDetailed={() => { setShowQuickSale(false); setShowCreateInvoice(true); }}
