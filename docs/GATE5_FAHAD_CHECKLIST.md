@@ -75,9 +75,9 @@ Browser: ________ · Date (Asia/Dhaka): ________ · Who ran: ________
 | 3 | Complete empty / synthetic shop setup if prompted. Leave Workspace off. | ☐ |
 | 4 | **Sign out → sign in Owner B.** Only B’s empty/synthetic shop loads (no stale A data). | ☐ |
 | 5 | **Quick Sale:** one synthetic item → one invoice, one completed cash receipt, one stock decrement; Overview / day-end agree. | ☐ |
-| 6 | **Partial receipt:** pay part → remaining dues → settle rest; retry same `requestId` must not duplicate receipts. | ☐ |
+| 6 | **Partial receipt:** pay part → remaining dues → settle rest. Retry of the same `requestId` exists only in Quick Sale, not Record Payment — mark that part BLOCKED, not PASS ([run pack](GATE5_RUN_PACK.md) §5). | ☐ |
 | 7 | **Cancel** one invoice → numbered credit note + restock; day-end shows credit note as minus line on issue day. | ☐ |
-| 8 | **Export** ledger → restore into empty same-owner shop → counts/numbers/stock/dues match → **repeat restore is no-op**. Refuse other-owner / nonempty / payment-review backups. | ☐ |
+| 8 | **Export** ledger (UI works). Restore has **no browser control at `6acf880`** — mark BLOCKED and use the emulator gate-4 evidence for the empty-shop restore, repeat no-op, and refusals ([run pack](GATE5_RUN_PACK.md) §5). | ☐ |
 | 9 | **Server-down:** with API unreachable, Quick Sale keeps cart + same `requestId`; banner matches [OPERATOR_GUIDE.md](OPERATOR_GUIDE.md) §2; one retry after restore does not double-sell; paper fallback understood. | ☐ |
 | 10 | Confirm CSP is still **report-only** (do not flip to enforce). | ☐ |
 | 11 | Name **rollback owner**: ________ · prior Vercel artifact kept: ☐ · remember app rollback ≠ rules/data undo ([OPERATOR_GUIDE.md](OPERATOR_GUIDE.md) §6). | ☐ |

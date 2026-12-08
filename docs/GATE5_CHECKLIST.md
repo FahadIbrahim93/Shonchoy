@@ -56,9 +56,9 @@ Record date (Asia/Dhaka), full commit SHA, preview URL/build ID, browser, and wh
 | 2 | Google sign-in | Fahad (or authorized tester) | Identity-only Google sign-in works **before** any Workspace consent |
 | 3 | Owner A → sign out → owner B | Fahad | Same browser; only the correct owner’s empty/synthetic shop loads; no stale A state for B |
 | 4 | Quick Sale reconcile | Fahad | One synthetic item: one invoice, one completed cash receipt, one stock decrement; day-end / Overview agree |
-| 5 | Partial receipt + dues | Fahad | Partial payment leaves remaining dues; settle remaining; no duplicate receipts on retry of same `requestId` |
+| 5 | Partial receipt + dues | Fahad | Partial payment leaves remaining dues; settle remaining; no duplicate receipts when the same `requestId` is replayed. Quick Sale exposes a retry control; Record Payment does **not** at `6acf880`, so manual replay is BLOCKED and the invariant is evidenced by the Auth-emulator suite ([run pack](GATE5_RUN_PACK.md) §5) |
 | 6 | Credit-note cancel | Fahad | Cancel issues a numbered credit note + restock; day-end shows credit note as minus line on issue day |
-| 7 | Full restore | Fahad | Export synthetic ledger; restore into empty same-owner shop; counts/numbers/stock/dues match; **repeat restore is no-op**; other owner / nonempty conflict / payment-review backups refused |
+| 7 | Full restore | Fahad | Export synthetic ledger (UI). Restore has **no browser control at `6acf880`** (authenticated `POST /api/v1/restore` or the Workspace Drive inspector only), so record BLOCKED for the browser row and attach emulator gate-4 evidence: restore into empty same-owner shop, repeat no-op, other-owner / nonempty / payment-review refusals ([run pack](GATE5_RUN_PACK.md) §5) |
 | 8 | Server-down drill | Fahad | With API unreachable: Quick Sale keeps cart + same `requestId`; banner/copy matches operator guide; retry once restored does not double-sell; paper fallback noted |
 | 9 | CSP report-only | Agent/Fahad | Confirm report-only CSP still present; do **not** flip to enforce until sign-in verified |
 | 10 | Rollback plan written | Fahad | Named rollback owner; prior Vercel artifact retained; app rollback ≠ rules/data undo ([OPERATOR_GUIDE.md](OPERATOR_GUIDE.md) §6) |
