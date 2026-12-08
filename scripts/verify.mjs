@@ -5,7 +5,7 @@ const root = resolve(import.meta.dirname, '..');
 
 const steps = [
   ['Type-check (tsc --noEmit)', process.execPath, ['node_modules/typescript/bin/tsc', '--noEmit']],
-  ['Lint Firestore rules', process.execPath, ['node_modules/eslint/bin/eslint.js', 'firestore.rules']],
+  ['Lint (ESLint: TypeScript + Firestore rules)', process.execPath, ['node_modules/eslint/bin/eslint.js', '.']],
   ['Unit tests', process.execPath, ['scripts/run-tests.mjs']],
   ['Vite build', process.execPath, ['node_modules/vite/bin/vite.js', 'build']],
   ['Bundle Vercel API', process.execPath, ['scripts/bundle-vercel-api.mjs']],

@@ -1,4 +1,4 @@
-import { collected, due } from '../services/invoiceBalance';
+import { due } from '../services/invoiceBalance';
 import { invoiceCsvDate, toLocalDateString } from '../services/invoiceDates';
 import React, { useMemo, useState } from 'react';
 import {

@@ -1,65 +1,22 @@
-import { due } from '../../services/invoiceBalance';
-import { errorMessage } from '../../services/ledgerErrors';
+
+
+
+import React, { useState } from 'react';
 import {
-  invoiceFormAfterCreate,
-  openInvoiceForm,
-  type InvoiceFormSession,
-} from '../../services/invoiceRequestId';
-import React, { useEffect, useState } from 'react';
-import {
-  Calendar,
-  CheckCircle2,
-  Clock,
-  Download,
-  ExternalLink,
-  FileText,
-  HardDriveUpload,
-  Mail,
-  Plus,
-  Printer,
-  Trash2,
   X,
 } from 'lucide-react';
 import type {
-  Customer,
   InventoryItem,
-  Invoice,
-  InvoiceLineItem,
   Locale,
-  PaymentMethod,
-  UserBusinessProfile,
 } from '../../types';
-import { formatBDT, TRANSLATIONS } from '../../i18n';
-import {
-  connectWorkspaceSession,
-  ensureWorkspaceSessionToken,
-  subscribeWorkspaceToken,
-} from '../../services/firebase';
-import {
-  buildInvoiceEmailDraft,
-  sendInvoicePdfViaGmail,
-} from '../../services/gmailInvoiceService';
-import {
-  createInvoicePdfAttachment,
-  downloadInvoicePdf,
-  hasNonAsciiInvoiceText,
-  sanitizePdfFilename,
-  triggerPdfBytesDownload,
-} from '../../services/invoicePdf';
-import { getAccentTheme } from '../../services/theme';
-import {
-  createCalendarEvent,
-  createInvoiceGoogleDoc,
-  ensureShonchoyDriveFolder,
-  exportRichInvoicePdfViaDocs,
-  uploadBinaryFileToDrive,
-  WorkspaceApiError,
-} from '../../services/workspaceApi';
-import { GoogleSignInButton } from '../GoogleSignInButton';
-import {
-  WorkspaceConfirmModal,
-  type WorkspaceConfirmRequest,
-} from '../WorkspaceConfirmModal';
+import { TRANSLATIONS } from '../../i18n';
+
+
+
+
+
+
+
 
 
 interface ItemFormModalProps {

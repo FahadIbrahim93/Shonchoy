@@ -25,7 +25,7 @@ export function resolveProductionRuntime(
     marker = readBuildMarker();
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-      throw new Error('Unable to read Shonchoy Firebase production build marker.');
+      throw new Error('Unable to read Shonchoy Firebase production build marker.', { cause: err });
     }
   }
 
