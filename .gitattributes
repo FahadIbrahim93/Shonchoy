@@ -1,0 +1,3 @@
+# The Vercel API bundle is generated and committed; pin it to LF so a Windows
+# checkout/build cannot produce a phantom "drift" diff from EOL conversion.
+api/index.js -text
