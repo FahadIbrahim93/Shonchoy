@@ -81,10 +81,11 @@ export const WorkspaceDocsPanel: React.FC = () => {
         ) : (
           <div className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              <label className="block text-xs font-medium text-slate-600 mb-1.5" htmlFor="ws-doc-invoice">
                 {t.invoiceNo}
               </label>
               <select
+                id="ws-doc-invoice"
                 value={selectedDocInvoiceId}
                 onChange={(e) =>
                   setSelectedDocInvoiceId(e.target.value)

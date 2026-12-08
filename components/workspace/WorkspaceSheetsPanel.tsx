@@ -136,10 +136,11 @@ export const WorkspaceSheetsPanel: React.FC = () => {
           className="flex flex-wrap items-end gap-2 pt-2 border-t border-slate-100"
         >
           <div className="flex-1 min-w-[200px]">
-            <label className="block text-xs font-medium text-slate-600 mb-1">
+            <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="ws-sheet-id">
               {t.wsLinkExistingSheet}
             </label>
             <input
+              id="ws-sheet-id"
               type="text"
               value={sheetIdInput}
               onChange={(e) => setSheetIdInput(e.target.value)}
@@ -194,6 +195,7 @@ export const WorkspaceSheetsPanel: React.FC = () => {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <select
+                aria-label="Worksheet"
                 value={selectedImportTab}
                 onChange={(e) => {
                   const nextTab = e.target.value;

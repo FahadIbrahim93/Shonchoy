@@ -30,4 +30,21 @@ test('a quick sale created through the UI shows a WCAG-clean invoice sheet', asy
   expect(await scan(page), 'invoice sheet').toEqual([]);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByRole('heading', { name: /^INV-2026-\d+$/ })).toBeHidden();
+
+  for (const view of ['Invoices', 'Inventory']) {
+    await page.getByRole('button', { name: view, exact: true }).click();
+    expect(await scan(page), `${view} populated`).toEqual([]);
+  }
+
+  await page.getByRole('button', { name: 'Payments', exact: true }).click();
+  await expect(
+    page.locator('section[aria-label="All-time collections (after refunds)"]')
+  ).toContainText('৳500', { timeout: 15_000 });
+  expect(await scan(page), 'Payments populated').toEqual([]);
+
+  await page.getByRole('button', { name: 'Analytics & AI', exact: true }).click();
+  expect(await scan(page), 'Analytics populated').toEqual([]);
+
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
+  expect(await scan(page), 'Overview populated').toEqual([]);
 });
