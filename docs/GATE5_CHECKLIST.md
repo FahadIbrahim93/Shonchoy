@@ -2,6 +2,8 @@
 
 This is the sell-ready **hosted** gate (roadmap C0–C5). Emulator gates 1–4 and B9 evidence do **not** satisfy Gate 5. A docs merge of this file is not a pass. Synthetic records only; no merchant data; no production deploy; no `--prod`.
 
+**Single-sitting pack (C1 → C5 in order, with commands and expected numbers):** [GATE5_RUN_PACK.md](GATE5_RUN_PACK.md).
+
 Companion runbook: [HOSTED_RELEASE.md](HOSTED_RELEASE.md). Staging env names: [STAGING_FIREBASE.md](STAGING_FIREBASE.md). Evidence paste target: [PILOT_READINESS.md](PILOT_READINESS.md). Blank evidence block: [archive/GATE5_EVIDENCE_TEMPLATE.md](archive/GATE5_EVIDENCE_TEMPLATE.md). **Fahad plain copy-paste:** [GATE5_FAHAD_CHECKLIST.md](GATE5_FAHAD_CHECKLIST.md).
 
 ## Ownership

@@ -2,6 +2,8 @@
 
 Plain steps for **Fahad**. Agents cannot invent Google accounts, deploy Firebase rules, or declare Gate 5 passed. Synthetic shops only. **No production. No merchant data. No `--prod`.**
 
+**One-sitting pack:** [GATE5_RUN_PACK.md](GATE5_RUN_PACK.md) — ordered C1 → C5, copy-paste commands, fixed test fixture and expected numbers.
+
 Companion detail: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md) · evidence paste: [PILOT_READINESS.md](PILOT_READINESS.md) · env names: [STAGING_FIREBASE.md](STAGING_FIREBASE.md).
 
 **Use this URL / SHA for the browser drill** (update after tip redeploy):
