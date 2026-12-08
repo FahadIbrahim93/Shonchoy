@@ -208,3 +208,12 @@ Branch `chore/phase0-verify-gate`. No push, no PR.
 
 - First god-file split: the 147-line sidebar block in `App.tsx` (backdrop, aside, focus trap, nav, language toggle, owner block) moved verbatim into `components/OwnerSidebar.tsx` behind explicit props; the mobile focus effect keeps the same `menuClose` ref via `closeButtonRef`. `App.tsx` 1035 → 905 lines; unused `Globe`/`LogOut`/`X` imports dropped.
 - On this tree: `npm run verify` passed (tsc, `eslint .`, 91 tests under coverage floors, Vite build, bundle drift, production smoke) and Playwright e2e passed 7 of 7, covering sign-in, onboarding dialog, shell + Payments scans, navigation, and the auth-gated write. Synthetic fixtures and loopback emulators only.
+
+## Server record-helper split on `4bc4f5b`, 8 December 2026 (Asia/Dhaka)
+
+Branch `chore/phase0-verify-gate`. Code commit `4bc4f5b`, no push, no PR.
+
+- Second god-file split: the pure helpers at the top of `server/ledger/adminStore.ts` (id generation, fingerprinting, invoice-prefix sanitizing, integer clamping, invoice/credit-note sequence scanning, customer snapshot mapping, customer-error remapping, stock-reason mapping, sequence bases) moved to `server/ledger/recordHelpers.ts`; `adminStore.ts` 1323 → 1230 lines. Imports are the only call-site change.
+- New `tests/ledger-record-helpers.test.mjs` covers the moved logic (9 tests): prefix trim/dash/cap/default, clamping and NaN, trailing-digit and CN- sequence scans with the length fallback, customer mapping incl. blank email and default history, id uniqueness, fingerprint stability vs sensitivity, stock-reason exhaustiveness, and customer-conflict remapping vs transparent rethrow. Unit suite 91 → 100 tests; measured coverage 52.78 / 78.95 / 58.26, so the floors rose from 48/74/51 to 49/76/56.
+- On `4bc4f5b`: `npm run verify` passed (tsc, `eslint .`, 100 tests under the raised floors, Vite build, committed bundle drift, production smoke) and Playwright e2e passed 7 of 7.
+- Emulator evidence: `tests/server-ledger.integration.mjs` passed on a fresh pinned emulator (127.0.0.1:8713, `--project_id demo-shonchoy`) in 97.0 s. The first attempt produced no evidence: `java` was absent from the shell PATH, the emulator log read `java: command not found`, and the test pipeline's `tail` masked the status. The rerun used the portable `.tools/jdk21`. Synthetic fixtures only.
