@@ -240,3 +240,9 @@ Branch `chore/phase0-verify-gate`. No push, no PR.
 - `e2e/a11y.spec.ts` gained a fifth scan: it signs in, opens Business & Account, then for each of the five brand accents selects it, saves the customization form, waits for the sidebar active item to carry that accent's class, and runs the WCAG A/AA scan on the Account view; the profile is restored to emerald at the end so later specs keep the default. This closes the "only the default emerald accent is scanned" gap from `8bdbd70`.
 - The sweep found two real failures and one latent contrast issue. Latent: white on `amber-600` is 3.19:1, so the Amber Gold primary and nav tokens move to 700/800 like emerald. Found live on the Account view under every accent: `label` (three inputs: default VAT, payment terms, owner display name) and `select-name` (business type). All five controls now have `htmlFor`/`id` pairs (`account-business-name`, `account-business-type`, `account-owner-name`, `account-vat-rate`, `account-payment-terms`).
 - On `7d725b9`: `npm run verify` passed (tsc, `eslint .`, 109 tests under coverage floors, Vite build, no bundle drift, production smoke) and Playwright e2e passed 8 of 8 including the new sweep. Residual: scans still cover only sign-in, onboarding, shell, Payments, and Account — Overview/Customers/Inventory/Analytics/Workspace and the invoice detail sheet are unscanned. Synthetic fixtures and loopback emulators only.
+
+## Remaining-view WCAG scans on `1437eb7`, 8 December 2026 (Asia/Dhaka)
+
+Branch `chore/phase0-verify-gate`. No push, no PR.
+
+- The sweep now also scans Invoices, Customers, Inventory and Analytics & AI after sign-in; all four empty-state screens are clean on the first run, so no source fixes were needed. e2e is 9 tests / 9 passed. Residual: these scans see empty-state markup only — populated tables, the create/quick-sale forms, and the invoice detail sheet remain unscanned. Synthetic fixtures and loopback emulators only.
