@@ -600,7 +600,7 @@ function securityHeaders(options) {
 }
 
 // server/ledger/adminStore.ts
-import { createHash as createHash3, randomUUID } from "node:crypto";
+import { randomUUID as randomUUID2 } from "node:crypto";
 import {
   FieldPath,
   FieldValue,
@@ -967,9 +967,9 @@ function assertNever(value, message = "Unhandled union member") {
   throw new Error(`${message}: ${String(value)}`);
 }
 
-// server/ledger/adminStore.ts
+// server/ledger/recordHelpers.ts
+import { createHash as createHash3, randomUUID } from "node:crypto";
 var INVOICE_SEQUENCE_BASE = 1e3;
-var INVOICE_SEQUENCE_MAX = 1e7;
 var CREDIT_NOTE_SEQUENCE_BASE = 1e3;
 function makeId(prefix) {
   return `${prefix}-${randomUUID()}`;
@@ -1053,6 +1053,9 @@ function movementKindForAdjust(reason) {
     }
   }
 }
+
+// server/ledger/adminStore.ts
+var INVOICE_SEQUENCE_MAX = 1e7;
 function writeMovement(tx, db, input) {
   const id3 = makeId("mov");
   tx.set(db.collection("stockMovements").doc(id3), {
@@ -1292,7 +1295,7 @@ function createAdminLedgerStore(db) {
         let paymentId = "";
         let payKeyRef = null;
         if (isPaid && paymentMethod2) {
-          txnId = input.transactionId?.trim() ? normalizeTransactionId(input.transactionId) : `${paymentMethod2.slice(0, 3).toUpperCase()}-${randomUUID().slice(0, 8).toUpperCase()}`;
+          txnId = input.transactionId?.trim() ? normalizeTransactionId(input.transactionId) : `${paymentMethod2.slice(0, 3).toUpperCase()}-${randomUUID2().slice(0, 8).toUpperCase()}`;
           paymentId = makeId("pay");
           payKeyRef = db.doc(`users/${uid}/paymentKeys/${paymentTransactionKey(txnId)}`);
           const existingPayKey = await tx.get(payKeyRef);
