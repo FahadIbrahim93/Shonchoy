@@ -254,3 +254,10 @@ Branch `chore/phase0-verify-gate`. No push, no PR.
 - `tests/server-ledger.integration.mjs` now races two full `recordPayment` calls (distinct transaction ids, both equal to the invoice total) at the Admin store: exactly one must commit, the loser must surface a ledger conflict, and the shop must end with one payment, `paid: true`, `amountPaid` equal to the total, and clean invariants. This complements the existing stock race and sequential payment-retry coverage.
 - Emulator evidence: with the pinned jar on 127.0.0.1:8713 (`--project_id demo-shonchoy --rules firestore.rules`), the suite passed in 134.5 s. The first run failed an assertion I wrote too narrowly — the loser returns `shonchoy/invoice-settled`, not `shonchoy/payment-exceeds-due`, because the invoice is fully paid by the winner; the test now asserts the settled code. No production code changed.
 - On `36ac334`: `npm run verify` passed (tsc, `eslint .`, 109 unit tests under coverage floors, Vite build, no bundle drift, production smoke). Synthetic fixtures and loopback emulator only.
+
+## Money property tests on `fbf572d`, 8 December 2026 (Asia/Dhaka)
+
+Branch `chore/phase0-verify-gate`. No push, no PR.
+
+- New `tests/money-properties.test.mjs` (8 tests, 1000 seeded samples each via an inline mulberry32 PRNG — no new dependency) asserts the canonical domain rules the client and Admin ledger share: exact poisha round-trip for whole-poisha taka, `roundTaka` idempotence and half-paisha bound, order-independent truncating `addPoisha`, subtotal as the sum of per-line poisha with `total = subtotal + vat`, VAT drift of at most one paisha after the two rounding steps, `normalizeVatRate` range/two-decimal/idempotence, clamped monotone `duePoisha`, zero line totals for non-positive or non-finite quantities, and `collectedTaka`'s amountPaid-then-legacy fallback. Unit suite 109 → 117 tests; measured coverage 54.46 / 81.28 / 61.26, so the branch floor rose 78 → 79.
+- On `fbf572d`: `npm run verify` passed (tsc, `eslint .`, 117 tests under the raised floors, Vite build, no bundle drift, production smoke). Synthetic fixtures only.
