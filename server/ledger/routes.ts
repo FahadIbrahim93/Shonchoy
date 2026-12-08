@@ -32,6 +32,7 @@ export type LedgerRouterDeps = {
     payment: RequestHandler;
     correction: RequestHandler;
     itemCreate: RequestHandler;
+    report: RequestHandler;
   };
   log?: LedgerLogger;
 };
@@ -238,8 +239,7 @@ export function mountLedgerRoutes(deps: LedgerRouterDeps): void {
   // Day-end numbers must not depend on the client's capped live-listener window.
   app.get(
     '/api/v1/ledger/reports/day-end',
-    requireAuth,
-    requireVerifiedOwner,
+    ...gate(limiters.report),
     wrap(
       '/api/v1/ledger/reports/day-end',
       () => undefined,
@@ -257,8 +257,7 @@ export function mountLedgerRoutes(deps: LedgerRouterDeps): void {
   // All-time money totals: the client listener keeps only the newest 400 rows.
   app.get(
     '/api/v1/ledger/reports/collections',
-    requireAuth,
-    requireVerifiedOwner,
+    ...gate(limiters.report),
     wrap(
       '/api/v1/ledger/reports/collections',
       () => undefined,

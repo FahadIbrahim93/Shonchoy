@@ -266,6 +266,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Express
       payment: perOwner(60_000, 120, 'payment', 'fail-open'),
       correction: perOwner(60_000, 60, 'correction', 'fail-open'),
       itemCreate: perOwner(10 * 60_000, 300, 'item-create', 'fail-open'),
+      // Both reports walk the owner's full history, so they share one bucket.
+      report: perOwner(60_000, 60, 'report', 'fail-open'),
     },
   });
 
