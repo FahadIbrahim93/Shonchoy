@@ -103,10 +103,11 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
           )}
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
+            <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="cust-name">
               {t.customer} *
             </label>
             <input
+              id="cust-name"
               type="text"
               required
               value={name}
@@ -118,10 +119,11 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
+              <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="cust-phone">
                 {t.phone}
               </label>
               <input
+                id="cust-phone"
                 type="text"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
@@ -130,10 +132,11 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
+              <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="cust-email">
                 {t.email}
               </label>
               <input
+                id="cust-email"
                 type="email"
                 maxLength={254}
                 value={email}
@@ -145,10 +148,11 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
+            <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="cust-address">
               {t.currentAddress}
             </label>
             <textarea
+              id="cust-address"
               rows={2}
               value={currentAddress}
               onChange={(e) => setCurrentAddress(e.target.value)}
@@ -162,10 +166,11 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
 
           {(!editingCustomer || addressChanged) && (
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
+              <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="cust-address-note">
                 {t.addressNoteOptional}
               </label>
               <input
+                id="cust-address-note"
                 type="text"
                 value={addressNote}
                 onChange={(e) => setAddressNote(e.target.value)}
