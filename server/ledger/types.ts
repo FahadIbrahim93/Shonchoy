@@ -1,3 +1,4 @@
+import type { CollectionSummary } from '../../services/paymentCollections.ts';
 import type { CreditNote, Invoice, Payment, PaymentMethod } from '../../types.ts';
 
 export type StockMovementKind = 'sale' | 'cancel' | 'adjust' | 'opening' | 'restore';
@@ -133,4 +134,5 @@ export type AdminLedgerStore = {
   archiveItem(uid: string, input: ArchiveInput): Promise<ArchiveResult>;
   archiveCustomer(uid: string, input: ArchiveInput): Promise<ArchiveResult>;
   dayEnd(uid: string, day: string): Promise<DayEndLedger>;
+  collections(uid: string): Promise<CollectionSummary>;
 };

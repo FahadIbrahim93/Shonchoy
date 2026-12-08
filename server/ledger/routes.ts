@@ -253,4 +253,16 @@ export function mountLedgerRoutes(deps: LedgerRouterDeps): void {
       }
     )
   );
+
+  // All-time money totals: the client listener keeps only the newest 400 rows.
+  app.get(
+    '/api/v1/ledger/reports/collections',
+    requireAuth,
+    requireVerifiedOwner,
+    wrap(
+      '/api/v1/ledger/reports/collections',
+      () => undefined,
+      async (req) => store.collections(req.user!.uid!)
+    )
+  );
 }

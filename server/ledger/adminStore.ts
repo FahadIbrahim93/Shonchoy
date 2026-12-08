@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  FieldPath,
   FieldValue,
   Timestamp,
   type DocumentData,
@@ -17,6 +18,13 @@ import {
 } from '../../domain/ledgerKeys.ts';
 import { resolveInvoiceCustomer } from '../../services/customerMatch.ts';
 import { dhakaDayRange } from '../../services/dayEndReport.ts';
+import {
+  collectionSummaryFromCents,
+  sumCollectedByMethod,
+  sumRefundedByMethod,
+  toMethodCents,
+  type MethodCents,
+} from '../../services/paymentCollections.ts';
 import {
   creditNoteFromRecord,
   invoiceFromRecord,
@@ -262,6 +270,30 @@ function checkKeyReplay(
     throw new LedgerError(conflictCode, conflictMessage, 409);
   }
   return { replay: true, data };
+}
+
+const COLLECTIONS_PAGE = 1000;
+
+/** Walk one owner's money docs in document-id order without loading the history at once. */
+async function* eachOwnerPage(
+  db: Firestore,
+  collectionName: 'payments' | 'creditNotes',
+  uid: string
+): AsyncGenerator<DocumentSnapshot[]> {
+  let after: DocumentSnapshot | undefined;
+  for (;;) {
+    let query = db
+      .collection(collectionName)
+      .where('ownerId', '==', uid)
+      .orderBy(FieldPath.documentId())
+      .limit(COLLECTIONS_PAGE);
+    if (after) query = query.startAfter(after);
+    const page = await query.get();
+    if (page.empty) return;
+    yield page.docs;
+    if (page.size < COLLECTIONS_PAGE) return;
+    after = page.docs[page.size - 1];
+  }
 }
 
 export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
@@ -1206,6 +1238,37 @@ export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
           creditNoteFromRecord(d.id, d.data())
         ),
       };
+    },
+    // All-time totals must not depend on the client's capped listener window.
+    async collections(uid) {
+      const collected: MethodCents = { cash: 0, bkash: 0, nagad: 0 };
+      const refunded: MethodCents = { cash: 0, bkash: 0, nagad: 0 };
+      const add = (into: MethodCents, addend: MethodCents) => {
+        into.cash += addend.cash;
+        into.bkash += addend.bkash;
+        into.nagad += addend.nagad;
+      };
+      for await (const docs of eachOwnerPage(db, 'payments', uid)) {
+        add(
+          collected,
+          toMethodCents(
+            sumCollectedByMethod(
+              docs.map((d) => paymentFromRecord(d.id, d.data()))
+            )
+          )
+        );
+      }
+      for await (const docs of eachOwnerPage(db, 'creditNotes', uid)) {
+        add(
+          refunded,
+          toMethodCents(
+            sumRefundedByMethod(
+              docs.map((d) => creditNoteFromRecord(d.id, d.data()))
+            )
+          )
+        );
+      }
+      return collectionSummaryFromCents(collected, refunded);
     },
   };
 }

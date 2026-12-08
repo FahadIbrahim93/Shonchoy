@@ -1,24 +1,26 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Search, Smartphone, Banknote } from 'lucide-react';
-import type { CreditNote, Locale, Payment, PaymentMethod } from '../types';
-import { summarizeCollections } from '../services/paymentCollections';
+import type { Locale, Payment, PaymentMethod } from '../types';
+import type { CollectionSummary } from '../services/paymentCollections';
 import { DayEndReport, PAYMENT_VIEW_METHODS } from './DayEndReport';
+import { ledgerApi } from '../services/ledgerApi';
 import { formatBDT, TRANSLATIONS } from '../i18n';
 
 interface PaymentsViewProps {
   locale: Locale;
   payments: Payment[];
-  creditNotes?: CreditNote[];
 }
 
 export const PaymentsView: React.FC<PaymentsViewProps> = ({
   locale,
   payments,
-  creditNotes = [],
 }) => {
   const t = TRANSLATIONS[locale];
   const [search, setSearch] = useState('');
   const [methodFilter, setMethodFilter] = useState<'all' | PaymentMethod>('all');
+  const [summary, setSummary] = useState<CollectionSummary | null>(null);
+  const [summaryStatus, setSummaryStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [summaryReload, setSummaryReload] = useState(0);
 
   const filtered = payments.filter((p) => {
     if (methodFilter !== 'all' && (p.needsReview || p.method !== methodFilter)) return false;
@@ -32,8 +34,25 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
   });
 
   // All-time money: collected before refunds, refunded on credit notes, and
-  // net (what the shop still holds). Same refund rule as the day-end report.
-  const collections = summarizeCollections(payments, creditNotes);
+  // net (what the shop still holds). Server-computed so a history longer than
+  // the live-listener window cannot under-report; same refund rule as day-end.
+  useEffect(() => {
+    let cancelled = false;
+    setSummaryStatus('loading');
+    ledgerApi
+      .collections()
+      .then((next) => {
+        if (cancelled) return;
+        setSummary(next);
+        setSummaryStatus('ready');
+      })
+      .catch(() => {
+        if (!cancelled) setSummaryStatus('error');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [summaryReload]);
 
   const methods = PAYMENT_VIEW_METHODS[locale];
   const historyTitle = locale === 'bn' ? 'পেমেন্টের ইতিহাস' : 'Payment history';
@@ -74,34 +93,58 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
 
       <section aria-label={totalTitle} className="space-y-2">
         <h2 className="text-sm font-semibold text-slate-800">{totalTitle}</h2>
-        <dl className="grid grid-cols-1 gap-x-4 gap-y-1 rounded-xl border border-slate-200 bg-white p-3 text-sm sm:grid-cols-3 sm:p-4">
-          {([
-            [splitCopy.collected, formatBDT(collections.collectedTotal)],
-            [splitCopy.refunded, minus(collections.refundedTotal)],
-            [splitCopy.net, formatBDT(collections.netTotal)],
-          ] as const).map(([label, value], index) => (
-            <div key={label} className="flex min-w-0 items-baseline justify-between gap-2 sm:block">
-              <dt className="text-xs text-slate-600">{label}</dt>
-              <dd className={`font-mono tabular-nums [overflow-wrap:anywhere] ${index === 2 ? 'font-semibold text-slate-900' : 'text-slate-800'}`}>{value}</dd>
+        {summaryStatus === 'error' && (
+          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            <span>{t.totalsLoadError}</span>
+            <button
+              type="button"
+              onClick={() => setSummaryReload((n) => n + 1)}
+              className={`min-h-11 rounded-lg border border-red-300 bg-white px-3 text-xs font-medium text-red-700 hover:bg-red-100 ${focus}`}
+            >
+              {t.totalsRetry}
+            </button>
+          </div>
+        )}
+        {summaryStatus !== 'error' && !summary && (
+          <p role="status" className="rounded-lg bg-slate-50 p-4 text-center text-sm text-slate-600">
+            {t.totalsLoading}
+          </p>
+        )}
+        {summary && (
+          <>
+            <dl className="grid grid-cols-1 gap-x-4 gap-y-1 rounded-xl border border-slate-200 bg-white p-3 text-sm sm:grid-cols-3 sm:p-4">
+              {([
+                [splitCopy.collected, formatBDT(summary.collectedTotal)],
+                [splitCopy.refunded, minus(summary.refundedTotal)],
+                [splitCopy.net, formatBDT(summary.netTotal)],
+              ] as const).map(([label, value], index) => (
+                <div key={label} className="flex min-w-0 items-baseline justify-between gap-2 sm:block">
+                  <dt className="text-xs text-slate-600">{label}</dt>
+                  <dd className={`font-mono tabular-nums [overflow-wrap:anywhere] ${index === 2 ? 'font-semibold text-slate-900' : 'text-slate-800'}`}>{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {totals.map(({ method, label, Icon, color }) => (
+                <div key={method} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-5">
+                  <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-700">
+                    <span>{label}</span>
+                    <Icon aria-hidden="true" size={15} className={`shrink-0 ${color}`} />
+                  </div>
+                  <p className="mt-1.5 font-mono text-lg font-semibold tabular-nums text-slate-900 [overflow-wrap:anywhere]">
+                    {formatBDT(summary.netByMethod[method])}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-600 tabular-nums [overflow-wrap:anywhere]">
+                    {splitCopy.line} {formatBDT(summary.collectedByMethod[method])} · {splitCopy.back} {minus(summary.refundedByMethod[method])}
+                  </p>
+                </div>
+              ))}
             </div>
-          ))}
-        </dl>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {totals.map(({ method, label, Icon, color }) => (
-            <div key={method} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-5">
-              <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-700">
-                <span>{label}</span>
-                <Icon aria-hidden="true" size={15} className={`shrink-0 ${color}`} />
-              </div>
-              <p className="mt-1.5 font-mono text-lg font-semibold tabular-nums text-slate-900 [overflow-wrap:anywhere]">
-                {formatBDT(collections.netByMethod[method])}
-              </p>
-              <p className="mt-1 text-xs text-slate-600 tabular-nums [overflow-wrap:anywhere]">
-                {splitCopy.line} {formatBDT(collections.collectedByMethod[method])} · {splitCopy.back} {minus(collections.refundedByMethod[method])}
-              </p>
-            </div>
-          ))}
-        </div>
+          </>
+        )}
+        {summaryStatus === 'loading' && summary && (
+          <p role="status" className="text-xs text-slate-500">{t.totalsLoading}</p>
+        )}
       </section>
 
       <section aria-label={historyTitle} className="space-y-3">

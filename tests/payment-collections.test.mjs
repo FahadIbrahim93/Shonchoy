@@ -6,7 +6,7 @@ process.env.TZ = 'America/Los_Angeles';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const { summarizeCollections, sumRefundedByMethod, sumCollectedByMethod } = await import('../services/paymentCollections.ts');
+const { summarizeCollections, sumRefundedByMethod, sumCollectedByMethod, collectionSummaryFromCents, toMethodCents } = await import('../services/paymentCollections.ts');
 const { buildDayEndReport, dhakaDay } = await import('../services/dayEndReport.ts');
 
 const payment = (id, invoiceId, amount, createdAt, method = 'cash', extra = {}) => ({
@@ -83,10 +83,18 @@ test('the all-time net equals the sum of every day-end net, so the two screens a
   }
 });
 
-test('the Payments screen renders the split from summarizeCollections (en/bn), not gross receipts', () => {
+test('the cents assembler used by the server equals the array summarizer', () => {
+  const cents = collectionSummaryFromCents(
+    toMethodCents(sumCollectedByMethod(payments)),
+    toMethodCents(sumRefundedByMethod(notes))
+  );
+  assert.deepEqual(cents, summarizeCollections(payments, notes));
+});
+
+test('the Payments screen renders the split from the server summary (en/bn), not gross receipts', () => {
   const source = readFileSync(new URL('../components/PaymentsView.tsx', import.meta.url), 'utf8');
-  assert.match(source, /summarizeCollections\(payments, creditNotes\)/);
-  assert.match(source, /collections\.netByMethod\[method\]/);
+  assert.match(source, /\.collections\(\)/);
+  assert.match(source, /summary\.netByMethod\[method\]/);
   assert.doesNotMatch(source, /sumCollectedByMethod/);
   for (const copy of ['Collected before refunds', 'Refunded', 'Net (kept)', 'ফেরতের আগে আদায়', 'ফেরত দেওয়া', 'নিট (হাতে থাকা)'])
     assert.ok(source.includes(copy), copy);

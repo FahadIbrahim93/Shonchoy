@@ -213,4 +213,18 @@ test('Auth emulator tokens: valid sale, 401/403 cases, and cross-owner not-found
   });
   assert.equal(otherReport.status, 200);
   assert.equal((await otherReport.json()).invoiceCount, 0);
+
+  const collectionsUrl = `${http.url}/api/v1/ledger/reports/collections`;
+  const anonymousCollections = await fetch(collectionsUrl);
+  assert.equal(anonymousCollections.status, 401);
+
+  const ownerCollections = await fetch(collectionsUrl, {
+    headers: { authorization: `Bearer ${ownerA.idToken}` },
+  });
+  assert.equal(ownerCollections.status, 200);
+  const collections = await ownerCollections.json();
+  // The unpaid sale above recorded no receipt.
+  assert.deepEqual(collections.collectedByMethod, { cash: 0, bkash: 0, nagad: 0 });
+  assert.deepEqual(collections.refundedByMethod, { cash: 0, bkash: 0, nagad: 0 });
+  assert.equal(collections.netTotal, 0);
 });

@@ -602,6 +602,7 @@ function securityHeaders(options) {
 // server/ledger/adminStore.ts
 import { createHash as createHash3, randomUUID } from "node:crypto";
 import {
+  FieldPath,
   FieldValue,
   Timestamp as Timestamp2
 } from "firebase-admin/firestore";
@@ -772,6 +773,41 @@ function sumRefundedByMethod(creditNotes) {
     }
   }
   return { cash: cents.cash / 100, bkash: cents.bkash / 100, nagad: cents.nagad / 100 };
+}
+function toMethodCents(values) {
+  return {
+    cash: Math.round(values.cash * 100),
+    bkash: Math.round(values.bkash * 100),
+    nagad: Math.round(values.nagad * 100)
+  };
+}
+function collectionSummaryFromCents(collected, refunded) {
+  const net = {
+    cash: collected.cash - refunded.cash,
+    bkash: collected.bkash - refunded.bkash,
+    nagad: collected.nagad - refunded.nagad
+  };
+  const total = (c) => (c.cash + c.bkash + c.nagad) / 100;
+  return {
+    collectedByMethod: {
+      cash: collected.cash / 100,
+      bkash: collected.bkash / 100,
+      nagad: collected.nagad / 100
+    },
+    refundedByMethod: {
+      cash: refunded.cash / 100,
+      bkash: refunded.bkash / 100,
+      nagad: refunded.nagad / 100
+    },
+    netByMethod: {
+      cash: net.cash / 100,
+      bkash: net.bkash / 100,
+      nagad: net.nagad / 100
+    },
+    collectedTotal: total(collected),
+    refundedTotal: total(refunded),
+    netTotal: total(net)
+  };
 }
 
 // services/invoiceBalance.ts
@@ -1076,6 +1112,19 @@ function checkKeyReplay(marker, expectedFingerprint, conflictCode, conflictMessa
     throw new LedgerError(conflictCode, conflictMessage, 409);
   }
   return { replay: true, data };
+}
+var COLLECTIONS_PAGE = 1e3;
+async function* eachOwnerPage(db, collectionName, uid) {
+  let after;
+  for (; ; ) {
+    let query = db.collection(collectionName).where("ownerId", "==", uid).orderBy(FieldPath.documentId()).limit(COLLECTIONS_PAGE);
+    if (after) query = query.startAfter(after);
+    const page = await query.get();
+    if (page.empty) return;
+    yield page.docs;
+    if (page.size < COLLECTIONS_PAGE) return;
+    after = page.docs[page.size - 1];
+  }
 }
 function createAdminLedgerStore(db) {
   return {
@@ -1925,6 +1974,37 @@ function createAdminLedgerStore(db) {
           (d) => creditNoteFromRecord(d.id, d.data())
         )
       };
+    },
+    // All-time totals must not depend on the client's capped listener window.
+    async collections(uid) {
+      const collected = { cash: 0, bkash: 0, nagad: 0 };
+      const refunded = { cash: 0, bkash: 0, nagad: 0 };
+      const add = (into, addend) => {
+        into.cash += addend.cash;
+        into.bkash += addend.bkash;
+        into.nagad += addend.nagad;
+      };
+      for await (const docs of eachOwnerPage(db, "payments", uid)) {
+        add(
+          collected,
+          toMethodCents(
+            sumCollectedByMethod(
+              docs.map((d) => paymentFromRecord(d.id, d.data()))
+            )
+          )
+        );
+      }
+      for await (const docs of eachOwnerPage(db, "creditNotes", uid)) {
+        add(
+          refunded,
+          toMethodCents(
+            sumRefundedByMethod(
+              docs.map((d) => creditNoteFromRecord(d.id, d.data()))
+            )
+          )
+        );
+      }
+      return collectionSummaryFromCents(collected, refunded);
     }
   };
 }
@@ -2257,6 +2337,16 @@ function mountLedgerRoutes(deps) {
         );
         return buildDayEndReport(day, invoices, payments, creditNotes);
       }
+    )
+  );
+  app2.get(
+    "/api/v1/ledger/reports/collections",
+    requireAuth,
+    requireVerifiedOwner,
+    wrap(
+      "/api/v1/ledger/reports/collections",
+      () => void 0,
+      async (req) => store.collections(req.user.uid)
     )
   );
 }

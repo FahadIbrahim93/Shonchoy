@@ -1,4 +1,5 @@
 import type { DayEndReport } from './dayEndReport.ts';
+import type { CollectionSummary } from './paymentCollections.ts';
 
 export type LedgerApiError = Error & {
   code: string;
@@ -187,4 +188,6 @@ export const ledgerApi = {
     get<DayEndReport>(
       `/api/v1/ledger/reports/day-end?day=${encodeURIComponent(day)}`
     ),
+  collections: () =>
+    get<CollectionSummary>('/api/v1/ledger/reports/collections'),
 };
