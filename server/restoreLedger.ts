@@ -140,6 +140,15 @@ export async function restoreLedger(db: Firestore, uid: string, raw: unknown) {
   // that spans a restore is therefore treated as a new sale.
   if (new Set(writes.map(w => w.path)).size !== writes.length)
     throw new RestoreConflict('The backup contains duplicate record or payment identifiers.');
+  // Firestore allows at most 500 writes per transaction. Reject an oversized
+  // backup before touching Firestore so the shop sees a clear 409 instead of
+  // an opaque transaction failure after the read phase.
+  const MAX_TRANSACTION_WRITES = 500;
+  if (writes.length + 1 > MAX_TRANSACTION_WRITES) {
+    throw new RestoreConflict(
+      `This backup needs ${writes.length + 1} writes, above Firestore's ${MAX_TRANSACTION_WRITES}-write transaction limit. Split the export or contact support before restoring.`
+    );
+  }
   // Only the verified owner's empty ledger may be populated. Retrying after a
   // lost response uses the receipt from the same transaction.
   const fingerprint = createHash('sha256').update(JSON.stringify(writes)).digest('hex');

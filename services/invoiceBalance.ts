@@ -1,7 +1,14 @@
 import type { Invoice } from '../types';
 
-export function collected(invoice: Invoice): number {
-  return invoice.amountPaid ?? (invoice.paid ? invoice.total : 0);
+type CollectedSource = {
+  amountPaid?: number;
+  paid?: boolean;
+  total?: number;
+};
+
+export function collected(invoice: CollectedSource): number {
+  if (typeof invoice.amountPaid === 'number') return invoice.amountPaid;
+  return invoice.paid ? Number(invoice.total || 0) : 0;
 }
 
 export function due(invoice: Invoice): number {

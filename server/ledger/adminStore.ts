@@ -15,6 +15,7 @@ import {
   paymentTransactionKey,
 } from '../../domain/ledgerKeys.ts';
 import { resolveInvoiceCustomer } from '../../services/customerMatch.ts';
+import { collected as collectedTaka } from '../../services/invoiceBalance.ts';
 import type { Customer, CustomerAddressEntry, PaymentMethod } from '../../types.ts';
 import { LedgerError, assertNever } from './errors.ts';
 import type {
@@ -108,11 +109,6 @@ function customerFromSnap(id: string, data: DocumentData): Customer {
     createdAt: String(data.createdAt || ''),
     updatedAt: String(data.updatedAt || ''),
   };
-}
-
-function collectedTaka(invoice: DocumentData): number {
-  if (typeof invoice.amountPaid === 'number') return invoice.amountPaid;
-  return invoice.paid ? Number(invoice.total || 0) : 0;
 }
 
 function remapCustomerError(error: unknown): never {
