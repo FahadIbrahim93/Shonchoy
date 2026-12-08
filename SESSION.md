@@ -157,3 +157,11 @@ Branch `chore/phase0-verify-gate`. Code commit `de2871d`, no push, no PR.
 - `PaymentsView` now fetches that summary with loading, error + retry states and no longer receives `creditNotes`; the visible history list keeps its documented 400-row window.
 - Tests: `tests/collections-server.integration.mjs` seeds 1,208 payments across two Dhaka days (above the 400-row window and beyond one server page) plus pending/failed/needs-review/other-owner noise and 3 credit notes, asserting exact per-method totals and an empty shop; `tests/auth-token.integration.mjs` covers the anonymous 401 and an owner's zero summary; `tests/payment-collections.test.mjs` pins cents-assembler parity and the screen's server-driven render; `e2e/auth.spec.ts` adds a browser test that signs in, skips onboarding, opens Payments, and sees the server totals and day-end report.
 - On `de2871d`: `npm run verify` passed (tsc, rules lint, 91 unit tests, Vite build, Vercel bundle drift, production smoke); the 12-file `scripts/test-firestore-ci.sh` run passed 11 files first time, `server-ledger` hit the documented Windows emulator-internal `INVALID_ARGUMENT: Transaction is invalid or closed` and passed alone afterwards (104 s); Auth-token suite passed 1 of 1; Playwright e2e passed 4 of 4. Synthetic fixtures and loopback emulators only.
+
+## TypeScript strict mode on `5f09fb0`, 8 December 2026 (Asia/Dhaka)
+
+Branch `chore/phase0-verify-gate`. Code commit `5f09fb0`, no push, no PR.
+
+- `tsconfig.json` gained `"strict": true`; it had never been enabled. The compiler surfaced 11 errors in 5 files: three recharts tooltip formatters declared a narrower value union than `Formatter`, the e2e error collector had an implicit `any[]`, two Admin-store mapper reads passed a possibly-missing snapshot, one customer-conflict path passed a possibly-missing message, and three client update payloads were `Record<string, unknown>` instead of `UpdateData<DocumentData>`.
+- Fixes keep behavior identical except two Admin reads now default a missing snapshot to `{}` (previously a runtime crash on a deleted-mid-query doc) and a conflict with no message gets the text "Customer conflict.".
+- On `5f09fb0`: `npm run verify` passed (strict tsc, rules lint, 91 unit tests, Vite build, Vercel bundle drift, production smoke) and Playwright e2e passed 4 of 4. Synthetic fixtures and loopback emulators only.
