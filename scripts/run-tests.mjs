@@ -18,7 +18,7 @@ if (!files.length) {
 // in production builds. Set the flag here so the suite behaves identically on
 // every OS instead of relying on a POSIX-only "VAR=1 node" prefix.
 //
-// --coverage adds a regression floor measured on 2026-12-08 (54-55/80/61
+// --coverage adds a regression floor measured on 2026-12-08 (54-55/81/61
 // lines/branches/functions after the storeProfile split; the line figure moves
 // with date-dependent branches). Raise the floors when suites grow; never lower
 // them to make a change pass. Emulator suites cover the server paths this
@@ -27,7 +27,7 @@ const coverage = process.argv.includes('--coverage');
 const coverageFlags = [
   '--experimental-test-coverage',
   '--test-coverage-lines=52',
-  '--test-coverage-branches=78',
+  '--test-coverage-branches=79',
   '--test-coverage-functions=58',
 ];
 const result = spawnSync(process.execPath, [...(coverage ? coverageFlags : []), '--test', ...files], {
