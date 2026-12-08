@@ -35,13 +35,15 @@ import {
 import { buildForecast } from './services/forecast';
 import { getAccentTheme } from './services/theme';
 import {
-  cancelInvoiceAtomic,
-  createInvoiceAtomic,
   ensureUserProfile,
-  recordPaymentAtomic,
   subscribeOwnerStore,
   updateUserBusinessProfile,
 } from './services/firestoreStore';
+import {
+  cancelInvoiceAtomic,
+  createInvoiceAtomic,
+  recordPaymentAtomic,
+} from './services/invoiceWrites';
 import {
   createCustomerRecord,
   createInventoryItem,

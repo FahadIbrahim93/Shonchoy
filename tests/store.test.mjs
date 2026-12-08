@@ -7,7 +7,7 @@ registerHooks({ resolve(spec, ctx, next) {
     return { url: new URL('./store-fixture.mjs', import.meta.url).href, shortCircuit: true };
   return next(spec, ctx);
 } });
-const { recordPaymentAtomic, createInvoiceAtomic, deleteInvoiceWithoutPayments } = await import('../services/firestoreStore.ts');
+const { recordPaymentAtomic, createInvoiceAtomic, deleteInvoiceWithoutPayments } = await import('../services/invoiceWrites.ts');
 test('two installments and concurrent retries against a stale UI snapshot', async () => {
   rows.clear();
   const invoice = { id: 'inv', ownerId: 'merchant', invoiceNumber: 'INV-1', customerName: 'Fixture', total: 1000, paid: false };

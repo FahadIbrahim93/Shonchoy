@@ -28,11 +28,11 @@ test('payments are capped at the due, receipts are permanent, names never merge 
     // Client store is only used for deleteInvoiceWithoutPayments assertions.
     globalThis.guardFixture = { db, auth: {}, OperationType: {}, handleFirestoreError(e) { throw e; } };
     registerHooks({ resolve(spec, ctx, next) {
-      if (spec === './firebase' && ctx.parentURL?.endsWith('firestoreStore.ts')) return {
+      if (spec === './firebase' && /(firestoreStore|invoiceWrites)\.ts$/.test(ctx.parentURL || '')) return {
         url: 'data:text/javascript,export const {db,auth,OperationType,handleFirestoreError}=globalThis.guardFixture', shortCircuit: true };
       return next(spec, ctx);
     } });
-    const clientStore = await import('../services/firestoreStore.ts');
+    const clientStore = await import('../services/invoiceWrites.ts');
     const own = async (name) => (await getDocs(query(collection(db, name), where('ownerId', '==', uid))))
       .docs.map((row) => ({ id: row.id, ...row.data() }));
 

@@ -11,7 +11,7 @@ registerHooks({ resolve(spec, ctx, next) {
   return next(spec, ctx);
 } });
 const { buildDayEndReport, dayEndCsv, dayEndCsvFileName, dhakaDay } = await import('../services/dayEndReport.ts');
-const { recordPaymentAtomic } = await import('../services/firestoreStore.ts');
+const { recordPaymentAtomic } = await import('../services/invoiceWrites.ts');
 
 const invoice = (id, total, createdAt, amountPaid = 0) => ({
   id, invoiceNumber: `INV-2026-${id}`, customerName: 'Synthetic Buyer', items: [],
