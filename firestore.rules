@@ -240,6 +240,13 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Subscription state is Admin-written (Hope Theory Labs) and owner-readable.
+    // A client must never be able to extend its own trial or mark itself paid.
+    match /users/{userId}/plan/{planId} {
+      allow get: if isSignedIn() && request.auth.uid == userId;
+      allow list, create, update, delete: if false;
+    }
+
     // B-2 lockdown: payment/invoice keys and counters are Admin-only writes.
     match /users/{userId}/paymentKeys/{key} {
       allow get: if isSignedIn() && request.auth.uid == userId;

@@ -16,6 +16,23 @@
 | Recovery and day-end | Pilot gate 4 export/restore + day-end / counter-recovery suites green on this tip; operator guide cancel/server-down/TTL (B10). | No hosted Drive-to-Firestore restore. No Safari, full accessibility, or real-device performance sign-off. |
 | Hosted pilot | **C0 health green** on tip [`c7cda17`](https://github.com/FahadIbrahim93/Shonchoy/commit/c7cda173e3758f359c9c9f9cbc8f681efabec1b2) deploy `dpl_44giZSihbS8Z82Cw49swGTUpksiL` (preview, not prod): `/api/health` **200** `{ok:true}`; unauth restore/ledger **401**. Packaging trail #50+#52+#53. B5 prod Admin loader remains **code-only**. [Workspace #15](https://github.com/FahadIbrahim93/Shonchoy/pull/15) unused draft. | **Not** Gate 5 PASS. Fahad C1 rules/indexes+TTL; C3 Google/Quick Sale/restore/server-down; C5 sign-off. |
 
+### P0 re-baseline — 8 December 2026 · SHA `6acf880` (7 Dec 2026 UTC tip)
+
+Re-recorded because the table above cites `f4d0848`, while `main` has since taken #48 (Bangla core flow) and #52–#55.
+
+Environment: Node **v24.22.1**, npm **11.19.1**, clean check-out of [`6acf8809122a3fae998b29592f041eb22c1c8667`](https://github.com/FahadIbrahim93/Shonchoy/commit/6acf8809122a3fae998b29592f041eb22c1c8667). The VM has no system Java and no root, so this baseline row does not include a local emulator run; the CI run below is the emulator evidence for `6acf880`. (The separate entitlement change records its own local emulator results in [BILLING_ENTITLEMENT.md](BILLING_ENTITLEMENT.md).)
+
+| Check | Command / link | Outcome |
+| --- | --- | --- |
+| Install | `npm ci --no-audit --no-fund` | **pass** |
+| Verify (gate 1 machine path) | `npm run verify` | **pass** — `tsc`, rules lint, **88/88** unit tests, Vite build, production smoke (`/`, deep link, `/api/health`, security headers, unauth restore/ledger **401**) |
+| Tip Actions CI on this SHA | [47942174561](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47942174561) | **success** — includes the fresh-emulator-per-file Firestore suite and the Auth-emulator token suite on `6acf880` |
+| Loopback emulator suites (local) | — | **not run** for this row (no system Java/root in the VM); the CI run above is the emulator evidence for this SHA |
+
+Earlier **76/76** counts belong to `f4d0848`. On `6acf880` the unit suite is **88** tests.
+
+Not claimed: Gate 5, hosted rules/index deploy, production deployment, real shop data.
+
 ### Gate 5 prep — checklist / smoke template (not a hosted pass)
 
 Checklist: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md). Evidence blank: [archive/GATE5_EVIDENCE_TEMPLATE.md](archive/GATE5_EVIDENCE_TEMPLATE.md). Unauthenticated preview smoke: `STAGING_BASE_URL=… npm run smoke:staging`.

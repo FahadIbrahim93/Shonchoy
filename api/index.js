@@ -1946,7 +1946,12 @@ function mountLedgerRoutes(deps) {
       });
     }
   };
-  const gate = (limiter) => [requireAuth, requireVerifiedOwner, limiter];
+  const gate = (limiter) => [
+    requireAuth,
+    requireVerifiedOwner,
+    ...deps.guardWrite ? [deps.guardWrite] : [],
+    limiter
+  ];
   app2.post(
     "/api/v1/ledger/sales",
     ...gate(limiters.sale),
@@ -2038,6 +2043,131 @@ function mountLedgerRoutes(deps) {
       }
     )
   );
+}
+
+// domain/plan.ts
+var TRIAL_DAYS = 7;
+var GRACE_DAYS = 7;
+var PLAN_DOC_ID = "current";
+var DAY_MS = 864e5;
+function planDocPath(uid) {
+  return `users/${uid}/plan/${PLAN_DOC_ID}`;
+}
+function parseTime(value) {
+  if (!value) return null;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+function daysUntil(until, now) {
+  return Math.max(0, Math.ceil((until - now) / DAY_MS));
+}
+function resolvePlanAccess(record, now = /* @__PURE__ */ new Date()) {
+  const at = now.getTime();
+  const trialEndsAt = parseTime(record?.trialEndsAt);
+  const paidThrough = parseTime(record?.paidThrough);
+  const explicitGrace = parseTime(record?.graceEndsAt);
+  const derivedGrace = paidThrough === null ? null : paidThrough + GRACE_DAYS * DAY_MS;
+  const graceCandidates = [explicitGrace, derivedGrace].filter(
+    (value) => value !== null
+  );
+  const graceEndsAt = graceCandidates.length ? Math.max(...graceCandidates) : null;
+  if (record?.state === "readOnly") {
+    return { state: "readOnly", writeAllowed: false, until: null, daysLeft: null };
+  }
+  if (paidThrough !== null && paidThrough > at) {
+    return {
+      state: "active",
+      writeAllowed: true,
+      until: new Date(paidThrough).toISOString(),
+      daysLeft: daysUntil(paidThrough, at)
+    };
+  }
+  if (graceEndsAt !== null && graceEndsAt > at) {
+    return {
+      state: "grace",
+      writeAllowed: true,
+      until: new Date(graceEndsAt).toISOString(),
+      daysLeft: daysUntil(graceEndsAt, at)
+    };
+  }
+  if (trialEndsAt !== null && trialEndsAt > at) {
+    return {
+      state: "trial",
+      writeAllowed: true,
+      until: new Date(trialEndsAt).toISOString(),
+      daysLeft: daysUntil(trialEndsAt, at)
+    };
+  }
+  if (paidThrough !== null || trialEndsAt !== null || explicitGrace !== null) {
+    return { state: "readOnly", writeAllowed: false, until: null, daysLeft: null };
+  }
+  if (record?.state === "active") {
+    return { state: "active", writeAllowed: true, until: null, daysLeft: null };
+  }
+  if (record?.state === "trial") {
+    return { state: "trial", writeAllowed: true, until: null, daysLeft: null };
+  }
+  if (record?.state === "grace") {
+    return { state: "grace", writeAllowed: true, until: null, daysLeft: null };
+  }
+  return { state: "unset", writeAllowed: true, until: null, daysLeft: null };
+}
+
+// server/plan.ts
+var PLAN_STATES = /* @__PURE__ */ new Set(["trial", "active", "grace", "readOnly"]);
+function isoString(value) {
+  if (!value) return null;
+  if (typeof value === "string") return value;
+  if (value instanceof Date) return value.toISOString();
+  const candidate = value;
+  if (typeof candidate.toDate === "function") {
+    return candidate.toDate().toISOString();
+  }
+  return null;
+}
+function readPlanRecord(data) {
+  if (!data) return {};
+  const state = typeof data.state === "string" && PLAN_STATES.has(data.state) ? data.state : void 0;
+  return {
+    state,
+    trialEndsAt: isoString(data.trialEndsAt),
+    paidThrough: isoString(data.paidThrough),
+    graceEndsAt: isoString(data.graceEndsAt),
+    note: typeof data.note === "string" ? data.note : void 0
+  };
+}
+async function loadPlanAccess(database, uid, now = /* @__PURE__ */ new Date()) {
+  const snapshot = await database.doc(planDocPath(uid)).get();
+  return resolvePlanAccess(readPlanRecord(snapshot.data()), now);
+}
+function defaultLookupFailure(error, meta) {
+  console.warn(
+    JSON.stringify({
+      type: "plan-lookup-unavailable",
+      uid: meta.uid,
+      reason: error instanceof Error ? error.message.slice(0, 200) : "unknown"
+    })
+  );
+}
+function createPlanGuard(options) {
+  const clock = options.now ?? (() => /* @__PURE__ */ new Date());
+  return async (req, res, next) => {
+    const uid = req.user?.uid;
+    if (!uid) return next();
+    try {
+      const access = await loadPlanAccess(options.database, uid, clock());
+      if (access.writeAllowed) return next();
+      res.setHeader("Cache-Control", "private, no-store");
+      return res.status(403).json({
+        error: "Your subscription has ended. Your records stay available to view and export, but new sales and changes are paused until payment is recorded.",
+        code: "shonchoy/plan-read-only",
+        details: { planState: access.state }
+      });
+    } catch (error) {
+      (options.onLookupError ?? defaultLookupFailure)(error, { uid });
+      return next();
+    }
+  };
 }
 
 // server/app.ts
@@ -2181,6 +2311,19 @@ async function createApp(options = {}) {
   app2.get("/api/health", (_req, res) => {
     res.json({ ok: true });
   });
+  app2.get("/api/v1/plan", requireAuth, async (req, res) => {
+    try {
+      const access = await loadPlanAccess(boot.database, req.user.uid);
+      res.setHeader("Cache-Control", "private, no-store");
+      return res.json({ ...access, trialDays: TRIAL_DAYS, graceDays: GRACE_DAYS });
+    } catch (error) {
+      console.error("Plan status lookup failed:", error);
+      return res.status(503).json({
+        error: "Plan status is unavailable. Please try again.",
+        code: "shonchoy/plan-unavailable"
+      });
+    }
+  });
   app2.post(
     "/api/v1/restore",
     requireAuth,
@@ -2207,6 +2350,7 @@ async function createApp(options = {}) {
   mountLedgerRoutes({
     app: app2,
     requireAuth,
+    guardWrite: createPlanGuard({ database: boot.database }),
     store: createAdminLedgerStore(boot.database),
     log: createLedgerLogger(),
     limiters: {
