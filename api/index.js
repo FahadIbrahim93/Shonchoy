@@ -602,7 +602,7 @@ function securityHeaders(options) {
 // server/ledger/adminStore.ts
 import {
   FieldPath,
-  FieldValue as FieldValue3,
+  FieldValue as FieldValue6,
   Timestamp as Timestamp2
 } from "firebase-admin/firestore";
 
@@ -612,45 +612,6 @@ function toPoisha(taka) {
 }
 function fromPoisha(poisha) {
   return Number(poisha) / 100;
-}
-
-// domain/invoiceMath.ts
-function normalizeVatRate(vatRate) {
-  const num = Number(vatRate);
-  if (!Number.isFinite(num)) return 0;
-  return Math.round(Math.min(100, Math.max(0, num)) * 100) / 100;
-}
-function lineTotalPoisha(quantity, unitPriceTaka) {
-  const qty = Math.trunc(quantity);
-  if (!Number.isFinite(qty) || qty <= 0) return 0;
-  return qty * toPoisha(unitPriceTaka);
-}
-function computeInvoiceTotals(lines, vatRatePercent = 0) {
-  const subtotalPoisha = lines.reduce(
-    (sum2, line) => sum2 + lineTotalPoisha(line.quantity, line.price),
-    0
-  );
-  const vatRate = normalizeVatRate(vatRatePercent);
-  const subtotal = fromPoisha(subtotalPoisha);
-  const vat = Math.round(subtotal * (vatRate / 100) * 100) / 100;
-  const vatPoisha = toPoisha(vat);
-  const totalPoisha = subtotalPoisha + vatPoisha;
-  return {
-    subtotalPoisha,
-    vatPoisha,
-    totalPoisha,
-    subtotal,
-    vat,
-    vatRate,
-    total: fromPoisha(totalPoisha)
-  };
-}
-function duePoisha(totalTaka, amountPaidTaka) {
-  return Math.max(0, toPoisha(totalTaka) - toPoisha(amountPaidTaka));
-}
-function collectedTaka(invoice2) {
-  if (typeof invoice2.amountPaid === "number") return invoice2.amountPaid;
-  return invoice2.paid ? Number(invoice2.total || 0) : 0;
 }
 
 // domain/ledgerKeys.ts
@@ -733,6 +694,45 @@ function collectionSummaryFromCents(collected, refunded) {
     refundedTotal: total(refunded),
     netTotal: total(net)
   };
+}
+
+// domain/invoiceMath.ts
+function normalizeVatRate(vatRate) {
+  const num = Number(vatRate);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round(Math.min(100, Math.max(0, num)) * 100) / 100;
+}
+function lineTotalPoisha(quantity, unitPriceTaka) {
+  const qty = Math.trunc(quantity);
+  if (!Number.isFinite(qty) || qty <= 0) return 0;
+  return qty * toPoisha(unitPriceTaka);
+}
+function computeInvoiceTotals(lines, vatRatePercent = 0) {
+  const subtotalPoisha = lines.reduce(
+    (sum2, line) => sum2 + lineTotalPoisha(line.quantity, line.price),
+    0
+  );
+  const vatRate = normalizeVatRate(vatRatePercent);
+  const subtotal = fromPoisha(subtotalPoisha);
+  const vat = Math.round(subtotal * (vatRate / 100) * 100) / 100;
+  const vatPoisha = toPoisha(vat);
+  const totalPoisha = subtotalPoisha + vatPoisha;
+  return {
+    subtotalPoisha,
+    vatPoisha,
+    totalPoisha,
+    subtotal,
+    vat,
+    vatRate,
+    total: fromPoisha(totalPoisha)
+  };
+}
+function duePoisha(totalTaka, amountPaidTaka) {
+  return Math.max(0, toPoisha(totalTaka) - toPoisha(amountPaidTaka));
+}
+function collectedTaka(invoice2) {
+  if (typeof invoice2.amountPaid === "number") return invoice2.amountPaid;
+  return invoice2.paid ? Number(invoice2.total || 0) : 0;
 }
 
 // services/invoiceBalance.ts
@@ -1451,6 +1451,423 @@ async function createSale(db, uid, input) {
   });
 }
 
+// server/ledger/payment.ts
+import { FieldValue as FieldValue3 } from "firebase-admin/firestore";
+async function recordPayment(db, uid, input) {
+  const cleanTxn = normalizeTransactionId(input.transactionId);
+  if (!cleanTxn) {
+    throw new LedgerError("shonchoy/invalid-request", "Transaction ID is required.", 400);
+  }
+  const amountPoisha = toPoisha(input.amount);
+  if (amountPoisha <= 0) {
+    throw new LedgerError(
+      "shonchoy/invalid-request",
+      "Enter a positive payment amount.",
+      400
+    );
+  }
+  const amount2 = fromPoisha(amountPoisha);
+  const key = paymentTransactionKey(cleanTxn);
+  const marker = db.doc(`users/${uid}/paymentKeys/${key}`);
+  const invoiceRef = db.collection("invoices").doc(input.invoiceId);
+  const paymentId = makeId("pay");
+  const payloadHash = fingerprint({
+    invoiceId: input.invoiceId,
+    method: input.method,
+    amount: amountPoisha,
+    transactionId: cleanTxn
+  });
+  return db.runTransaction(async (tx) => {
+    const prior = await tx.get(marker);
+    if (prior.exists) {
+      const receipt = prior.data();
+      if (receipt.invoiceId !== input.invoiceId || toPoisha(Number(receipt.amount)) !== amountPoisha || receipt.method !== input.method) {
+        throw new LedgerError(
+          "shonchoy/payment-conflict",
+          "A different payment already uses this Transaction ID.",
+          409
+        );
+      }
+      const invoiceSnap = await tx.get(invoiceRef);
+      const invoice3 = invoiceSnap.exists ? invoiceSnap.data() : {};
+      return {
+        paymentId: String(receipt.paymentId || ""),
+        invoiceId: input.invoiceId,
+        replayed: true,
+        amount: amount2,
+        amountPaid: Number(invoice3.amountPaid ?? amount2),
+        paid: Boolean(invoice3.paid)
+      };
+    }
+    const snap = await tx.get(invoiceRef);
+    const invoice2 = requireOwnerDoc(snap, uid, "Invoice not found.");
+    if (invoice2.cancelled === true) {
+      throw new LedgerError(
+        "shonchoy/invoice-cancelled",
+        "This invoice is cancelled and cannot take payments.",
+        409
+      );
+    }
+    if (invoice2.paid) {
+      throw new LedgerError(
+        "shonchoy/invoice-settled",
+        "This invoice is already marked as paid.",
+        409
+      );
+    }
+    const remaining = duePoisha(Number(invoice2.total || 0), collectedTaka(invoice2));
+    if (amountPoisha > remaining) {
+      throw new LedgerError(
+        "shonchoy/payment-exceeds-due",
+        `The payment is more than the \u09F3${fromPoisha(remaining).toFixed(2)} still due on this invoice.`,
+        409,
+        { due: fromPoisha(remaining) }
+      );
+    }
+    const amountPaidPoisha = toPoisha(collectedTaka(invoice2)) + amountPoisha;
+    const amountPaid = fromPoisha(amountPaidPoisha);
+    const paid = amountPaidPoisha >= toPoisha(Number(invoice2.total || 0));
+    tx.update(invoiceRef, {
+      amountPaid,
+      paid,
+      lastPaymentId: paymentId,
+      paymentMethod: paid ? input.method : "",
+      updatedAt: FieldValue3.serverTimestamp()
+    });
+    tx.set(marker, {
+      invoiceId: input.invoiceId,
+      method: input.method,
+      amount: amount2,
+      paymentId,
+      payloadHash
+    });
+    tx.set(db.collection("payments").doc(paymentId), {
+      ownerId: uid,
+      invoiceId: input.invoiceId,
+      invoiceNumber: invoice2.invoiceNumber,
+      customerName: invoice2.customerName,
+      method: input.method,
+      transactionId: cleanTxn,
+      amount: amount2,
+      status: "completed",
+      createdAt: FieldValue3.serverTimestamp()
+    });
+    writeAudit(tx, db, {
+      ownerId: uid,
+      action: "payment",
+      ref: paymentId,
+      summary: `Payment on ${invoice2.invoiceNumber} amount ${amount2}`
+    });
+    return {
+      paymentId,
+      invoiceId: input.invoiceId,
+      replayed: false,
+      amount: amount2,
+      amountPaid,
+      paid
+    };
+  });
+}
+
+// server/ledger/cancel.ts
+import { FieldValue as FieldValue4 } from "firebase-admin/firestore";
+async function cancelInvoice(db, uid, input) {
+  const retryKey = invoiceRequestKey(input.requestId);
+  const keyRef = db.doc(`users/${uid}/cancelKeys/${retryKey}`);
+  const invoiceRef = db.collection("invoices").doc(input.invoiceId);
+  const payloadHash = fingerprint({
+    invoiceId: input.invoiceId,
+    reason: (input.reason || "").trim().slice(0, 300),
+    refundMethod: input.refundMethod ?? null
+  });
+  return db.runTransaction(async (tx) => {
+    const marker = await tx.get(keyRef);
+    const prior = checkKeyReplay(
+      marker,
+      payloadHash,
+      "shonchoy/key-conflict",
+      "This cancel request id was already used for a different cancellation."
+    );
+    if (prior.replay) {
+      return {
+        invoiceId: input.invoiceId,
+        creditNoteId: String(prior.data.creditNoteId),
+        creditNoteNumber: String(prior.data.creditNoteNumber),
+        replayed: true
+      };
+    }
+    const snap = await tx.get(invoiceRef);
+    const invoice2 = requireOwnerDoc(snap, uid, "Invoice not found.");
+    if (invoice2.cancelled === true) {
+      throw new LedgerError(
+        "shonchoy/invoice-cancelled",
+        "This invoice is already cancelled.",
+        409
+      );
+    }
+    const collected = collectedTaka(invoice2);
+    const collectedPoisha = toPoisha(collected);
+    if (collectedPoisha > 0 && !input.refundMethod) {
+      throw new LedgerError(
+        "shonchoy/refund-method-required",
+        "A refund method is required when money was collected on this invoice.",
+        400
+      );
+    }
+    const counterRef = db.doc(`users/${uid}/counters/creditNote`);
+    const counterSnap = await tx.get(counterRef);
+    const creditNotesSnap = await tx.get(
+      db.collection("creditNotes").where("ownerId", "==", uid)
+    );
+    const storedSequence = maxCreditNoteSequence(
+      creditNotesSnap.docs.map((d) => String(d.data().number || ""))
+    );
+    const counterValue = counterSnap.exists ? safeInt(Number(counterSnap.data()?.value), 0, INVOICE_SEQUENCE_MAX) : 0;
+    const sequence = counterValue > 0 ? counterValue + 1 : storedSequence + 1;
+    if (sequence > INVOICE_SEQUENCE_MAX) {
+      throw new LedgerError(
+        "shonchoy/invalid-request",
+        "This shop has reached the credit note number limit.",
+        409
+      );
+    }
+    const creditNoteNumber = `CN-${CREDIT_NOTE_SEQUENCE_BASE + sequence}`;
+    const creditNoteId = makeId("cn");
+    const restoreByItem = /* @__PURE__ */ new Map();
+    const lines = Array.isArray(invoice2.items) ? invoice2.items : [];
+    for (const line of lines) {
+      const itemId = String(line?.itemId || "");
+      const qty = Math.trunc(Number(line?.quantity));
+      if (!itemId || !Number.isFinite(qty) || qty <= 0) {
+        throw new LedgerError(
+          "shonchoy/invalid-request",
+          "This invoice has an incomplete line, so stock cannot be restored safely.",
+          409
+        );
+      }
+      restoreByItem.set(itemId, (restoreByItem.get(itemId) || 0) + qty);
+    }
+    const inventory = /* @__PURE__ */ new Map();
+    const movementSeeded = /* @__PURE__ */ new Map();
+    for (const itemId of restoreByItem.keys()) {
+      const itemSnap = await tx.get(db.collection("items").doc(itemId));
+      const item2 = requireOwnerDoc(
+        itemSnap,
+        uid,
+        "An inventory item from this invoice is missing, so stock cannot be restored."
+      );
+      const current = Math.trunc(Number(item2.quantity));
+      if (!Number.isFinite(current) || current < 0) {
+        throw new LedgerError(
+          "shonchoy/invalid-request",
+          "Stock for a restored item is not a valid quantity.",
+          409
+        );
+      }
+      inventory.set(itemId, current);
+      movementSeeded.set(itemId, await itemHasMovement(tx, db, itemId));
+    }
+    for (const [itemId, restore] of restoreByItem) {
+      const from = inventory.get(itemId);
+      const to = from + restore;
+      seedOpeningIfNeeded(tx, db, {
+        ownerId: uid,
+        itemId,
+        currentQuantity: from,
+        hasMovement: Boolean(movementSeeded.get(itemId))
+      });
+      tx.update(db.collection("items").doc(itemId), {
+        quantity: to,
+        updatedAt: FieldValue4.serverTimestamp()
+      });
+      writeMovement(tx, db, {
+        ownerId: uid,
+        itemId,
+        kind: "cancel",
+        from,
+        to,
+        ref: creditNoteId,
+        reason: "cancel"
+      });
+    }
+    tx.set(counterRef, { value: sequence, updatedAt: FieldValue4.serverTimestamp() });
+    tx.set(db.collection("creditNotes").doc(creditNoteId), {
+      ownerId: uid,
+      number: creditNoteNumber,
+      invoiceId: input.invoiceId,
+      invoiceNumber: invoice2.invoiceNumber,
+      customerName: invoice2.customerName,
+      total: Number(invoice2.total || 0),
+      collected,
+      refundMethod: collectedPoisha > 0 ? input.refundMethod : null,
+      reason: (input.reason || "").trim().slice(0, 300),
+      lines,
+      createdAt: FieldValue4.serverTimestamp()
+    });
+    tx.update(invoiceRef, {
+      cancelled: true,
+      cancelledAt: FieldValue4.serverTimestamp(),
+      creditNoteNumber,
+      updatedAt: FieldValue4.serverTimestamp()
+    });
+    tx.set(keyRef, {
+      invoiceId: input.invoiceId,
+      creditNoteId,
+      creditNoteNumber,
+      payloadHash
+    });
+    writeAudit(tx, db, {
+      ownerId: uid,
+      action: "cancel",
+      ref: creditNoteId,
+      summary: `Cancel ${invoice2.invoiceNumber} as ${creditNoteNumber}`
+    });
+    return {
+      invoiceId: input.invoiceId,
+      creditNoteId,
+      creditNoteNumber,
+      replayed: false
+    };
+  });
+}
+
+// server/ledger/stock.ts
+import { FieldValue as FieldValue5 } from "firebase-admin/firestore";
+async function adjustStock(db, uid, input) {
+  const retryKey = invoiceRequestKey(input.requestId);
+  const keyRef = db.doc(`users/${uid}/stockKeys/${retryKey}`);
+  const kind = movementKindForAdjust(input.reason);
+  let payloadHash;
+  switch (input.reason) {
+    case "damage":
+    case "received":
+      payloadHash = fingerprint({
+        itemId: input.itemId,
+        reason: input.reason,
+        delta: Math.trunc(input.delta)
+      });
+      break;
+    case "count":
+    case "opening":
+      payloadHash = fingerprint({
+        itemId: input.itemId,
+        reason: input.reason,
+        expectedFrom: Math.trunc(input.expectedFrom),
+        quantity: Math.trunc(input.quantity)
+      });
+      break;
+    default: {
+      const _exhaustive = input;
+      return assertNever(_exhaustive);
+    }
+  }
+  return db.runTransaction(async (tx) => {
+    const marker = await tx.get(keyRef);
+    const prior = checkKeyReplay(
+      marker,
+      payloadHash,
+      "shonchoy/key-conflict",
+      "This stock request id was already used for a different adjustment."
+    );
+    if (prior.replay) {
+      return {
+        itemId: input.itemId,
+        from: Number(prior.data.from),
+        to: Number(prior.data.to),
+        replayed: true
+      };
+    }
+    const itemRef = db.collection("items").doc(input.itemId);
+    const snap = await tx.get(itemRef);
+    const item2 = requireOwnerDoc(snap, uid, "Inventory item not found.");
+    const from = Math.trunc(Number(item2.quantity));
+    if (!Number.isFinite(from) || from < 0) {
+      throw new LedgerError(
+        "shonchoy/invalid-request",
+        "Stock for this item is not a valid quantity.",
+        409
+      );
+    }
+    let to;
+    switch (input.reason) {
+      case "damage":
+      case "received": {
+        const delta = Math.trunc(input.delta);
+        if (input.reason === "damage" && delta >= 0) {
+          throw new LedgerError(
+            "shonchoy/invalid-request",
+            "Damage adjustments require a negative delta.",
+            400
+          );
+        }
+        if (input.reason === "received" && delta <= 0) {
+          throw new LedgerError(
+            "shonchoy/invalid-request",
+            "Received adjustments require a positive delta.",
+            400
+          );
+        }
+        to = from + delta;
+        if (to < 0) {
+          throw new LedgerError(
+            "shonchoy/insufficient-stock",
+            `Insufficient stock for adjustment (available: ${from}).`,
+            409,
+            { available: from, delta }
+          );
+        }
+        break;
+      }
+      case "count":
+      case "opening": {
+        const expectedFrom = Math.trunc(input.expectedFrom);
+        if (from !== expectedFrom) {
+          throw new LedgerError(
+            "shonchoy/stock-conflict",
+            `Stock changed since this count (expected ${expectedFrom}, found ${from}).`,
+            409,
+            { expectedFrom, actual: from }
+          );
+        }
+        to = safeInt(input.quantity, 0, 1e7);
+        break;
+      }
+      default: {
+        const _exhaustive = input;
+        return assertNever(_exhaustive);
+      }
+    }
+    const hasMovement = await itemHasMovement(tx, db, input.itemId);
+    seedOpeningIfNeeded(tx, db, {
+      ownerId: uid,
+      itemId: input.itemId,
+      currentQuantity: from,
+      hasMovement
+    });
+    tx.update(itemRef, {
+      quantity: to,
+      updatedAt: FieldValue5.serverTimestamp()
+    });
+    writeMovement(tx, db, {
+      ownerId: uid,
+      itemId: input.itemId,
+      kind,
+      from,
+      to,
+      ref: null,
+      reason: input.reason
+    });
+    tx.set(keyRef, { itemId: input.itemId, from, to, payloadHash });
+    writeAudit(tx, db, {
+      ownerId: uid,
+      action: "stock-adjust",
+      ref: input.itemId,
+      summary: `Stock ${input.reason} ${from}\u2192${to}`
+    });
+    return { itemId: input.itemId, from, to, replayed: false };
+  });
+}
+
 // server/ledger/adminStore.ts
 var COLLECTIONS_PAGE = 1e3;
 async function* eachOwnerPage(db, collectionName, uid) {
@@ -1468,414 +1885,9 @@ async function* eachOwnerPage(db, collectionName, uid) {
 function createAdminLedgerStore(db) {
   return {
     createSale: (uid, input) => createSale(db, uid, input),
-    async recordPayment(uid, input) {
-      const cleanTxn = normalizeTransactionId(input.transactionId);
-      if (!cleanTxn) {
-        throw new LedgerError("shonchoy/invalid-request", "Transaction ID is required.", 400);
-      }
-      const amountPoisha = toPoisha(input.amount);
-      if (amountPoisha <= 0) {
-        throw new LedgerError(
-          "shonchoy/invalid-request",
-          "Enter a positive payment amount.",
-          400
-        );
-      }
-      const amount2 = fromPoisha(amountPoisha);
-      const key = paymentTransactionKey(cleanTxn);
-      const marker = db.doc(`users/${uid}/paymentKeys/${key}`);
-      const invoiceRef = db.collection("invoices").doc(input.invoiceId);
-      const paymentId = makeId("pay");
-      const payloadHash = fingerprint({
-        invoiceId: input.invoiceId,
-        method: input.method,
-        amount: amountPoisha,
-        transactionId: cleanTxn
-      });
-      return db.runTransaction(async (tx) => {
-        const prior = await tx.get(marker);
-        if (prior.exists) {
-          const receipt = prior.data();
-          if (receipt.invoiceId !== input.invoiceId || toPoisha(Number(receipt.amount)) !== amountPoisha || receipt.method !== input.method) {
-            throw new LedgerError(
-              "shonchoy/payment-conflict",
-              "A different payment already uses this Transaction ID.",
-              409
-            );
-          }
-          const invoiceSnap = await tx.get(invoiceRef);
-          const invoice3 = invoiceSnap.exists ? invoiceSnap.data() : {};
-          return {
-            paymentId: String(receipt.paymentId || ""),
-            invoiceId: input.invoiceId,
-            replayed: true,
-            amount: amount2,
-            amountPaid: Number(invoice3.amountPaid ?? amount2),
-            paid: Boolean(invoice3.paid)
-          };
-        }
-        const snap = await tx.get(invoiceRef);
-        const invoice2 = requireOwnerDoc(snap, uid, "Invoice not found.");
-        if (invoice2.cancelled === true) {
-          throw new LedgerError(
-            "shonchoy/invoice-cancelled",
-            "This invoice is cancelled and cannot take payments.",
-            409
-          );
-        }
-        if (invoice2.paid) {
-          throw new LedgerError(
-            "shonchoy/invoice-settled",
-            "This invoice is already marked as paid.",
-            409
-          );
-        }
-        const remaining = duePoisha(Number(invoice2.total || 0), collectedTaka(invoice2));
-        if (amountPoisha > remaining) {
-          throw new LedgerError(
-            "shonchoy/payment-exceeds-due",
-            `The payment is more than the \u09F3${fromPoisha(remaining).toFixed(2)} still due on this invoice.`,
-            409,
-            { due: fromPoisha(remaining) }
-          );
-        }
-        const amountPaidPoisha = toPoisha(collectedTaka(invoice2)) + amountPoisha;
-        const amountPaid = fromPoisha(amountPaidPoisha);
-        const paid = amountPaidPoisha >= toPoisha(Number(invoice2.total || 0));
-        tx.update(invoiceRef, {
-          amountPaid,
-          paid,
-          lastPaymentId: paymentId,
-          paymentMethod: paid ? input.method : "",
-          updatedAt: FieldValue3.serverTimestamp()
-        });
-        tx.set(marker, {
-          invoiceId: input.invoiceId,
-          method: input.method,
-          amount: amount2,
-          paymentId,
-          payloadHash
-        });
-        tx.set(db.collection("payments").doc(paymentId), {
-          ownerId: uid,
-          invoiceId: input.invoiceId,
-          invoiceNumber: invoice2.invoiceNumber,
-          customerName: invoice2.customerName,
-          method: input.method,
-          transactionId: cleanTxn,
-          amount: amount2,
-          status: "completed",
-          createdAt: FieldValue3.serverTimestamp()
-        });
-        writeAudit(tx, db, {
-          ownerId: uid,
-          action: "payment",
-          ref: paymentId,
-          summary: `Payment on ${invoice2.invoiceNumber} amount ${amount2}`
-        });
-        return {
-          paymentId,
-          invoiceId: input.invoiceId,
-          replayed: false,
-          amount: amount2,
-          amountPaid,
-          paid
-        };
-      });
-    },
-    async cancelInvoice(uid, input) {
-      const retryKey = invoiceRequestKey(input.requestId);
-      const keyRef = db.doc(`users/${uid}/cancelKeys/${retryKey}`);
-      const invoiceRef = db.collection("invoices").doc(input.invoiceId);
-      const payloadHash = fingerprint({
-        invoiceId: input.invoiceId,
-        reason: (input.reason || "").trim().slice(0, 300),
-        refundMethod: input.refundMethod ?? null
-      });
-      return db.runTransaction(async (tx) => {
-        const marker = await tx.get(keyRef);
-        const prior = checkKeyReplay(
-          marker,
-          payloadHash,
-          "shonchoy/key-conflict",
-          "This cancel request id was already used for a different cancellation."
-        );
-        if (prior.replay) {
-          return {
-            invoiceId: input.invoiceId,
-            creditNoteId: String(prior.data.creditNoteId),
-            creditNoteNumber: String(prior.data.creditNoteNumber),
-            replayed: true
-          };
-        }
-        const snap = await tx.get(invoiceRef);
-        const invoice2 = requireOwnerDoc(snap, uid, "Invoice not found.");
-        if (invoice2.cancelled === true) {
-          throw new LedgerError(
-            "shonchoy/invoice-cancelled",
-            "This invoice is already cancelled.",
-            409
-          );
-        }
-        const collected = collectedTaka(invoice2);
-        const collectedPoisha = toPoisha(collected);
-        if (collectedPoisha > 0 && !input.refundMethod) {
-          throw new LedgerError(
-            "shonchoy/refund-method-required",
-            "A refund method is required when money was collected on this invoice.",
-            400
-          );
-        }
-        const counterRef = db.doc(`users/${uid}/counters/creditNote`);
-        const counterSnap = await tx.get(counterRef);
-        const creditNotesSnap = await tx.get(
-          db.collection("creditNotes").where("ownerId", "==", uid)
-        );
-        const storedSequence = maxCreditNoteSequence(
-          creditNotesSnap.docs.map((d) => String(d.data().number || ""))
-        );
-        const counterValue = counterSnap.exists ? safeInt(Number(counterSnap.data()?.value), 0, INVOICE_SEQUENCE_MAX) : 0;
-        const sequence = counterValue > 0 ? counterValue + 1 : storedSequence + 1;
-        if (sequence > INVOICE_SEQUENCE_MAX) {
-          throw new LedgerError(
-            "shonchoy/invalid-request",
-            "This shop has reached the credit note number limit.",
-            409
-          );
-        }
-        const creditNoteNumber = `CN-${CREDIT_NOTE_SEQUENCE_BASE + sequence}`;
-        const creditNoteId = makeId("cn");
-        const restoreByItem = /* @__PURE__ */ new Map();
-        const lines = Array.isArray(invoice2.items) ? invoice2.items : [];
-        for (const line of lines) {
-          const itemId = String(line?.itemId || "");
-          const qty = Math.trunc(Number(line?.quantity));
-          if (!itemId || !Number.isFinite(qty) || qty <= 0) {
-            throw new LedgerError(
-              "shonchoy/invalid-request",
-              "This invoice has an incomplete line, so stock cannot be restored safely.",
-              409
-            );
-          }
-          restoreByItem.set(itemId, (restoreByItem.get(itemId) || 0) + qty);
-        }
-        const inventory = /* @__PURE__ */ new Map();
-        const movementSeeded = /* @__PURE__ */ new Map();
-        for (const itemId of restoreByItem.keys()) {
-          const itemSnap = await tx.get(db.collection("items").doc(itemId));
-          const item2 = requireOwnerDoc(
-            itemSnap,
-            uid,
-            "An inventory item from this invoice is missing, so stock cannot be restored."
-          );
-          const current = Math.trunc(Number(item2.quantity));
-          if (!Number.isFinite(current) || current < 0) {
-            throw new LedgerError(
-              "shonchoy/invalid-request",
-              "Stock for a restored item is not a valid quantity.",
-              409
-            );
-          }
-          inventory.set(itemId, current);
-          movementSeeded.set(itemId, await itemHasMovement(tx, db, itemId));
-        }
-        for (const [itemId, restore] of restoreByItem) {
-          const from = inventory.get(itemId);
-          const to = from + restore;
-          seedOpeningIfNeeded(tx, db, {
-            ownerId: uid,
-            itemId,
-            currentQuantity: from,
-            hasMovement: Boolean(movementSeeded.get(itemId))
-          });
-          tx.update(db.collection("items").doc(itemId), {
-            quantity: to,
-            updatedAt: FieldValue3.serverTimestamp()
-          });
-          writeMovement(tx, db, {
-            ownerId: uid,
-            itemId,
-            kind: "cancel",
-            from,
-            to,
-            ref: creditNoteId,
-            reason: "cancel"
-          });
-        }
-        tx.set(counterRef, { value: sequence, updatedAt: FieldValue3.serverTimestamp() });
-        tx.set(db.collection("creditNotes").doc(creditNoteId), {
-          ownerId: uid,
-          number: creditNoteNumber,
-          invoiceId: input.invoiceId,
-          invoiceNumber: invoice2.invoiceNumber,
-          customerName: invoice2.customerName,
-          total: Number(invoice2.total || 0),
-          collected,
-          refundMethod: collectedPoisha > 0 ? input.refundMethod : null,
-          reason: (input.reason || "").trim().slice(0, 300),
-          lines,
-          createdAt: FieldValue3.serverTimestamp()
-        });
-        tx.update(invoiceRef, {
-          cancelled: true,
-          cancelledAt: FieldValue3.serverTimestamp(),
-          creditNoteNumber,
-          updatedAt: FieldValue3.serverTimestamp()
-        });
-        tx.set(keyRef, {
-          invoiceId: input.invoiceId,
-          creditNoteId,
-          creditNoteNumber,
-          payloadHash
-        });
-        writeAudit(tx, db, {
-          ownerId: uid,
-          action: "cancel",
-          ref: creditNoteId,
-          summary: `Cancel ${invoice2.invoiceNumber} as ${creditNoteNumber}`
-        });
-        return {
-          invoiceId: input.invoiceId,
-          creditNoteId,
-          creditNoteNumber,
-          replayed: false
-        };
-      });
-    },
-    async adjustStock(uid, input) {
-      const retryKey = invoiceRequestKey(input.requestId);
-      const keyRef = db.doc(`users/${uid}/stockKeys/${retryKey}`);
-      const kind = movementKindForAdjust(input.reason);
-      let payloadHash;
-      switch (input.reason) {
-        case "damage":
-        case "received":
-          payloadHash = fingerprint({
-            itemId: input.itemId,
-            reason: input.reason,
-            delta: Math.trunc(input.delta)
-          });
-          break;
-        case "count":
-        case "opening":
-          payloadHash = fingerprint({
-            itemId: input.itemId,
-            reason: input.reason,
-            expectedFrom: Math.trunc(input.expectedFrom),
-            quantity: Math.trunc(input.quantity)
-          });
-          break;
-        default: {
-          const _exhaustive = input;
-          return assertNever(_exhaustive);
-        }
-      }
-      return db.runTransaction(async (tx) => {
-        const marker = await tx.get(keyRef);
-        const prior = checkKeyReplay(
-          marker,
-          payloadHash,
-          "shonchoy/key-conflict",
-          "This stock request id was already used for a different adjustment."
-        );
-        if (prior.replay) {
-          return {
-            itemId: input.itemId,
-            from: Number(prior.data.from),
-            to: Number(prior.data.to),
-            replayed: true
-          };
-        }
-        const itemRef = db.collection("items").doc(input.itemId);
-        const snap = await tx.get(itemRef);
-        const item2 = requireOwnerDoc(snap, uid, "Inventory item not found.");
-        const from = Math.trunc(Number(item2.quantity));
-        if (!Number.isFinite(from) || from < 0) {
-          throw new LedgerError(
-            "shonchoy/invalid-request",
-            "Stock for this item is not a valid quantity.",
-            409
-          );
-        }
-        let to;
-        switch (input.reason) {
-          case "damage":
-          case "received": {
-            const delta = Math.trunc(input.delta);
-            if (input.reason === "damage" && delta >= 0) {
-              throw new LedgerError(
-                "shonchoy/invalid-request",
-                "Damage adjustments require a negative delta.",
-                400
-              );
-            }
-            if (input.reason === "received" && delta <= 0) {
-              throw new LedgerError(
-                "shonchoy/invalid-request",
-                "Received adjustments require a positive delta.",
-                400
-              );
-            }
-            to = from + delta;
-            if (to < 0) {
-              throw new LedgerError(
-                "shonchoy/insufficient-stock",
-                `Insufficient stock for adjustment (available: ${from}).`,
-                409,
-                { available: from, delta }
-              );
-            }
-            break;
-          }
-          case "count":
-          case "opening": {
-            const expectedFrom = Math.trunc(input.expectedFrom);
-            if (from !== expectedFrom) {
-              throw new LedgerError(
-                "shonchoy/stock-conflict",
-                `Stock changed since this count (expected ${expectedFrom}, found ${from}).`,
-                409,
-                { expectedFrom, actual: from }
-              );
-            }
-            to = safeInt(input.quantity, 0, 1e7);
-            break;
-          }
-          default: {
-            const _exhaustive = input;
-            return assertNever(_exhaustive);
-          }
-        }
-        const hasMovement = await itemHasMovement(tx, db, input.itemId);
-        seedOpeningIfNeeded(tx, db, {
-          ownerId: uid,
-          itemId: input.itemId,
-          currentQuantity: from,
-          hasMovement
-        });
-        tx.update(itemRef, {
-          quantity: to,
-          updatedAt: FieldValue3.serverTimestamp()
-        });
-        writeMovement(tx, db, {
-          ownerId: uid,
-          itemId: input.itemId,
-          kind,
-          from,
-          to,
-          ref: null,
-          reason: input.reason
-        });
-        tx.set(keyRef, { itemId: input.itemId, from, to, payloadHash });
-        writeAudit(tx, db, {
-          ownerId: uid,
-          action: "stock-adjust",
-          ref: input.itemId,
-          summary: `Stock ${input.reason} ${from}\u2192${to}`
-        });
-        return { itemId: input.itemId, from, to, replayed: false };
-      });
-    },
+    recordPayment: (uid, input) => recordPayment(db, uid, input),
+    cancelInvoice: (uid, input) => cancelInvoice(db, uid, input),
+    adjustStock: (uid, input) => adjustStock(db, uid, input),
     async createItem(uid, input) {
       const cleanName = input.name.trim().slice(0, 160);
       const cleanSku = input.sku.trim().slice(0, 64).toUpperCase();
@@ -1932,8 +1944,8 @@ function createAdminLedgerStore(db) {
           price,
           lowStockThreshold,
           archived: false,
-          createdAt: FieldValue3.serverTimestamp(),
-          updatedAt: FieldValue3.serverTimestamp()
+          createdAt: FieldValue6.serverTimestamp(),
+          updatedAt: FieldValue6.serverTimestamp()
         });
         writeMovement(tx, db, {
           ownerId: uid,
@@ -2053,8 +2065,8 @@ async function archiveEntity(db, input) {
     }
     tx.update(ref, {
       archived: true,
-      archivedAt: FieldValue3.serverTimestamp(),
-      updatedAt: FieldValue3.serverTimestamp()
+      archivedAt: FieldValue6.serverTimestamp(),
+      updatedAt: FieldValue6.serverTimestamp()
     });
     tx.set(keyRef, { id: input.id, payloadHash });
     writeAudit(tx, db, {
