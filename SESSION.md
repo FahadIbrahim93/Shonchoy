@@ -246,3 +246,11 @@ Branch `chore/phase0-verify-gate`. No push, no PR.
 Branch `chore/phase0-verify-gate`. No push, no PR.
 
 - The sweep now also scans Invoices, Customers, Inventory and Analytics & AI after sign-in; all four empty-state screens are clean on the first run, so no source fixes were needed. e2e is 9 tests / 9 passed. Residual: these scans see empty-state markup only — populated tables, the create/quick-sale forms, and the invoice detail sheet remain unscanned. Synthetic fixtures and loopback emulators only.
+
+## Concurrent double-payment race on `36ac334`, 8 December 2026 (Asia/Dhaka)
+
+Branch `chore/phase0-verify-gate`. No push, no PR.
+
+- `tests/server-ledger.integration.mjs` now races two full `recordPayment` calls (distinct transaction ids, both equal to the invoice total) at the Admin store: exactly one must commit, the loser must surface a ledger conflict, and the shop must end with one payment, `paid: true`, `amountPaid` equal to the total, and clean invariants. This complements the existing stock race and sequential payment-retry coverage.
+- Emulator evidence: with the pinned jar on 127.0.0.1:8713 (`--project_id demo-shonchoy --rules firestore.rules`), the suite passed in 134.5 s. The first run failed an assertion I wrote too narrowly — the loser returns `shonchoy/invoice-settled`, not `shonchoy/payment-exceeds-due`, because the invoice is fully paid by the winner; the test now asserts the settled code. No production code changed.
+- On `36ac334`: `npm run verify` passed (tsc, `eslint .`, 109 unit tests under coverage floors, Vite build, no bundle drift, production smoke). Synthetic fixtures and loopback emulator only.
