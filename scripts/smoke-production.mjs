@@ -69,8 +69,11 @@ try {
   });
   assert.equal(deniedLedger.status, 401);
 
+  const deniedPlan = await fetch('http://127.0.0.1:' + port + '/api/v1/plan');
+  assert.equal(deniedPlan.status, 401);
+
   console.log(
-    'Production home, deep link, /api/health, security headers, restore auth and ledger auth passed.'
+    'Production home, deep link, /api/health, security headers, restore/ledger/plan auth passed.'
   );
 } finally {
   child.kill();

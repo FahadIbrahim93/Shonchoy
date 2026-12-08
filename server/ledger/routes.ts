@@ -24,6 +24,8 @@ type AuthRequest = Request & {
 export type LedgerRouterDeps = {
   app: Express;
   requireAuth: RequestHandler;
+  /** Blocks new ledger writes for a view-only (unpaid) shop. */
+  guardWrite?: RequestHandler;
   store: AdminLedgerStore;
   limiters: {
     sale: RequestHandler;
@@ -133,7 +135,12 @@ export function mountLedgerRoutes(deps: LedgerRouterDeps): void {
       }
     };
 
-  const gate = (limiter: RequestHandler) => [requireAuth, requireVerifiedOwner, limiter];
+  const gate = (limiter: RequestHandler) => [
+    requireAuth,
+    requireVerifiedOwner,
+    ...(deps.guardWrite ? [deps.guardWrite] : []),
+    limiter,
+  ];
 
   app.post(
     '/api/v1/ledger/sales',

@@ -511,6 +511,8 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 
 ### F5 — Plan record in Firestore (admin-written)
 
+**Status (8 Dec 2026, unmerged branch):** `users/{uid}/plan/current` rule, `server/plan.ts` reader and `/api/v1/plan` are implemented with unit tests; console writes for the first shops remain Fahad's. Not deployed. Spec: [`BILLING_ENTITLEMENT.md`](BILLING_ENTITLEMENT.md).
+
 **What to do.** Specify `users/{uid}/plan`, writable only by server or admin, readable by the owner. The rules entry rides with B-2. Fahad sets the field from the Firebase console for the first shops.
 
 **Acceptance.** The rule is in the B-2 (or a follow-up) rules file. Owners can read their plan; they cannot write it.
@@ -518,6 +520,8 @@ Legend: **Needs Fahad OK** = yes when the work includes a merge, a deploy, a clo
 **Depends on:** B4. **Files (estimate):** `firestore.rules`, a short spec note. **Needs Fahad OK:** no for the rule itself; console writes for first shops are his.
 
 ### F6 — Entitlement banner and server-side write check
+
+**Status (8 Dec 2026, unmerged branch):** trial/grace/view-only banner (en + bn) and the server write guard are implemented with unit tests. Reads, export and restore remain allowed; a plan-store outage fails open. Not deployed.
 
 **What to do.** Small PR: banner for trial, grace and read-only; server-side check on ledger writes so read-only is real (only meaningful after B-2). Never block export or read. Stretch date 24 December; **hard date 10 January**, before the first trial ends. Not a launch blocker if plan state is still a console field plus the sheet.
 

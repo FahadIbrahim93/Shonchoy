@@ -1,4 +1,5 @@
-// Red checks for B-2 Admin-only ledger writes under firestore.rules.
+// Red checks for B-2 Admin-only ledger writes and Admin-written plan state
+// under firestore.rules.
 // Synthetic owners only; no hosted project.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -7,6 +8,7 @@ import {
   getFirestore,
   connectFirestoreEmulator,
   doc,
+  getDoc,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -99,9 +101,54 @@ test('clients cannot write credit notes, movements, audit events, or Admin key d
       setDoc(doc(db, 'users', uid, 'invoiceKeys', 'k1'), { invoiceId: 'inv-x' }),
       denied
     );
+    await assert.rejects(
+      setDoc(doc(db, 'users', uid, 'plan', 'current'), { state: 'active' }),
+      denied
+    );
   } finally {
     await terminate(db);
     await deleteApp(app);
+  }
+});
+
+test('owners can read their plan but cannot extend it themselves', async () => {
+  const uid = 'plan' + crypto.randomUUID().replace(/-/g, '');
+  const app = initializeApp({ projectId, apiKey: 'demo', appId: 'demo' }, uid);
+  const db = getFirestore(app);
+  connectFirestoreEmulator(db, '127.0.0.1', Number(host.split(':')[1]), {
+    mockUserToken: { sub: uid, email_verified: true },
+  });
+  const admin = createAdminLedger('plan-rules');
+  try {
+    await seedOwnerProfile(admin.db, uid);
+    await admin.db.doc(`users/${uid}/plan/current`).set({
+      state: 'trial',
+      trialEndsAt: new Date(Date.now() + 3 * 86_400_000),
+      updatedAt: new Date(),
+    });
+
+    const snapshot = await getDoc(doc(db, 'users', uid, 'plan', 'current'));
+    assert.equal(snapshot.data()?.state, 'trial');
+
+    await assert.rejects(
+      setDoc(doc(db, 'users', uid, 'plan', 'current'), {
+        state: 'active',
+        paidThrough: new Date(Date.now() + 365 * 86_400_000),
+      }),
+      denied
+    );
+    await assert.rejects(
+      updateDoc(doc(db, 'users', uid, 'plan', 'current'), { state: 'active' }),
+      denied
+    );
+    await assert.rejects(
+      deleteDoc(doc(db, 'users', uid, 'plan', 'current')),
+      denied
+    );
+  } finally {
+    await terminate(db);
+    await deleteApp(app);
+    await admin.dispose();
   }
 });
 

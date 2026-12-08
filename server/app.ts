@@ -30,6 +30,8 @@ import {
 import { createAdminLedgerStore } from './ledger/adminStore.ts';
 import { createLedgerLogger } from './ledger/log.ts';
 import { mountLedgerRoutes } from './ledger/routes.ts';
+import { createPlanGuard, loadPlanAccess } from './plan.ts';
+import { GRACE_DAYS, TRIAL_DAYS } from '../domain/plan.ts';
 
 export type AuthRequest = Request & {
   user?: DecodedIdToken;
@@ -225,6 +227,23 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Express
     res.json({ ok: true });
   });
 
+  // Subscription state for the owner banner. The same plan document is read
+  // again by the write guard below, so the browser can never talk itself out
+  // of a view-only lock.
+  app.get('/api/v1/plan', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const access = await loadPlanAccess(boot.database, req.user!.uid);
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.json({ ...access, trialDays: TRIAL_DAYS, graceDays: GRACE_DAYS });
+    } catch (error) {
+      console.error('Plan status lookup failed:', error);
+      return res.status(503).json({
+        error: 'Plan status is unavailable. Please try again.',
+        code: 'shonchoy/plan-unavailable',
+      });
+    }
+  });
+
   app.post(
     '/api/v1/restore',
     requireAuth,
@@ -255,6 +274,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Express
   mountLedgerRoutes({
     app,
     requireAuth,
+    guardWrite: createPlanGuard({ database: boot.database }),
     store: createAdminLedgerStore(boot.database),
     log: createLedgerLogger(),
     limiters: {

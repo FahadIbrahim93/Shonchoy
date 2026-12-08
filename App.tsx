@@ -54,6 +54,9 @@ import {
   updateUserBusinessProfile,
 } from './services/firestoreStore';
 import { errorCode, errorMessage } from './services/ledgerErrors';
+import { fetchPlanAccess } from './services/plan';
+import type { PlanAccess } from './domain/plan';
+import { PlanBanner } from './components/PlanBanner';
 import { createTask, WorkspaceApiError } from './services/workspaceApi';
 import {
   filterNavViewsForLaunch,
@@ -186,6 +189,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
   const [loading, setLoading] = useState(true);
   const [bannerError, setBannerError] = useState('');
   const [bannerNotice, setBannerNotice] = useState('');
+  const [planAccess, setPlanAccess] = useState<PlanAccess | null>(null);
 
   // Modal states
   const [showCreateInvoice, setShowCreateInvoice] = useState(false);
@@ -254,6 +258,20 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     return () => {
       active = false;
       if (unsubscribeStore) unsubscribeStore();
+    };
+  }, [user]);
+
+  // Subscription clock for the banner. A lookup failure is deliberately quiet:
+  // the server still enforces view-only on every write.
+  useEffect(() => {
+    let active = true;
+    fetchPlanAccess()
+      .then((access) => {
+        if (active) setPlanAccess(access);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
     };
   }, [user]);
 
@@ -750,6 +768,11 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
         </header>
 
         <main className="flex-1 p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          <PlanBanner
+            access={planAccess}
+            locale={locale}
+            onOpenAccount={() => setActiveView('account')}
+          />
           {bannerError && (
             <div role="alert" className="mb-6 p-3.5 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg flex items-center justify-between gap-4">
               <span>{bannerError}</span>
