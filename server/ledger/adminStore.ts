@@ -135,7 +135,7 @@ function remapCustomerError(error: unknown): never {
         | 'shonchoy/customer-phone-conflict'
         | 'shonchoy/customer-email-conflict'
         | 'shonchoy/customer-name-ambiguous',
-      err.message,
+      err.message ?? 'Customer conflict.',
       409,
       err.customerId ? { customerId: err.customerId } : undefined
     );
@@ -1253,7 +1253,7 @@ export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
           collected,
           toMethodCents(
             sumCollectedByMethod(
-              docs.map((d) => paymentFromRecord(d.id, d.data()))
+              docs.map((d) => paymentFromRecord(d.id, d.data() ?? {}))
             )
           )
         );
@@ -1263,7 +1263,7 @@ export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
           refunded,
           toMethodCents(
             sumRefundedByMethod(
-              docs.map((d) => creditNoteFromRecord(d.id, d.data()))
+              docs.map((d) => creditNoteFromRecord(d.id, d.data() ?? {}))
             )
           )
         );

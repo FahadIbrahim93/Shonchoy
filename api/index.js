@@ -1032,7 +1032,7 @@ function remapCustomerError(error) {
   if (err && typeof err.code === "string" && err.code.startsWith("shonchoy/customer-")) {
     throw new LedgerError(
       err.code,
-      err.message,
+      err.message ?? "Customer conflict.",
       409,
       err.customerId ? { customerId: err.customerId } : void 0
     );
@@ -1989,7 +1989,7 @@ function createAdminLedgerStore(db) {
           collected,
           toMethodCents(
             sumCollectedByMethod(
-              docs.map((d) => paymentFromRecord(d.id, d.data()))
+              docs.map((d) => paymentFromRecord(d.id, d.data() ?? {}))
             )
           )
         );
@@ -1999,7 +1999,7 @@ function createAdminLedgerStore(db) {
           refunded,
           toMethodCents(
             sumRefundedByMethod(
-              docs.map((d) => creditNoteFromRecord(d.id, d.data()))
+              docs.map((d) => creditNoteFromRecord(d.id, d.data() ?? {}))
             )
           )
         );

@@ -22,7 +22,9 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type DocumentData,
   type Unsubscribe,
+  type UpdateData,
 } from 'firebase/firestore';
 import type {
   BrandAccent,
@@ -601,7 +603,7 @@ export async function updateUserBusinessProfile(
   >
 ): Promise<void> {
   const path = `users/${uid}`;
-  const payload: Record<string, unknown> = {
+  const payload: UpdateData<DocumentData> = {
     updatedAt: serverTimestamp(),
   };
 
@@ -983,7 +985,7 @@ export async function updateInventoryItem(
       });
     }
     // Non-quantity fields still update through the client until rules lock metadata.
-    const meta: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    const meta: UpdateData<DocumentData> = { updatedAt: serverTimestamp() };
     let hasMeta = false;
     if (body.name !== undefined) {
       const cleanName = body.name.trim().slice(0, 160);
@@ -1025,7 +1027,7 @@ export async function updateInventoryItem(
     return;
   }
 
-  const updates: Record<string, unknown> = {
+  const updates: UpdateData<DocumentData> = {
     updatedAt: serverTimestamp(),
   };
   if (body.name !== undefined) {
