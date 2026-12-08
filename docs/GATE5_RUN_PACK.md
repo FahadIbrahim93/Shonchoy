@@ -206,6 +206,8 @@ Expected stock is stated after each step; if it disagrees, that row **FAIL**s an
 
 These are real gaps, not steps you skipped. Record them exactly as described — do not fabricate a pass.
 
+Options, effort and risk for both gaps, and the choices they need from you: [GATE5_BLOCKER_SCOPING.md](GATE5_BLOCKER_SCOPING.md).
+
 1. **Restore (row 11).** `components/AccountView.tsx` exposes export only; there is no restore button anywhere in the app at `6acf880`. Restore exists as `POST /api/v1/restore` (authenticated, verified owner, ≤4 MB, empty-shop-only, 409 on conflict) and inside the Workspace Drive "Inspect / Restore" inspector, which launch keeps off. Getting a Firebase ID token means reading browser storage, which this pack will not ask you to do. **Record row 11 as BLOCKED (no UI path)** and attach the emulator evidence the agent provides (`tests/pilot-gates.integration.mjs` gate 4: export → restore into a separate empty shop → reconcile → repeat no-op → refuse other-owner/non-empty). Whether Shonchoy ships a plain restore control before launch is a product decision for you.
 2. **Payment replay (idempotency).** `RecordPaymentModal` has no retry or replay control; only Quick Sale has `Retry the same sale`. So "retry the same payment `requestId`" cannot be driven by hand at `6acf880`. Record it as **BLOCKED (not reproducible manually)**; the invariant is asserted by `npm run test:auth-emulator` and `tests/server-ledger.integration.mjs`, and gate 5 of the checklist should be read as "no duplicate receipt on replay", evidenced there until the UI exposes it.
 
