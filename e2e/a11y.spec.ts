@@ -41,6 +41,16 @@ test('the signed-in shop shell has no WCAG A/AA violations', async ({ page }) =>
   expect(await scan(page)).toEqual([]);
 });
 
+test('the remaining views have no WCAG A/AA violations', async ({ page }) => {
+  await signIn(page);
+  await skipOnboarding(page);
+
+  for (const view of ['Invoices', 'Customers', 'Inventory', 'Analytics & AI']) {
+    await page.getByRole('button', { name: view, exact: true }).click();
+    expect(await scan(page), view).toEqual([]);
+  }
+});
+
 const ACCENTS = [
   { label: 'Emerald', navClass: /bg-emerald-700/ },
   { label: 'Ocean Blue', navClass: /bg-blue-600/ },
