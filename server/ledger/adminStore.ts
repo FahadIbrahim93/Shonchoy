@@ -1,22 +1,18 @@
-import { randomUUID } from 'node:crypto';
 import {
   FieldPath,
   FieldValue,
   Timestamp,
-  type DocumentData,
   type DocumentReference,
   type DocumentSnapshot,
   type Firestore,
-  type Transaction,
 } from 'firebase-admin/firestore';
-import { collectedTaka, computeInvoiceTotals, duePoisha } from '../../domain/invoiceMath.ts';
+import { collectedTaka, duePoisha } from '../../domain/invoiceMath.ts';
 import { fromPoisha, toPoisha } from '../../domain/money.ts';
 import {
   invoiceRequestKey,
   normalizeTransactionId,
   paymentTransactionKey,
 } from '../../domain/ledgerKeys.ts';
-import { resolveInvoiceCustomer } from '../../services/customerMatch.ts';
 import { dhakaDayRange } from '../../services/dayEndReport.ts';
 import {
   collectionSummaryFromCents,
@@ -30,149 +26,35 @@ import {
   invoiceFromRecord,
   paymentFromRecord,
 } from '../../services/ledgerRecords.ts';
-import type { Customer, CustomerAddressEntry, PaymentMethod } from '../../types.ts';
 import { LedgerError, assertNever } from './errors.ts';
 import {
+  checkKeyReplay,
+  itemHasMovement,
+  requireOwnerDoc,
+  seedOpeningIfNeeded,
+  writeAudit,
+  writeMovement,
+} from './txHelpers.ts';
+import { createSale } from './sale.ts';
+import {
   CREDIT_NOTE_SEQUENCE_BASE,
-  INVOICE_SEQUENCE_BASE,
-  customerFromSnap,
+  INVOICE_SEQUENCE_MAX,
   fingerprint,
   makeId,
   maxCreditNoteSequence,
-  maxInvoiceSequence,
   movementKindForAdjust,
-  remapCustomerError,
   safeInt,
-  sanitizeInvoicePrefix,
 } from './recordHelpers.ts';
 import type {
   AdjustStockResult,
   AdminLedgerStore,
   ArchiveResult,
-  AuditAction,
   CancelResult,
   CreateItemResult,
   DayEndLedger,
   PaymentResult,
-  SaleResult,
-  StockMovementKind,
 } from './types.ts';
 
-const INVOICE_SEQUENCE_MAX = 10_000_000;
-
-function writeMovement(
-  tx: Transaction,
-  db: Firestore,
-  input: {
-    ownerId: string;
-    itemId: string;
-    kind: StockMovementKind;
-    from: number;
-    to: number;
-    ref: string | null;
-    reason?: string;
-  }
-): void {
-  const id = makeId('mov');
-  tx.set(db.collection('stockMovements').doc(id), {
-    ownerId: input.ownerId,
-    itemId: input.itemId,
-    kind: input.kind,
-    from: input.from,
-    to: input.to,
-    delta: input.to - input.from,
-    ref: input.ref,
-    reason: input.reason ?? null,
-    createdAt: FieldValue.serverTimestamp(),
-  });
-}
-
-/**
- * Legacy client-written items have no movement chain. On the server's first
- * touch, seed an opening movement at the current quantity (design §13).
- * Must be called after the movement query read and before other writes.
- */
-function seedOpeningIfNeeded(
-  tx: Transaction,
-  db: Firestore,
-  input: {
-    ownerId: string;
-    itemId: string;
-    currentQuantity: number;
-    hasMovement: boolean;
-  }
-): void {
-  if (input.hasMovement) return;
-  writeMovement(tx, db, {
-    ownerId: input.ownerId,
-    itemId: input.itemId,
-    kind: 'opening',
-    from: 0,
-    to: input.currentQuantity,
-    ref: null,
-    reason: 'opening',
-  });
-}
-
-async function itemHasMovement(
-  tx: Transaction,
-  db: Firestore,
-  itemId: string
-): Promise<boolean> {
-  const snap = await tx.get(
-    db.collection('stockMovements').where('itemId', '==', itemId).limit(1)
-  );
-  return !snap.empty;
-}
-
-function writeAudit(
-  tx: Transaction,
-  db: Firestore,
-  input: {
-    ownerId: string;
-    action: AuditAction;
-    ref: string;
-    summary: string;
-  }
-): void {
-  const id = makeId('aud');
-  tx.set(db.collection('auditEvents').doc(id), {
-    ownerId: input.ownerId,
-    action: input.action,
-    ref: input.ref,
-    summary: input.summary,
-    createdAt: FieldValue.serverTimestamp(),
-  });
-}
-
-function requireOwnerDoc(
-  snap: DocumentSnapshot,
-  ownerId: string,
-  missingMessage: string
-): DocumentData {
-  if (!snap.exists) {
-    throw new LedgerError('shonchoy/not-found', missingMessage, 404);
-  }
-  const data = snap.data()!;
-  if (data.ownerId !== ownerId) {
-    throw new LedgerError('shonchoy/not-found', missingMessage, 404);
-  }
-  return data;
-}
-
-function checkKeyReplay(
-  marker: DocumentSnapshot,
-  expectedFingerprint: string,
-  conflictCode: 'shonchoy/key-conflict' | 'shonchoy/payment-conflict',
-  conflictMessage: string
-): { replay: true; data: DocumentData } | { replay: false } {
-  if (!marker.exists) return { replay: false };
-  const data = marker.data()!;
-  if (data.payloadHash && data.payloadHash !== expectedFingerprint) {
-    throw new LedgerError(conflictCode, conflictMessage, 409);
-  }
-  return { replay: true, data };
-}
 
 const COLLECTIONS_PAGE = 1000;
 
@@ -200,382 +82,7 @@ async function* eachOwnerPage(
 
 export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
   return {
-    async createSale(uid, input): Promise<SaleResult> {
-      const cleanName = input.customerName.trim().slice(0, 160);
-      if (!cleanName || input.items.length === 0 || input.items.length > 50) {
-        throw new LedgerError(
-          'shonchoy/invalid-request',
-          'Customer name and 1–50 line items are required.',
-          400
-        );
-      }
-      const retryKey = invoiceRequestKey(input.requestId);
-      const keyRef = db.doc(`users/${uid}/invoiceKeys/${retryKey}`);
-      const payloadHash = fingerprint({
-        customerId: input.customerId ?? null,
-        customerName: cleanName,
-        customerPhone: (input.customerPhone || '').trim().slice(0, 40),
-        customerEmail: (input.customerEmail || '').trim().toLowerCase().slice(0, 254),
-        customerAddress: (input.customerAddress || '').trim().slice(0, 300),
-        items: input.items.map((line) => ({
-          itemId: line.itemId,
-          quantity: Math.trunc(line.quantity),
-        })),
-        // VAT is server-owned (launch: always 0; body vatRate is ignored).
-        vatRate: 0,
-        paid: Boolean(input.paid),
-        paymentMethod: input.paymentMethod ?? null,
-        transactionId: input.transactionId
-          ? normalizeTransactionId(input.transactionId)
-          : null,
-        expectedTotal:
-          input.expectedTotal === undefined ? null : toPoisha(input.expectedTotal),
-      });
-
-      const requestedTotals = new Map<string, number>();
-      for (const line of input.items) {
-        const qty = Math.trunc(Number(line.quantity));
-        if (!Number.isFinite(qty) || qty <= 0) {
-          throw new LedgerError(
-            'shonchoy/invalid-request',
-            'Each line item requires a valid item and positive integer quantity.',
-            400
-          );
-        }
-        requestedTotals.set(line.itemId, (requestedTotals.get(line.itemId) || 0) + qty);
-      }
-
-      return db.runTransaction(async (tx) => {
-        const marker = await tx.get(keyRef);
-        const prior = checkKeyReplay(
-          marker,
-          payloadHash,
-          'shonchoy/key-conflict',
-          'This request id was already used for a different sale.'
-        );
-        if (prior.replay) {
-          return {
-            invoiceId: String(prior.data.invoiceId),
-            invoiceNumber: String(prior.data.invoiceNumber || ''),
-            replayed: true,
-            total: Number(prior.data.total || 0),
-            paid: Boolean(prior.data.paid),
-          };
-        }
-
-        const profileSnap = await tx.get(db.doc(`users/${uid}`));
-        const prefix = sanitizeInvoicePrefix(profileSnap.data()?.invoicePrefix);
-        const counterRef = db.doc(`users/${uid}/counters/invoice`);
-        const counterSnap = await tx.get(counterRef);
-
-        const inventory = new Map<
-          string,
-          { id: string; quantity: number; name: string; sku: string; price: number }
-        >();
-        for (const [itemId, requested] of requestedTotals) {
-          const snap = await tx.get(db.collection('items').doc(itemId));
-          const data = requireOwnerDoc(snap, uid, 'Inventory item no longer exists.');
-          if (data.archived === true) {
-            throw new LedgerError(
-              'shonchoy/item-archived',
-              `Archived item ${data.name} cannot be sold.`,
-              409
-            );
-          }
-          const quantity = Math.trunc(Number(data.quantity));
-          if (quantity < requested) {
-            throw new LedgerError(
-              'shonchoy/insufficient-stock',
-              `Insufficient stock for ${data.name} (available: ${quantity}).`,
-              409,
-              { itemId, available: quantity, requested }
-            );
-          }
-          inventory.set(itemId, {
-            id: itemId,
-            quantity,
-            name: String(data.name || ''),
-            sku: String(data.sku || ''),
-            price: Number(data.price || 0),
-          });
-        }
-
-        const customersSnap = await tx.get(
-          db.collection('customers').where('ownerId', '==', uid)
-        );
-        const customers = customersSnap.docs
-          .filter((docSnap) => docSnap.data().archived !== true)
-          .map((docSnap) => customerFromSnap(docSnap.id, docSnap.data()));
-
-        let matchedCustomer: Customer | undefined;
-        try {
-          matchedCustomer = resolveInvoiceCustomer(customers, {
-            customerId: input.customerId,
-            name: cleanName,
-            phone: (input.customerPhone || '').trim(),
-            email: (input.customerEmail || '').trim(),
-          });
-        } catch (error) {
-          remapCustomerError(error);
-        }
-
-        const invoicesSnap = await tx.get(
-          db.collection('invoices').where('ownerId', '==', uid)
-        );
-        const storedSequence = maxInvoiceSequence(
-          invoicesSnap.docs.map((d) => String(d.data().invoiceNumber || ''))
-        );
-
-        const cleanPhone = (input.customerPhone || '').trim().slice(0, 40);
-        const cleanEmail = (input.customerEmail || '').trim().toLowerCase().slice(0, 254);
-        const cleanAddress = (input.customerAddress || '').trim().slice(0, 300);
-        const nowIso = new Date().toISOString();
-
-        const resolvedLines = input.items.map((line) => {
-          const invItem = inventory.get(line.itemId)!;
-          return {
-            itemId: invItem.id,
-            name: invItem.name,
-            sku: invItem.sku,
-            quantity: Math.trunc(Number(line.quantity)),
-            price: invItem.price,
-          };
-        });
-        const totals = computeInvoiceTotals(resolvedLines, 0);
-
-        if (input.expectedTotal !== undefined) {
-          if (
-            !Number.isFinite(input.expectedTotal) ||
-            input.expectedTotal <= 0 ||
-            input.expectedTotal > 2_000_000_000 ||
-            toPoisha(input.expectedTotal) !== totals.totalPoisha
-          ) {
-            throw new LedgerError(
-              'shonchoy/quick-sale-total-changed',
-              'Quick Sale total changed.',
-              409
-            );
-          }
-        }
-
-        const counterValue = counterSnap.exists
-          ? safeInt(Number(counterSnap.data()?.value), 0, INVOICE_SEQUENCE_MAX)
-          : 0;
-        let sequence = counterValue > 0 ? counterValue + 1 : storedSequence + 1;
-        const numberTaken = (n: number) =>
-          invoicesSnap.docs.some(
-            (d) => d.data().invoiceNumber === `${prefix}-${INVOICE_SEQUENCE_BASE + n}`
-          );
-        if (numberTaken(sequence)) {
-          sequence = Math.max(sequence, storedSequence) + 1;
-          if (numberTaken(sequence)) {
-            throw new LedgerError(
-              'shonchoy/invalid-request',
-              'Could not allocate a free invoice number. Please try again.',
-              409
-            );
-          }
-        }
-        if (sequence > INVOICE_SEQUENCE_MAX) {
-          throw new LedgerError(
-            'shonchoy/invalid-request',
-            'This shop has reached the invoice number limit.',
-            409
-          );
-        }
-        const invoiceNumber = `${prefix}-${INVOICE_SEQUENCE_BASE + sequence}`;
-        const invoiceId = makeId('inv');
-        const isPaid = Boolean(input.paid);
-        const paymentMethod: PaymentMethod | '' = isPaid
-          ? input.paymentMethod || 'cash'
-          : '';
-
-        // All remaining reads (payment key, movement seed) must finish before writes.
-        let txnId = '';
-        let paymentId = '';
-        let payKeyRef: DocumentReference | null = null;
-        if (isPaid && paymentMethod) {
-          txnId = input.transactionId?.trim()
-            ? normalizeTransactionId(input.transactionId)
-            : `${paymentMethod.slice(0, 3).toUpperCase()}-${randomUUID()
-                .slice(0, 8)
-                .toUpperCase()}`;
-          paymentId = makeId('pay');
-          payKeyRef = db.doc(`users/${uid}/paymentKeys/${paymentTransactionKey(txnId)}`);
-          const existingPayKey = await tx.get(payKeyRef);
-          if (existingPayKey.exists) {
-            throw new LedgerError(
-              'shonchoy/payment-conflict',
-              'A payment with this Transaction ID already exists.',
-              409
-            );
-          }
-        }
-
-        const movementSeeded = new Map<string, boolean>();
-        for (const itemId of requestedTotals.keys()) {
-          movementSeeded.set(itemId, await itemHasMovement(tx, db, itemId));
-        }
-
-        for (const [itemId, requested] of requestedTotals) {
-          const current = inventory.get(itemId)!;
-          const nextQty = current.quantity - requested;
-          seedOpeningIfNeeded(tx, db, {
-            ownerId: uid,
-            itemId,
-            currentQuantity: current.quantity,
-            hasMovement: Boolean(movementSeeded.get(itemId)),
-          });
-          tx.update(db.collection('items').doc(itemId), {
-            quantity: nextQty,
-            updatedAt: FieldValue.serverTimestamp(),
-          });
-          writeMovement(tx, db, {
-            ownerId: uid,
-            itemId,
-            kind: 'sale',
-            from: current.quantity,
-            to: nextQty,
-            ref: invoiceId,
-            reason: 'sale',
-          });
-        }
-
-        let resolvedCustomerId: string;
-        let resolvedPhone = cleanPhone;
-        let resolvedAddress = cleanAddress;
-
-        if (matchedCustomer) {
-          resolvedCustomerId = matchedCustomer.id;
-          resolvedPhone = cleanPhone || matchedCustomer.phone;
-          const resolvedEmail = cleanEmail || (matchedCustomer.email || '');
-          resolvedAddress = cleanAddress || matchedCustomer.currentAddress;
-
-          const needsAddressUpdate =
-            Boolean(cleanAddress) &&
-            cleanAddress.toLowerCase() !==
-              matchedCustomer.currentAddress.trim().toLowerCase();
-          const needsPhoneUpdate = Boolean(cleanPhone) && !matchedCustomer.phone;
-          const needsEmailUpdate =
-            Boolean(cleanEmail) &&
-            cleanEmail.toLowerCase() !== (matchedCustomer.email || '').trim().toLowerCase();
-
-          if (needsAddressUpdate || needsPhoneUpdate || needsEmailUpdate) {
-            const nextHistory = [...matchedCustomer.addressHistory];
-            if (needsAddressUpdate) {
-              nextHistory.push({
-                address: cleanAddress,
-                recordedAt: nowIso,
-                note: 'Updated via invoice',
-              });
-            }
-            tx.update(db.collection('customers').doc(matchedCustomer.id), {
-              phone: resolvedPhone,
-              email: resolvedEmail,
-              currentAddress: resolvedAddress,
-              addressHistory: nextHistory.slice(-50),
-              updatedAt: FieldValue.serverTimestamp(),
-            });
-          }
-        } else {
-          resolvedCustomerId = makeId('cust');
-          const history: CustomerAddressEntry[] = cleanAddress
-            ? [
-                {
-                  address: cleanAddress,
-                  recordedAt: nowIso,
-                  note: 'Recorded on first invoice',
-                },
-              ]
-            : [];
-          tx.set(db.collection('customers').doc(resolvedCustomerId), {
-            ownerId: uid,
-            name: cleanName,
-            phone: cleanPhone,
-            email: cleanEmail,
-            currentAddress: cleanAddress,
-            addressHistory: history,
-            createdAt: FieldValue.serverTimestamp(),
-            updatedAt: FieldValue.serverTimestamp(),
-          });
-        }
-
-        tx.set(counterRef, { value: sequence, updatedAt: FieldValue.serverTimestamp() });
-        const invoiceFields: Record<string, unknown> = {
-          ownerId: uid,
-          invoiceNumber,
-          customerId: resolvedCustomerId,
-          customerName: cleanName,
-          customerPhone: resolvedPhone,
-          customerAddress: resolvedAddress,
-          items: resolvedLines,
-          subtotal: totals.subtotal,
-          vatRate: totals.vatRate,
-          vat: totals.vat,
-          total: totals.total,
-          paid: isPaid,
-          amountPaid: isPaid ? totals.total : 0,
-          paymentMethod,
-          cancelled: false,
-          createdAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp(),
-        };
-        if (isPaid && paymentMethod && paymentId) {
-          invoiceFields.lastPaymentId = paymentId;
-        }
-        tx.set(db.collection('invoices').doc(invoiceId), invoiceFields);
-
-        if (isPaid && paymentMethod && payKeyRef && paymentId) {
-          tx.set(payKeyRef, {
-            invoiceId,
-            method: paymentMethod,
-            amount: totals.total,
-            paymentId,
-            payloadHash: fingerprint({
-              invoiceId,
-              method: paymentMethod,
-              amount: totals.totalPoisha,
-              transactionId: txnId,
-            }),
-          });
-          tx.set(db.collection('payments').doc(paymentId), {
-            ownerId: uid,
-            invoiceId,
-            invoiceNumber,
-            customerName: cleanName,
-            method: paymentMethod,
-            transactionId: txnId,
-            amount: totals.total,
-            status: 'completed',
-            createdAt: FieldValue.serverTimestamp(),
-          });
-        }
-
-        tx.set(keyRef, {
-          invoiceId,
-          invoiceNumber,
-          total: totals.total,
-          paid: isPaid,
-          payloadHash,
-        });
-
-        writeAudit(tx, db, {
-          ownerId: uid,
-          action: 'sale',
-          ref: invoiceId,
-          summary: `Sale ${invoiceNumber} total ${totals.total}`,
-        });
-
-        return {
-          invoiceId,
-          invoiceNumber,
-          replayed: false,
-          total: totals.total,
-          paid: isPaid,
-        };
-      });
-    },
-
+    createSale: (uid, input) => createSale(db, uid, input),
     async recordPayment(uid, input): Promise<PaymentResult> {
       const cleanTxn = normalizeTransactionId(input.transactionId);
       if (!cleanTxn) {

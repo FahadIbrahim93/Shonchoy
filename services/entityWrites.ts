@@ -13,7 +13,7 @@ import type {
   CustomerAddressEntry,
   InventoryItem,
 } from '../types';
-import { db, handleFirestoreError, OperationType } from './firebase.ts';
+import { db, handleFirestoreError, OperationType } from './firebase';
 import { ledgerApi } from './ledgerApi.ts';
 import { serverLedgerEnabled } from './ledgerMode.ts';
 import { normalizeCustomerEmail, safeInt, safeMoney } from './storeProfile.ts';

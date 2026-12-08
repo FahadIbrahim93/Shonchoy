@@ -5,6 +5,7 @@ import { LedgerError, assertNever } from './errors.ts';
 import type { StockAdjustReason, StockMovementKind } from './types.ts';
 
 export const INVOICE_SEQUENCE_BASE = 1000;
+export const INVOICE_SEQUENCE_MAX = 10_000_000;
 export const CREDIT_NOTE_SEQUENCE_BASE = 1000;
 
 export function makeId(prefix: string): string {
