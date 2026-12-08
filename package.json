@@ -14,6 +14,7 @@
     "lint": "tsc --noEmit",
     "lint:rules": "eslint firestore.rules",
     "test": "node scripts/run-tests.mjs",
+    "test:coverage": "node scripts/run-tests.mjs --coverage",
     "test:emulator": "node --test tests/owner-ledger.integration.mjs tests/invoice-numbering.integration.mjs tests/invoice-form-sequence.integration.mjs tests/invoice-counter-recovery.integration.mjs tests/day-end-report.integration.mjs tests/day-end-server.integration.mjs tests/collections-server.integration.mjs tests/pilot-gates.integration.mjs tests/money-guards.integration.mjs tests/server-ledger.integration.mjs tests/rate-limit.integration.mjs tests/rules-deny.integration.mjs",
     "test:auth-emulator": "node --test tests/auth-token.integration.mjs",
     "test:e2e": "node scripts/run-e2e.mjs",
