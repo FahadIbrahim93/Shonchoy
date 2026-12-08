@@ -39,6 +39,18 @@ test('the remaining views have no WCAG A/AA violations', async ({ page }) => {
   }
 });
 
+test('the Bengali locale keeps the signed-in shell WCAG clean', async ({ page }) => {
+  await signIn(page);
+  await skipOnboarding(page);
+  await page.getByRole('button', { name: 'বাংলা', exact: true }).click();
+  expect(await scan(page), 'bn overview').toEqual([]);
+
+  for (const view of ['ইনভয়েস', 'গ্রাহক', 'ইনভেন্টরি', 'বিশ্লেষণ ও এআই']) {
+    await page.getByRole('button', { name: view, exact: true }).click();
+    expect(await scan(page), `bn ${view}`).toEqual([]);
+  }
+});
+
 const ACCENTS = [
   { label: 'Emerald', navClass: /bg-emerald-700/ },
   { label: 'Ocean Blue', navClass: /bg-blue-600/ },
