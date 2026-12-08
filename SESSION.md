@@ -191,3 +191,13 @@ Branch `chore/phase0-verify-gate`. Code commit `a69eb24`, no push, no PR.
 - Measured on the committed tree: 51.22% lines, 77.93% branches, 54.52% functions. Floors sit a few points under because the raw line number moved 52.9 → 51.2 between two runs (date-dependent branches in forecast/date helpers). The floor is a regression ratchet, not a quality claim: the server paths that unit tests never load (adminStore 5.9%, routes 16.8%) are covered by the emulator suites, which run without coverage collection.
 - A sanity check proved enforcement: `--test-coverage-lines=99` on `tests/money.test.mjs` exits 1 with "96.94% line coverage does not meet threshold of 99%", while the configured floor exits 0.
 - On `a69eb24`: `npm run verify` passed end to end (strict tsc, `eslint .`, 91 unit tests under coverage floors, Vite build, bundle drift, production smoke). Synthetic fixtures only.
+
+## WCAG A/AA scans and shell fixes on `8bdbd70`, 8 December 2026 (Asia/Dhaka)
+
+Branch `chore/phase0-verify-gate`. Code commit `8bdbd70`, no push, no PR.
+
+- `@axe-core/playwright` 4.14.1 now runs three scans in `e2e/a11y.spec.ts` against the loopback stack, tagged WCAG 2.0/2.1/2.2 A+AA: the sign-in gate, the onboarding dialog, and the signed-in shell plus Payments view. Failures report rule, impact and targets; any violation fails the e2e job.
+- First run found three contrast failures and, once the onboarding race was exposed, two missing labels. Fixes: white on `emerald-600` was 3.65:1, so the emerald primary/nav tokens move to 700 (5.4:1) with 800 hover across the 14 files that use them; the account email moved from `slate-500` (3.74:1 on the navy sidebar) to `slate-400`; the onboarding modal gained `role="dialog"`, `aria-modal`, an `aria-labelledby` heading, and `htmlFor`/`id` pairs for all seven fields.
+- The sign-in helper moved to `e2e/session.ts` (shared by `auth.spec.ts`) and now waits up to 10 s for the async profile before deciding the onboarding modal is absent — previously the first navigation could happen before the profile arrived, which is how the modal's unlabeled select/number input reached the scan.
+- Residual, stated plainly: scans cover the default emerald accent and only the sign-in, onboarding, shell and Payments screens. The blue/indigo/amber accent nav backgrounds and other views are not scanned yet.
+- On `8bdbd70`: `npm run verify` passed (strict tsc, `eslint .`, 91 unit tests under coverage floors, Vite build, bundle drift, production smoke) and Playwright e2e passed 7 of 7 including the three axe scans. Synthetic fixtures and loopback emulators only.
