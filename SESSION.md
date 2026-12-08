@@ -201,3 +201,10 @@ Branch `chore/phase0-verify-gate`. Code commit `8bdbd70`, no push, no PR.
 - The sign-in helper moved to `e2e/session.ts` (shared by `auth.spec.ts`) and now waits up to 10 s for the async profile before deciding the onboarding modal is absent — previously the first navigation could happen before the profile arrived, which is how the modal's unlabeled select/number input reached the scan.
 - Residual, stated plainly: scans cover the default emerald accent and only the sign-in, onboarding, shell and Payments screens. The blue/indigo/amber accent nav backgrounds and other views are not scanned yet.
 - On `8bdbd70`: `npm run verify` passed (strict tsc, `eslint .`, 91 unit tests under coverage floors, Vite build, bundle drift, production smoke) and Playwright e2e passed 7 of 7 including the three axe scans. Synthetic fixtures and loopback emulators only.
+
+## OwnerSidebar extraction on this tree, 8 December 2026 (Asia/Dhaka)
+
+Branch `chore/phase0-verify-gate`. No push, no PR.
+
+- First god-file split: the 147-line sidebar block in `App.tsx` (backdrop, aside, focus trap, nav, language toggle, owner block) moved verbatim into `components/OwnerSidebar.tsx` behind explicit props; the mobile focus effect keeps the same `menuClose` ref via `closeButtonRef`. `App.tsx` 1035 → 905 lines; unused `Globe`/`LogOut`/`X` imports dropped.
+- On this tree: `npm run verify` passed (tsc, `eslint .`, 91 tests under coverage floors, Vite build, bundle drift, production smoke) and Playwright e2e passed 7 of 7, covering sign-in, onboarding dialog, shell + Payments scans, navigation, and the auth-gated write. Synthetic fixtures and loopback emulators only.
