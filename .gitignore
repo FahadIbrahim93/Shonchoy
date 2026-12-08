@@ -12,6 +12,7 @@ node_modules
 dist
 dist-ssr
 .tools
+.vercel
 test-results
 playwright-report
 blob-report

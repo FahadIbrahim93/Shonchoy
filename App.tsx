@@ -862,7 +862,6 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
               {activeView === 'payments' && (
                 <PaymentsView
                   locale={locale}
-                  invoices={invoices}
                   payments={payments}
                   creditNotes={creditNotes}
                 />

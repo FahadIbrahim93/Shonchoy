@@ -1,6 +1,7 @@
 import type { Express, NextFunction, Request, RequestHandler, Response } from 'express';
 import { ZodError } from 'zod';
 import { CustomerMatchError } from '../../services/customerMatch.ts';
+import { buildDayEndReport } from '../../services/dayEndReport.ts';
 import { LedgerError, isLedgerError } from './errors.ts';
 import {
   createLedgerLogger,
@@ -11,6 +12,7 @@ import {
   archiveBodySchema,
   cancelBodySchema,
   createItemBodySchema,
+  dayEndQuerySchema,
   paymentBodySchema,
   saleBodySchema,
   stockAdjustBodySchema,
@@ -229,6 +231,25 @@ export function mountLedgerRoutes(deps: LedgerRouterDeps): void {
           requestId: body.requestId,
           id: String(req.params.id || ''),
         });
+      }
+    )
+  );
+
+  // Day-end numbers must not depend on the client's capped live-listener window.
+  app.get(
+    '/api/v1/ledger/reports/day-end',
+    requireAuth,
+    requireVerifiedOwner,
+    wrap(
+      '/api/v1/ledger/reports/day-end',
+      () => undefined,
+      async (req) => {
+        const { day } = dayEndQuerySchema.parse(req.query);
+        const { invoices, payments, creditNotes } = await store.dayEnd(
+          req.user!.uid!,
+          day
+        );
+        return buildDayEndReport(day, invoices, payments, creditNotes);
       }
     )
   );

@@ -1,4 +1,4 @@
-import type { PaymentMethod } from '../../types.ts';
+import type { CreditNote, Invoice, Payment, PaymentMethod } from '../../types.ts';
 
 export type StockMovementKind = 'sale' | 'cancel' | 'adjust' | 'opening' | 'restore';
 
@@ -118,6 +118,12 @@ export type ArchiveResult = {
   replayed: boolean;
 };
 
+export type DayEndLedger = {
+  invoices: Invoice[];
+  payments: Payment[];
+  creditNotes: CreditNote[];
+};
+
 export type AdminLedgerStore = {
   createSale(uid: string, input: SaleInput): Promise<SaleResult>;
   recordPayment(uid: string, input: PaymentInput): Promise<PaymentResult>;
@@ -126,4 +132,5 @@ export type AdminLedgerStore = {
   createItem(uid: string, input: CreateItemInput): Promise<CreateItemResult>;
   archiveItem(uid: string, input: ArchiveInput): Promise<ArchiveResult>;
   archiveCustomer(uid: string, input: ArchiveInput): Promise<ArchiveResult>;
+  dayEnd(uid: string, day: string): Promise<DayEndLedger>;
 };

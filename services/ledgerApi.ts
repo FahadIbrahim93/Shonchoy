@@ -1,3 +1,5 @@
+import type { DayEndReport } from './dayEndReport.ts';
+
 export type LedgerApiError = Error & {
   code: string;
   status?: number;
@@ -24,13 +26,14 @@ async function readJson(response: Response): Promise<Record<string, unknown>> {
 }
 
 /**
- * Authenticated POST to `/api/v1/ledger/*`. The caller supplies the Firebase ID
+ * Authenticated call to `/api/v1/ledger/*`. The caller supplies the Firebase ID
  * token so this module has no `./firebase` import (emulator fixtures only hook
  * that binding for `firestoreStore.ts`).
  */
-export async function ledgerPost<T>(
+async function send<T>(
   path: string,
-  body: Record<string, unknown>,
+  method: 'GET' | 'POST',
+  body: Record<string, unknown> | undefined,
   idToken: string
 ): Promise<T> {
   if (!idToken) {
@@ -45,12 +48,12 @@ export async function ledgerPost<T>(
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     const response = await fetch(path, {
-      method: 'POST',
+      method,
       headers: {
-        'Content-Type': 'application/json',
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
         Authorization: `Bearer ${idToken}`,
       },
-      body: JSON.stringify(body),
+      body: body ? JSON.stringify(body) : undefined,
       signal: controller.signal,
     });
     const payload = await readJson(response);
@@ -78,6 +81,18 @@ export async function ledgerPost<T>(
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function ledgerPost<T>(
+  path: string,
+  body: Record<string, unknown>,
+  idToken: string
+): Promise<T> {
+  return send<T>(path, 'POST', body, idToken);
+}
+
+export async function ledgerGet<T>(path: string, idToken: string): Promise<T> {
+  return send<T>(path, 'GET', undefined, idToken);
 }
 
 export type SaleApiResult = {
@@ -140,6 +155,10 @@ async function post<T>(path: string, body: Record<string, unknown>): Promise<T> 
   return ledgerPost<T>(path, body, await resolveIdToken());
 }
 
+async function get<T>(path: string): Promise<T> {
+  return ledgerGet<T>(path, await resolveIdToken());
+}
+
 export const ledgerApi = {
   createSale: (body: Record<string, unknown>) =>
     post<SaleApiResult>('/api/v1/ledger/sales', body),
@@ -163,5 +182,9 @@ export const ledgerApi = {
     post<ArchiveApiResult>(
       `/api/v1/ledger/customers/${encodeURIComponent(id)}/archive`,
       body
+    ),
+  dayEndReport: (day: string) =>
+    get<DayEndReport>(
+      `/api/v1/ledger/reports/day-end?day=${encodeURIComponent(day)}`
     ),
 };

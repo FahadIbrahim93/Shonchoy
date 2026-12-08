@@ -1,20 +1,18 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Search, Smartphone, Banknote } from 'lucide-react';
-import type { CreditNote, Invoice, Locale, Payment, PaymentMethod } from '../types';
+import type { CreditNote, Locale, Payment, PaymentMethod } from '../types';
 import { summarizeCollections } from '../services/paymentCollections';
 import { DayEndReport, PAYMENT_VIEW_METHODS } from './DayEndReport';
 import { formatBDT, TRANSLATIONS } from '../i18n';
 
 interface PaymentsViewProps {
   locale: Locale;
-  invoices: Invoice[];
   payments: Payment[];
   creditNotes?: CreditNote[];
 }
 
 export const PaymentsView: React.FC<PaymentsViewProps> = ({
   locale,
-  invoices,
   payments,
   creditNotes = [],
 }) => {
@@ -72,12 +70,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <DayEndReport
-        locale={locale}
-        invoices={invoices}
-        payments={payments}
-        creditNotes={creditNotes}
-      />
+      <DayEndReport locale={locale} />
 
       <section aria-label={totalTitle} className="space-y-2">
         <h2 className="text-sm font-semibold text-slate-800">{totalTitle}</h2>

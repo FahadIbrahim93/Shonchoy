@@ -602,7 +602,8 @@ function securityHeaders(options) {
 // server/ledger/adminStore.ts
 import { createHash as createHash3, randomUUID } from "node:crypto";
 import {
-  FieldValue
+  FieldValue,
+  Timestamp as Timestamp2
 } from "firebase-admin/firestore";
 
 // domain/money.ts
@@ -626,7 +627,7 @@ function lineTotalPoisha(quantity, unitPriceTaka) {
 }
 function computeInvoiceTotals(lines, vatRatePercent = 0) {
   const subtotalPoisha = lines.reduce(
-    (sum, line) => sum + lineTotalPoisha(line.quantity, line.price),
+    (sum2, line) => sum2 + lineTotalPoisha(line.quantity, line.price),
     0
   );
   const vatRate = normalizeVatRate(vatRatePercent);
@@ -741,6 +742,178 @@ function resolveInvoiceCustomer(customers, input) {
   return void 0;
 }
 
+// services/paymentCollections.ts
+var PAYMENT_METHODS = ["cash", "bkash", "nagad"];
+function hasRecognizedPaymentFields(status, method2) {
+  return (status === "completed" || status === "pending" || status === "failed") && (method2 === "cash" || method2 === "bkash" || method2 === "nagad");
+}
+function completedReceipts(payments) {
+  const seen = /* @__PURE__ */ new Set();
+  return payments.filter((payment2) => {
+    if (payment2.needsReview || payment2.status !== "completed" || !hasRecognizedPaymentFields(payment2.status, payment2.method) || seen.has(payment2.id)) return false;
+    seen.add(payment2.id);
+    return true;
+  });
+}
+function sumCollectedByMethod(receipts) {
+  const cents = { cash: 0, bkash: 0, nagad: 0 };
+  for (const p of completedReceipts(receipts)) cents[p.method] += Math.round(p.amount * 100);
+  return { cash: cents.cash / 100, bkash: cents.bkash / 100, nagad: cents.nagad / 100 };
+}
+function sumRefundedByMethod(creditNotes) {
+  const cents = { cash: 0, bkash: 0, nagad: 0 };
+  const seen = /* @__PURE__ */ new Set();
+  for (const note of creditNotes) {
+    if (seen.has(note.id)) continue;
+    seen.add(note.id);
+    const collected = Math.round(Number(note.collected || 0) * 100);
+    if (note.refundMethod && PAYMENT_METHODS.includes(note.refundMethod) && collected > 0) {
+      cents[note.refundMethod] += collected;
+    }
+  }
+  return { cash: cents.cash / 100, bkash: cents.bkash / 100, nagad: cents.nagad / 100 };
+}
+
+// services/invoiceBalance.ts
+function due(invoice2) {
+  if (invoice2.cancelled) return 0;
+  return Math.max(0, Math.round((invoice2.total - collectedTaka(invoice2)) * 100) / 100);
+}
+
+// services/dayEndReport.ts
+var REPORT_TIME_ZONE = "Asia/Dhaka";
+var dhakaParts = new Intl.DateTimeFormat("en-CA", {
+  timeZone: REPORT_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23"
+});
+function parts(d) {
+  return Object.fromEntries(dhakaParts.formatToParts(d).map((p) => [p.type, p.value]));
+}
+function dhakaDay(d) {
+  const p = parts(typeof d === "string" ? new Date(d) : d);
+  return `${p.year}-${p.month}-${p.day}`;
+}
+function dhakaDayRange(day) {
+  const start = /* @__PURE__ */ new Date(`${day}T00:00:00+06:00`);
+  const end = new Date(start.getTime() + 864e5);
+  return { startIso: start.toISOString(), endIso: end.toISOString() };
+}
+var toCents = (amount2) => Math.round((Number(amount2) || 0) * 100);
+var fromCents = (cents) => cents / 100;
+var sum = (list, pick) => fromCents(list.reduce((s, x) => s + toCents(pick(x)), 0));
+function buildDayEndReport(day, invoices, payments, creditNotes = []) {
+  const dayInvoices = invoices.filter((inv) => dhakaDay(inv.createdAt) === day).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const dayCreditNotes = creditNotes.filter((cn) => dhakaDay(cn.createdAt) === day).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const dayPayments = completedReceipts(
+    payments.filter(
+      (p) => !p.needsReview && p.status === "completed" && dhakaDay(p.createdAt) === day
+    )
+  ).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const grossByMethod = sumCollectedByMethod(dayPayments);
+  const refundedByMethod = sumRefundedByMethod(dayCreditNotes);
+  const collectedByMethod = {
+    cash: fromCents(toCents(grossByMethod.cash) - toCents(refundedByMethod.cash)),
+    bkash: fromCents(toCents(grossByMethod.bkash) - toCents(refundedByMethod.bkash)),
+    nagad: fromCents(toCents(grossByMethod.nagad) - toCents(refundedByMethod.nagad))
+  };
+  const salesTotal = sum(dayInvoices, (inv) => inv.total);
+  const creditNotesTotal = sum(dayCreditNotes, (cn) => cn.total);
+  const grossCollected = sum(dayPayments, (p) => p.amount);
+  const refundedTotal = toCents(refundedByMethod.cash) + toCents(refundedByMethod.bkash) + toCents(refundedByMethod.nagad);
+  return {
+    day,
+    salesTotal,
+    creditNotesTotal,
+    netSalesTotal: fromCents(toCents(salesTotal) - toCents(creditNotesTotal)),
+    invoiceCount: dayInvoices.length,
+    creditNoteCount: dayCreditNotes.length,
+    collectedTotal: fromCents(toCents(grossCollected) - refundedTotal),
+    collectedByMethod,
+    refundedByMethod,
+    paymentCount: dayPayments.length,
+    remainingOnDayInvoices: sum(dayInvoices, due),
+    invoices: dayInvoices,
+    payments: dayPayments,
+    creditNotes: dayCreditNotes
+  };
+}
+
+// services/ledgerRecords.ts
+function toIsoString(value, fallbackIso) {
+  if (value && typeof value === "object" && "toDate" in value && typeof value.toDate === "function") {
+    return value.toDate().toISOString();
+  }
+  if (typeof value === "string" && value.trim()) {
+    return value;
+  }
+  return fallbackIso || (/* @__PURE__ */ new Date()).toISOString();
+}
+function invoiceFromRecord(id3, data) {
+  const method2 = String(data.paymentMethod || "");
+  return {
+    id: id3,
+    invoiceNumber: String(data.invoiceNumber || ""),
+    customerId: data.customerId ? String(data.customerId) : void 0,
+    customerName: String(data.customerName || ""),
+    customerPhone: data.customerPhone ? String(data.customerPhone) : void 0,
+    customerAddress: data.customerAddress ? String(data.customerAddress) : void 0,
+    items: Array.isArray(data.items) ? data.items.map((line) => ({
+      itemId: String(line.itemId || ""),
+      name: String(line.name || ""),
+      sku: String(line.sku || ""),
+      quantity: Number(line.quantity || 0),
+      price: Number(line.price || 0)
+    })) : [],
+    subtotal: Number(data.subtotal || 0),
+    vatRate: Number(data.vatRate || 0),
+    vat: Number(data.vat || 0),
+    total: Number(data.total || 0),
+    paid: Boolean(data.paid),
+    amountPaid: typeof data.amountPaid === "number" ? data.amountPaid : void 0,
+    paymentMethod: method2 === "bkash" || method2 === "nagad" || method2 === "cash" ? method2 : void 0,
+    cancelled: data.cancelled === true,
+    cancelledAt: data.cancelledAt ? toIsoString(data.cancelledAt) : void 0,
+    creditNoteNumber: data.creditNoteNumber ? String(data.creditNoteNumber) : void 0,
+    createdAt: toIsoString(data.createdAt)
+  };
+}
+function paymentFromRecord(id3, data) {
+  const method2 = String(data.method || "cash");
+  const status = String(data.status || "completed");
+  return {
+    ...hasRecognizedPaymentFields(data.status, data.method) ? {} : { needsReview: true },
+    id: id3,
+    invoiceId: String(data.invoiceId || ""),
+    invoiceNumber: String(data.invoiceNumber || ""),
+    customerName: String(data.customerName || ""),
+    method: method2 === "bkash" || method2 === "nagad" || method2 === "cash" ? method2 : "cash",
+    transactionId: String(data.transactionId || ""),
+    amount: Number(data.amount || 0),
+    status: status === "completed" || status === "pending" || status === "failed" ? status : "completed",
+    createdAt: toIsoString(data.createdAt)
+  };
+}
+function creditNoteFromRecord(id3, data) {
+  const method2 = String(data.refundMethod || "");
+  return {
+    id: id3,
+    number: String(data.number || ""),
+    invoiceId: String(data.invoiceId || ""),
+    invoiceNumber: String(data.invoiceNumber || ""),
+    customerName: String(data.customerName || ""),
+    total: Number(data.total || 0),
+    collected: Number(data.collected || 0),
+    refundMethod: method2 === "bkash" || method2 === "nagad" || method2 === "cash" ? method2 : null,
+    reason: data.reason ? String(data.reason) : void 0,
+    createdAt: toIsoString(data.createdAt)
+  };
+}
+
 // server/ledger/errors.ts
 var LedgerError = class extends Error {
   constructor(code, message, status = 409, details) {
@@ -765,8 +938,8 @@ var CREDIT_NOTE_SEQUENCE_BASE = 1e3;
 function makeId(prefix) {
   return `${prefix}-${randomUUID()}`;
 }
-function fingerprint(parts) {
-  return createHash3("sha256").update(JSON.stringify(parts)).digest("hex");
+function fingerprint(parts2) {
+  return createHash3("sha256").update(JSON.stringify(parts2)).digest("hex");
 }
 function sanitizeInvoicePrefix(value) {
   const cleaned = String(value || "").trim().replace(/\s+/g, "-").slice(0, 24);
@@ -1734,6 +1907,24 @@ function createAdminLedgerStore(db) {
         action: "customer-archive",
         summary: (id3) => `Archive customer ${id3}`
       });
+    },
+    async dayEnd(uid, day) {
+      const { startIso, endIso } = dhakaDayRange(day);
+      const start = Timestamp2.fromDate(new Date(startIso));
+      const end = Timestamp2.fromDate(new Date(endIso));
+      const dayScoped = (collectionName) => db.collection(collectionName).where("ownerId", "==", uid).where("createdAt", ">=", start).where("createdAt", "<", end).get();
+      const [invoices, payments, creditNotes] = await Promise.all([
+        dayScoped("invoices"),
+        dayScoped("payments"),
+        dayScoped("creditNotes")
+      ]);
+      return {
+        invoices: invoices.docs.map((d) => invoiceFromRecord(d.id, d.data())),
+        payments: payments.docs.map((d) => paymentFromRecord(d.id, d.data())),
+        creditNotes: creditNotes.docs.map(
+          (d) => creditNoteFromRecord(d.id, d.data())
+        )
+      };
     }
   };
 }
@@ -1874,6 +2065,13 @@ var createItemBodySchema = z2.object({
 });
 var archiveBodySchema = z2.object({
   requestId
+});
+var calendarDay = z2.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(
+  (value) => !Number.isNaN((/* @__PURE__ */ new Date(`${value}T00:00:00Z`)).getTime()) && (/* @__PURE__ */ new Date(`${value}T00:00:00Z`)).toISOString().slice(0, 10) === value,
+  "day must be a real calendar date"
+);
+var dayEndQuerySchema = z2.object({
+  day: calendarDay
 });
 
 // server/ledger/routes.ts
@@ -2041,6 +2239,23 @@ function mountLedgerRoutes(deps) {
           requestId: body.requestId,
           id: String(req.params.id || "")
         });
+      }
+    )
+  );
+  app2.get(
+    "/api/v1/ledger/reports/day-end",
+    requireAuth,
+    requireVerifiedOwner,
+    wrap(
+      "/api/v1/ledger/reports/day-end",
+      () => void 0,
+      async (req) => {
+        const { day } = dayEndQuerySchema.parse(req.query);
+        const { invoices, payments, creditNotes } = await store.dayEnd(
+          req.user.uid,
+          day
+        );
+        return buildDayEndReport(day, invoices, payments, creditNotes);
       }
     )
   );

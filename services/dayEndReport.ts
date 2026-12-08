@@ -40,6 +40,17 @@ export function dhakaTime(d: Date | string): string {
   return `${p.hour}:${p.minute}`;
 }
 
+/**
+ * UTC bounds for one Dhaka calendar day, for server-side range queries.
+ * Dhaka has been a fixed UTC+06:00 since 2010; buildDayEndReport still
+ * re-filters with dhakaDay() so the bounds only need to be a superset.
+ */
+export function dhakaDayRange(day: string): { startIso: string; endIso: string } {
+  const start = new Date(`${day}T00:00:00+06:00`);
+  const end = new Date(start.getTime() + 86_400_000);
+  return { startIso: start.toISOString(), endIso: end.toISOString() };
+}
+
 export interface DayEndReport {
   day: string;
   /** Gross total of invoices issued (created) on the day, paid or on credit. */

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   FieldValue,
+  Timestamp,
   type DocumentData,
   type DocumentReference,
   type DocumentSnapshot,
@@ -15,6 +16,12 @@ import {
   paymentTransactionKey,
 } from '../../domain/ledgerKeys.ts';
 import { resolveInvoiceCustomer } from '../../services/customerMatch.ts';
+import { dhakaDayRange } from '../../services/dayEndReport.ts';
+import {
+  creditNoteFromRecord,
+  invoiceFromRecord,
+  paymentFromRecord,
+} from '../../services/ledgerRecords.ts';
 import type { Customer, CustomerAddressEntry, PaymentMethod } from '../../types.ts';
 import { LedgerError, assertNever } from './errors.ts';
 import type {
@@ -27,6 +34,7 @@ import type {
   CancelResult,
   CreateItemInput,
   CreateItemResult,
+  DayEndLedger,
   PaymentInput,
   PaymentResult,
   SaleInput,
@@ -1173,6 +1181,31 @@ export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
         action: 'customer-archive',
         summary: (id) => `Archive customer ${id}`,
       });
+    },
+
+    async dayEnd(uid, day): Promise<DayEndLedger> {
+      const { startIso, endIso } = dhakaDayRange(day);
+      const start = Timestamp.fromDate(new Date(startIso));
+      const end = Timestamp.fromDate(new Date(endIso));
+      const dayScoped = (collectionName: string) =>
+        db
+          .collection(collectionName)
+          .where('ownerId', '==', uid)
+          .where('createdAt', '>=', start)
+          .where('createdAt', '<', end)
+          .get();
+      const [invoices, payments, creditNotes] = await Promise.all([
+        dayScoped('invoices'),
+        dayScoped('payments'),
+        dayScoped('creditNotes'),
+      ]);
+      return {
+        invoices: invoices.docs.map((d) => invoiceFromRecord(d.id, d.data())),
+        payments: payments.docs.map((d) => paymentFromRecord(d.id, d.data())),
+        creditNotes: creditNotes.docs.map((d) =>
+          creditNoteFromRecord(d.id, d.data())
+        ),
+      };
     },
   };
 }
