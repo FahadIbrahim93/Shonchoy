@@ -73,7 +73,7 @@ export const DayEndReport: React.FC<DayEndReportProps> = ({ locale }) => {
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div>
           <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-            <CalendarCheck aria-hidden="true" size={16} className="shrink-0 text-emerald-600" /> {t.dayEndReport}
+            <CalendarCheck aria-hidden="true" size={16} className="shrink-0 text-emerald-700" /> {t.dayEndReport}
           </h2>
           <p className="mt-1 text-xs text-slate-500">
             {locale === 'bn' ? 'বাংলাদেশ সময়: রাত ১২টা থেকে পরের রাত ১২টা' : t.dayEndTimezone + ' ' + REPORT_TIME_ZONE}

@@ -710,7 +710,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
               <p className="font-medium text-slate-200 truncate">
                 {profile?.displayName || user.displayName || t.storeOwner}
               </p>
-              <p className="text-slate-500 truncate">
+              <p className="text-slate-400 truncate">
                 {profile?.businessName || user.email}
               </p>
             </button>

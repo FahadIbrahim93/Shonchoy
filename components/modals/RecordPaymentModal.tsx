@@ -199,7 +199,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                     type="checkbox"
                     checked={openReceiptAfter}
                     onChange={(e) => setOpenReceiptAfter(e.target.checked)}
-                    className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                    className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
                   />
                   <span>{t.openAfterSaving}</span>
                 </label>
@@ -219,7 +219,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-4 py-2 text-sm font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
+                className="px-4 py-2 text-sm font-medium text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 disabled:opacity-50"
               >
                 {submitting ? '...' : t.save}
               </button>

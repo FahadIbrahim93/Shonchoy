@@ -65,7 +65,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
   const totals = [
     { method: 'bkash', label: locale === 'bn' ? 'বিকাশ (নিট)' : 'bKash (net)', Icon: Smartphone, color: 'text-pink-600' },
     { method: 'nagad', label: locale === 'bn' ? 'নগদ (নিট)' : 'Nagad (net)', Icon: Smartphone, color: 'text-amber-600' },
-    { method: 'cash', label: locale === 'bn' ? 'ক্যাশ (নিট)' : 'Cash (net)', Icon: Banknote, color: 'text-emerald-600' },
+    { method: 'cash', label: locale === 'bn' ? 'ক্যাশ (নিট)' : 'Cash (net)', Icon: Banknote, color: 'text-emerald-700' },
   ] as const;
   const focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700';
   const dateFormat = new Intl.DateTimeFormat(locale === 'bn' ? 'bn-BD' : 'en-GB', {

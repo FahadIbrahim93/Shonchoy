@@ -18,9 +18,9 @@ export const ACCENT_THEMES: Record<BrandAccent, AccentTheme> = {
   emerald: {
     id: 'emerald',
     label: 'Emerald',
-    primaryBg: 'bg-emerald-600',
-    primaryHover: 'hover:bg-emerald-700',
-    navActiveBg: 'bg-emerald-600 text-white',
+    primaryBg: 'bg-emerald-700',
+    primaryHover: 'hover:bg-emerald-800',
+    navActiveBg: 'bg-emerald-700 text-white',
     navUnderline: 'decoration-emerald-600',
     ringFocus: 'focus:border-emerald-600',
     softBg: 'bg-emerald-50',
