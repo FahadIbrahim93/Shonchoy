@@ -6,14 +6,14 @@ Plain steps for **Fahad**. Agents cannot invent Google accounts, deploy Firebase
 
 Companion detail: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md) · evidence paste: [PILOT_READINESS.md](PILOT_READINESS.md) · env names: [STAGING_FIREBASE.md](STAGING_FIREBASE.md).
 
-**Use this URL / SHA for the browser drill** (update after tip redeploy):
+**Use this URL for the browser drill; the rehearsal SHA is `6acf880` (current `main` tip)** — see [GATE5_RUN_PACK.md](GATE5_RUN_PACK.md). Update the URL after the tip redeploy:
 
 | Field | Current agent-verified value (7 Dec 2026 UTC) |
 | --- | --- |
 | Deploy | `dpl_44giZSihbS8Z82Cw49swGTUpksiL` (preview, not prod) |
-| SHA on that deploy | `c7cda173e3758f359c9c9f9cbc8f681efabec1b2` |
+| SHA on that deploy (serving, **older than the candidate**) | `c7cda173e3758f359c9c9f9cbc8f681efabec1b2` |
 | URL | `https://shonchoy-staging-3d9dfyfqm-hopetheorybd-2156s-projects.vercel.app` |
-| `main` tip (ahead) | `dbc71e3328c3eb49ebb20c411124fb07adaaa362` (#54 docs + #48 Bangla) — **redeploy before C3 if you want Bangla on the rehearsal host** |
+| **Rehearsal candidate** = `main` tip | `6acf8809122a3fae998b29592f041eb22c1c8667` (#55 docs; includes #48 Bangla) — **redeploy before C3 so the drill runs the tip** |
 | Alias | `https://shonchoy-staging.vercel.app` — **still unhealthy (500)**; do **not** use for Gate 5 |
 
 Mark each line **DONE / BLOCKED / FAIL**. Paste outcomes into PILOT_READINESS when finished.
@@ -40,7 +40,7 @@ Do this in the **isolated staging** Firebase project (not `gen-lang-client-03166
 
 ```sh
 git fetch origin main
-git checkout dbc71e3328c3eb49ebb20c411124fb07adaaa362   # or the SHA you are rehearsing
+git checkout 6acf8809122a3fae998b29592f041eb22c1c8667   # rehearsal candidate = current main tip
 # Replace <STAGING_PROJECT_ID> with the real isolated staging ID (not production):
 firebase deploy --only firestore:rules,firestore:indexes --project <STAGING_PROJECT_ID>
 ```
@@ -102,4 +102,4 @@ Agents must not write this line for you.
 - Packaging trail #50 → #52 → #53; C0 `/api/health` **200** on deploy `dpl_44giZSih…`.
 - Unauthenticated smoke: health OK, SPA `#root`, restore/ledger **401**, Express CSP report-only + `X-Frame-Options: DENY` on `/api/health`.
 - `npm run smoke:staging` (optional share: `STAGING_VERCEL_SHARE`) for repeat unauthenticated checks after redeploy.
-- **Still waiting on you / Hope Theory ops for tip redeploy of `dbc71e3`** if C3 should include Bangla (#48). Exact redeploy steps: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md) § Redeploy tip.
+- **Still waiting on you / Hope Theory ops for tip redeploy of `6acf880`** if C3 should include Bangla (#48). Exact redeploy steps: [GATE5_RUN_PACK.md](GATE5_RUN_PACK.md) §3.

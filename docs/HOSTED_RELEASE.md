@@ -2,7 +2,7 @@
 
 This is a checklist, not proof of a deployment. Use the [readiness record](PILOT_READINESS.md) to track current evidence. A docs merge does not approve infrastructure changes, live records, email, or a public rollout.
 
-For Gate 5 (sell-ready hosted rehearsal, roadmap C0–C5), use the step-by-step [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md) and the blank [archive/GATE5_EVIDENCE_TEMPLATE.md](archive/GATE5_EVIDENCE_TEMPLATE.md). When a protected preview URL exists, agents may run the unauthenticated smoke only:
+The Gate 5 rehearsal SHA is the current `main` tip (`6acf880` at time of writing — confirm with `git rev-parse origin/main`), and the ordered session is [GATE5_RUN_PACK.md](GATE5_RUN_PACK.md). For Gate 5 (sell-ready hosted rehearsal, roadmap C0–C5), use the step-by-step [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md) and the blank [archive/GATE5_EVIDENCE_TEMPLATE.md](archive/GATE5_EVIDENCE_TEMPLATE.md). When a protected preview URL exists, agents may run the unauthenticated smoke only:
 
 ```sh
 STAGING_BASE_URL='https://<protected-preview-host>' npm run smoke:staging
@@ -13,7 +13,7 @@ Fahad plain checklist: [GATE5_FAHAD_CHECKLIST.md](GATE5_FAHAD_CHECKLIST.md).
 
 ## A. Prepare an isolated candidate
 
-1. Identify the approved host, protected staging URL, target production domain, and release/rollback owner. The app requires both built assets and the Express API. A Vite-only preview is not a release candidate.
+1. Identify the approved host, protected staging URL, target production domain, and release/rollback owner. Record the exact SHA to rehearse: the current `main` tip, never a superseded one. The app requires both built assets and the Express API. A Vite-only preview is not a release candidate.
 2. Record the exact commit, passing CI and the proposed artifact. Before building for hosted testing, verify the browser and server use the same **dedicated staging Firebase project and Firestore database**, distinct from production. Never use a normal production-mode build against staging without a reviewed isolation mechanism. The fail-closed staging configuration is on `main` via [#25](https://github.com/FahadIbrahim93/Shonchoy/pull/25), merged as [`cdac3be`](https://github.com/FahadIbrahim93/Shonchoy/commit/cdac3bea6e0a93f1083fd321903b482db33be50a) (see [`docs/STAGING_FIREBASE.md`](STAGING_FIREBASE.md)). It has been exercised only locally with synthetic values. A dedicated staging Firebase project has been created (Dec 6) but is not yet configured; no staging env vars or deployment exist. [Draft #15](https://github.com/FahadIbrahim93/Shonchoy/pull/15) is the separate Workspace-narrowing draft: it stays unmerged and unused, and it no longer carries the guard. Launch keeps Workspace **hidden** (A6 / E3 on `main`); do not treat draft #15 as required for Gate 5.
 3. Verify staged Firestore rules and required indexes against the repo, the server workload’s access to the staging database, and the Firebase authorized domain and provider settings. Do not move service-account credentials or token values into a PR, build, browser bundle, or test evidence.
 4. Verify the intended protected URL from a signed-out session. Use two explicitly authorized test identities with synthetic records only. Keep `GEMINI_API_KEY` unset for the pilot unless AI use and data handling are separately approved.

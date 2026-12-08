@@ -22,7 +22,7 @@ Have open: Firebase console (staging project), Vercel project `shonchoy-staging`
 
 | Need | Value / where |
 | --- | --- |
-| Rehearsal SHA | [`6acf880`](https://github.com/FahadIbrahim93/Shonchoy/commit/6acf8809122a3fae998b29592f041eb22c1c8667) — **current `main` tip** (contains #48 Bangla). Some docs still say `dbc71e3`; `main` has moved on, use `6acf880`. |
+| Rehearsal SHA | [`6acf880`](https://github.com/FahadIbrahim93/Shonchoy/commit/6acf8809122a3fae998b29592f041eb22c1c8667) — **current `main` tip** (contains #48 Bangla). The other Gate-5 docs defer to this pack for the SHA; if they ever disagree, `git rev-parse origin/main` wins. |
 | Staging project ID | `<STAGING_PROJECT_ID>` — the isolated project, never `gen-lang-client-0316658005` |
 | Currently serving deploy | `dpl_44giZSihbS8Z82Cw49swGTUpksiL` on `c7cda17` (preview). Older than the tip: expect to redeploy in step 3. |
 | Known-bad alias | `shonchoy-staging.vercel.app` → 500. Do not use it. |

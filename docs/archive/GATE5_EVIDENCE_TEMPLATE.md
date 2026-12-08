@@ -4,7 +4,7 @@ Paste a filled copy under a dated heading in [docs/PILOT_READINESS.md](../PILOT_
 
 ## Gate 5 — hosted rehearsal · TBD date (Asia/Dhaka)
 
-**Candidate SHA:** `TBD` (full 40-char)  
+**Candidate SHA:** `TBD` (full 40-char) — the current `main` tip (`git rev-parse origin/main`; `6acf880` at time of writing), never a superseded tip. Commands: [GATE5_RUN_PACK.md](../GATE5_RUN_PACK.md)\
 **Preview URL / build ID:** `TBD`  
 **Staging Firebase project:** `<isolated-firebase-project>` (placeholder only; do not commit the real ID if policy forbids)  
 **Rules/indexes deploy:** TBD (command approved by Fahad; production project **not** targeted)  
