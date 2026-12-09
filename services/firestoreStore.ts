@@ -73,7 +73,12 @@ export const OPEN_INVOICE_LIMIT = 200;
  * production has one write path, and firestore.rules deny the client writes.
  */
 function serverLedgerEnabled(): boolean {
-  return process.env.SHONCHOY_CLIENT_LEDGER !== '1';
+  // Browsers have no `process`; only the Node unit suite sets the flag. A bare
+  // `process.env` read here crashed every browser write with a ReferenceError.
+  return (
+    typeof process === 'undefined' ||
+    process.env.SHONCHOY_CLIENT_LEDGER !== '1'
+  );
 }
 
 bindLedgerAuth(async () => {

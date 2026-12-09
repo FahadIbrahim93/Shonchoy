@@ -273,12 +273,12 @@ export function QuickSaleDialog({
                 {found.slice(0, 12).map(item => {
                   const inCart = cart.find(line => line.itemId === item.id);
                   return <li key={item.id}>
-                    <button type="button" aria-label={copy.add + ' ' + item.name}
+                    <button type="button"
                       disabled={locked || (inCart?.quantity ?? 0) >= item.quantity || (!inCart && cart.length >= lineLimit)}
                       onClick={() => addProduct(item)}
                       className={button + ' flex w-full items-center justify-between gap-3 px-2 py-2 text-left hover:bg-emerald-50'}>
                       <span className="min-w-0">
-                        <span className="block break-words text-sm font-semibold">{item.name}</span>
+                        <span className="block break-words text-sm font-semibold"><span className="sr-only">{copy.add} </span>{item.name}</span>
                         <small className="block break-words text-slate-600">{item.sku} · {copy.stock} {countText.format(item.quantity)}</small>
                       </span>
                       <span className="flex shrink-0 items-center gap-2 text-sm font-semibold tabular-nums">

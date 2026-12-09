@@ -101,10 +101,11 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
           )}
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
+            <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="item-name">
               {t.itemName} *
             </label>
             <input
+              id="item-name"
               type="text"
               required
               value={name}
@@ -116,10 +117,11 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
+              <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="item-sku">
                 {t.sku} *
               </label>
               <input
+                id="item-sku"
                 type="text"
                 required
                 disabled={Boolean(editingItem)}
@@ -130,10 +132,11 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
+              <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="item-category">
                 {t.category}
               </label>
               <input
+                id="item-category"
                 type="text"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
@@ -145,10 +148,11 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
 
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
+              <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="item-quantity">
                 {t.quantity}
               </label>
               <input
+                id="item-quantity"
                 type="number"
                 min={0}
                 value={quantity}
@@ -157,10 +161,11 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
+              <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="item-price">
                 {t.priceLabel}
               </label>
               <input
+                id="item-price"
                 type="number"
                 min={1}
                 step={0.5}
@@ -170,10 +175,11 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
+              <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="item-alert-min">
                 {t.alertMin}
               </label>
               <input
+                id="item-alert-min"
                 type="number"
                 min={1}
                 value={lowStockThreshold}

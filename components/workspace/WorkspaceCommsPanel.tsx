@@ -215,10 +215,11 @@ export const WorkspaceCommsPanel: React.FC = () => {
 
           <form onSubmit={handleSendEmail} className="space-y-3">
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
+              <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="ws-email-invoice">
                 Pre-fill from Invoice
               </label>
               <select
+                id="ws-email-invoice"
                 value={emailInvoiceId}
                 onChange={(e) =>
                   handlePopulateEmailFromInvoice(e.target.value)
@@ -367,10 +368,11 @@ export const WorkspaceCommsPanel: React.FC = () => {
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="ws-event-date">
                   Date *
                 </label>
                 <input
+                  id="ws-event-date"
                   type="date"
                   required
                   value={eventDate}
@@ -379,10 +381,11 @@ export const WorkspaceCommsPanel: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="ws-event-time">
                   Time
                 </label>
                 <input
+                  id="ws-event-time"
                   type="time"
                   value={eventTime}
                   onChange={(e) => setEventTime(e.target.value)}
@@ -463,6 +466,7 @@ export const WorkspaceCommsPanel: React.FC = () => {
 
           {taskLists.length > 0 && (
             <select
+              aria-label="Task list"
               value={selectedTaskListId}
               onChange={(e) => void handleChangeTaskList(e.target.value)}
               className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
@@ -502,6 +506,7 @@ export const WorkspaceCommsPanel: React.FC = () => {
             <div className="grid grid-cols-2 gap-2">
               <input
                 type="date"
+                aria-label="Task due date"
                 value={newTaskDue}
                 onChange={(e) => setNewTaskDue(e.target.value)}
                 className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg font-mono"

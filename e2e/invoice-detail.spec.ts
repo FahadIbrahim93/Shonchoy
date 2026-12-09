@@ -1,0 +1,50 @@
+import { expect, test } from '@playwright/test';
+import { signIn, skipOnboarding } from './session';
+import { scan } from './axe';
+
+test('a quick sale created through the UI shows a WCAG-clean invoice sheet', async ({ page }) => {
+  await signIn(page);
+  await skipOnboarding(page);
+
+  await page.getByRole('button', { name: 'Inventory', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Item' }).click();
+  await page.getByPlaceholder('e.g. Kalijira Aromatic Rice (25kg)').fill('Property widget');
+  await page.getByPlaceholder('SHN-RICE-025').fill('PROP-1');
+  expect(await scan(page), 'item form').toEqual([]);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Property widget').first()).toBeVisible({ timeout: 15_000 });
+
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
+  await page.getByRole('button', { name: 'Quick sale' }).click();
+  await page.getByLabel('Find a product').fill('Property widget');
+  await page.getByRole('button', { name: 'Add Property widget' }).click();
+  await page
+    .getByRole('checkbox', { name: 'Cash amount confirmed at the counter' })
+    .check();
+  expect(await scan(page), 'quick sale').toEqual([]);
+  await page.getByRole('button', { name: 'Save cash sale' }).click();
+
+  await expect(page.getByRole('heading', { name: /^INV-2026-\d+$/ })).toBeVisible({
+    timeout: 15_000,
+  });
+  expect(await scan(page), 'invoice sheet').toEqual([]);
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /^INV-2026-\d+$/ })).toBeHidden();
+
+  for (const view of ['Invoices', 'Inventory']) {
+    await page.getByRole('button', { name: view, exact: true }).click();
+    expect(await scan(page), `${view} populated`).toEqual([]);
+  }
+
+  await page.getByRole('button', { name: 'Payments', exact: true }).click();
+  await expect(
+    page.locator('section[aria-label="All-time collections (after refunds)"]')
+  ).toContainText('৳500', { timeout: 15_000 });
+  expect(await scan(page), 'Payments populated').toEqual([]);
+
+  await page.getByRole('button', { name: 'Analytics & AI', exact: true }).click();
+  expect(await scan(page), 'Analytics populated').toEqual([]);
+
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
+  expect(await scan(page), 'Overview populated').toEqual([]);
+});
