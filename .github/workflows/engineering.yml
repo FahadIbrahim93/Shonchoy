@@ -90,3 +90,12 @@ jobs:
             test-results/**
           if-no-files-found: ignore
           retention-days: 5
+
+  # Aggregate status required by branch protection (context: ci).
+  # Succeeds only when every engineering gate above has passed.
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    needs: [verify, emulator, e2e]
+    steps:
+      - run: echo "All engineering gates passed."
