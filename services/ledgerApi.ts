@@ -76,7 +76,7 @@ async function send<T>(
     if ((error as LedgerApiError)?.code?.startsWith('shonchoy/')) throw error;
     throw apiError(
       'shonchoy/server-unavailable',
-      'Not recorded yet. Nothing was saved. Check the connection and press Retry.',
+      "Couldn't confirm the request. Retry is safe, or check the list first.",
       503
     );
   } finally {

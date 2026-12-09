@@ -38,8 +38,8 @@ const MESSAGES: Record<string, { en: Message; bn: Message }> = {
     bn: () => 'এই গণনার পর স্টক বদলে গেছে। রিফ্রেশ করে আবার চেষ্টা করুন।',
   },
   'shonchoy/server-unavailable': {
-    en: () => 'Not recorded yet. Nothing was saved. Check the connection and press Retry.',
-    bn: () => 'এখনও রেকর্ড হয়নি। কিছুই সেভ হয়নি। সংযোগ দেখে Retry চাপুন।',
+    en: () => "Couldn't confirm the request. Retry is safe, or check the list first.",
+    bn: () => 'অনুরোধ নিশ্চিত করা যায়নি। আবার চেষ্টা নিরাপদ, অথবা আগে তালিকা দেখুন।',
   },
   'shonchoy/unauthorized': {
     en: () => 'Your session has expired. Sign in again.',
@@ -70,6 +70,12 @@ const MESSAGES: Record<string, { en: Message; bn: Message }> = {
 export function errorCode(error: unknown): string | undefined {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === 'string' ? code : undefined;
+}
+
+// A cancel retried after a lost response can reach an invoice an earlier
+// attempt already cancelled; reaching that state is success, not an error.
+export function isCancelEndState(error: unknown): boolean {
+  return errorCode(error) === 'shonchoy/invoice-cancelled';
 }
 
 export function errorMessage(error: unknown, locale: Locale, fallback?: string): string {
