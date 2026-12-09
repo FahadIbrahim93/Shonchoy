@@ -5,15 +5,12 @@ import {
   Building2,
   CreditCard,
   FileText,
-  Globe,
   Layers,
   LayoutDashboard,
-  LogOut,
   Menu,
   Package,
   Plus,
   Users,
-  X,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type {
@@ -69,6 +66,7 @@ import { CustomersView } from './components/CustomersView';
 import { InventoryView } from './components/InventoryView';
 import { PaymentsView } from './components/PaymentsView';
 import { BusinessOnboardingModal } from './components/BusinessOnboardingModal';
+import { OwnerSidebar } from './components/OwnerSidebar';
 import {
   WorkspaceConfirmModal,
   type WorkspaceConfirmRequest,
@@ -579,153 +577,25 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
-      {/* Mobile Sidebar Backdrop */}
-      {mobileNavOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-slate-900/40 lg:hidden"
-          onClick={() => closeMobileNav()}
-        />
-      )}
-
-      {/* Sidebar */}
-      <aside
-        id="store-navigation"
-        role={mobileNavOpen ? 'dialog' : undefined}
-        aria-modal={mobileNavOpen || undefined}
-        aria-label={navLabel}
-        onKeyDown={(event) => {
-          if (!mobileNavOpen) return;
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            closeMobileNav();
-          }
-          if (event.key !== 'Tab') return;
-          const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a[href], button:not([disabled])'))
-            .filter((control) => control.getClientRects().length > 0);
-          const first = controls[0];
-          const last = controls[controls.length - 1];
-          if (event.shiftKey && document.activeElement === first && last) {
-            event.preventDefault();
-            last.focus();
-          } else if (!event.shiftKey && document.activeElement === last && first) {
-            event.preventDefault();
-            first.focus();
-          }
-        }}
-        className={`fixed inset-y-0 left-0 z-50 w-64 max-w-[calc(100%-2rem)] bg-slate-900 text-slate-100 flex flex-col overflow-y-auto overscroll-contain lg:visible ${
-          mobileNavOpen ? 'visible' : 'invisible'
-        }`}
-      >
-        <div className="min-h-16 px-4 flex shrink-0 items-center justify-between border-b border-slate-800">
-          <a
-            href="#overview"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveView('overview');
-              if (mobileNavOpen) closeMobileNav('heading');
-            }}
-            className="text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
-          >
-            {t.brand}
-          </a>
-          <button
-            type="button"
-            ref={menuClose}
-            onClick={() => closeMobileNav()}
-            aria-label={t.close}
-            className="lg:hidden inline-grid size-11 place-items-center rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <nav aria-label={navLabel} className="flex-1 px-3 py-3 space-y-1">
-          {navItems.map((item) => {
-            const isActive = activeView === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setActiveView(item.id);
-                  if (mobileNavOpen) closeMobileNav('heading');
-                }}
-                aria-current={isActive ? 'page' : undefined}
-                className={`w-full min-h-11 flex items-center gap-3 px-3.5 py-2 rounded-lg text-left text-sm font-medium transition-colors ${
-                  isActive
-                    ? theme.navActiveBg
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800'
-                }`}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="p-4 border-t border-slate-800 space-y-4">
-          <div>
-            <div className="flex items-center gap-1.5 text-xs text-slate-400 mb-2 px-1">
-              <Globe size={13} />
-              <span>{t.language}</span>
-            </div>
-            <div className="grid grid-cols-2 gap-1 p-1 bg-slate-800 rounded-lg">
-              <button
-                type="button"
-                onClick={() => handleToggleLocale('en')}
-                aria-pressed={locale === 'en'}
-                className={`min-h-11 text-xs font-medium rounded-md transition-colors ${
-                  locale === 'en'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                English
-              </button>
-              <button
-                type="button"
-                onClick={() => handleToggleLocale('bn')}
-                aria-pressed={locale === 'bn'}
-                className={`min-h-11 text-xs font-medium rounded-md transition-colors ${
-                  locale === 'bn'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                বাংলা
-              </button>
-            </div>
-          </div>
-
-          <div className="px-1 flex items-center justify-between gap-2 text-xs text-slate-400">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveView('account');
-                if (mobileNavOpen) closeMobileNav('heading');
-              }}
-              className="min-w-0 text-left hover:text-white transition-colors"
-            >
-              <p className="font-medium text-slate-200 truncate">
-                {profile?.displayName || user.displayName || t.storeOwner}
-              </p>
-              <p className="text-slate-400 truncate">
-                {profile?.businessName || user.email}
-              </p>
-            </button>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              title={t.signOut}
-              aria-label={t.signOut}
-              className="inline-grid size-11 place-items-center text-slate-300 hover:text-white rounded-md hover:bg-slate-800 shrink-0"
-            >
-              <LogOut size={15} />
-            </button>
-          </div>
-        </div>
-      </aside>
+      <OwnerSidebar
+        navItems={navItems}
+        activeView={activeView}
+        onSelect={setActiveView}
+        navLabel={navLabel}
+        brand={t.brand}
+        languageLabel={t.language}
+        closeLabel={t.close}
+        signOutLabel={t.signOut}
+        locale={locale}
+        onToggleLocale={handleToggleLocale}
+        ownerName={profile?.displayName || user.displayName || t.storeOwner}
+        ownerSubtitle={profile?.businessName || user.email}
+        onSignOut={handleSignOut}
+        navActiveBg={theme.navActiveBg}
+        mobileNavOpen={mobileNavOpen}
+        onCloseMobileNav={closeMobileNav}
+        closeButtonRef={menuClose}
+      />
 
       {/* Main Content */}
       <div inert={mobileNavOpen || undefined} className="flex-1 lg:pl-64 flex flex-col min-w-0">

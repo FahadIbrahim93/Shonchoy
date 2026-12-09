@@ -201,3 +201,34 @@ Branch `chore/phase0-verify-gate`. Code commit `8bdbd70`, no push, no PR.
 - The sign-in helper moved to `e2e/session.ts` (shared by `auth.spec.ts`) and now waits up to 10 s for the async profile before deciding the onboarding modal is absent — previously the first navigation could happen before the profile arrived, which is how the modal's unlabeled select/number input reached the scan.
 - Residual, stated plainly: scans cover the default emerald accent and only the sign-in, onboarding, shell and Payments screens. The blue/indigo/amber accent nav backgrounds and other views are not scanned yet.
 - On `8bdbd70`: `npm run verify` passed (strict tsc, `eslint .`, 91 unit tests under coverage floors, Vite build, bundle drift, production smoke) and Playwright e2e passed 7 of 7 including the three axe scans. Synthetic fixtures and loopback emulators only.
+
+## OwnerSidebar extraction on this tree, 8 December 2026 (Asia/Dhaka)
+
+Branch `chore/phase0-verify-gate`. No push, no PR.
+
+- First god-file split: the 147-line sidebar block in `App.tsx` (backdrop, aside, focus trap, nav, language toggle, owner block) moved verbatim into `components/OwnerSidebar.tsx` behind explicit props; the mobile focus effect keeps the same `menuClose` ref via `closeButtonRef`. `App.tsx` 1035 → 905 lines; unused `Globe`/`LogOut`/`X` imports dropped.
+- On this tree: `npm run verify` passed (tsc, `eslint .`, 91 tests under coverage floors, Vite build, bundle drift, production smoke) and Playwright e2e passed 7 of 7, covering sign-in, onboarding dialog, shell + Payments scans, navigation, and the auth-gated write. Synthetic fixtures and loopback emulators only.
+
+## Server record-helper split on `4bc4f5b`, 8 December 2026 (Asia/Dhaka)
+
+Branch `chore/phase0-verify-gate`. Code commit `4bc4f5b`, no push, no PR.
+
+- Second god-file split: the pure helpers at the top of `server/ledger/adminStore.ts` (id generation, fingerprinting, invoice-prefix sanitizing, integer clamping, invoice/credit-note sequence scanning, customer snapshot mapping, customer-error remapping, stock-reason mapping, sequence bases) moved to `server/ledger/recordHelpers.ts`; `adminStore.ts` 1323 → 1230 lines. Imports are the only call-site change.
+- New `tests/ledger-record-helpers.test.mjs` covers the moved logic (9 tests): prefix trim/dash/cap/default, clamping and NaN, trailing-digit and CN- sequence scans with the length fallback, customer mapping incl. blank email and default history, id uniqueness, fingerprint stability vs sensitivity, stock-reason exhaustiveness, and customer-conflict remapping vs transparent rethrow. Unit suite 91 → 100 tests; measured coverage 52.78 / 78.95 / 58.26, so the floors rose from 48/74/51 to 49/76/56.
+- On `4bc4f5b`: `npm run verify` passed (tsc, `eslint .`, 100 tests under the raised floors, Vite build, committed bundle drift, production smoke) and Playwright e2e passed 7 of 7.
+- Emulator evidence: `tests/server-ledger.integration.mjs` passed on a fresh pinned emulator (127.0.0.1:8713, `--project_id demo-shonchoy`) in 97.0 s. The first attempt produced no evidence: `java` was absent from the shell PATH, the emulator log read `java: command not found`, and the test pipeline's `tail` masked the status. The rerun used the portable `.tools/jdk21`. Synthetic fixtures only.
+
+## Client store-profile split on `1e76d23`, 8 December 2026 (Asia/Dhaka)
+
+Branch `chore/phase0-verify-gate`. No push, no PR.
+
+- Third god-file split: the pure profile/normalization helpers in `services/firestoreStore.ts` (`customerFromRecord`, `safeInt`, `safeMoney`, business-type/accent/template normalizers with their VALID_* lists, `sanitizeInvoicePrefix`, `safeVatRate`, `sanitizeTaxLabel`, `sanitizeGoogleResourceId`, `normalizeCustomerEmail`, `defaultUserProfileFields`, `mapUserProfileDoc`) moved verbatim into `services/storeProfile.ts`. `firestoreStore.ts` 1707 → 1535 lines; the db-bound helpers (`storedInvoiceSequence`, `invoiceNumberTaken`, `sha256Hex`, sequence constants) stay. Imports are the only call-site change.
+- New `tests/store-profile.test.mjs` covers the moved logic (9 tests): Firestore-timestamp duck-typing and blank-field defaults in customer mapping, money/int/vat clamping, business-type/accent/template fallbacks, label and Drive-id sanitizing, strict vs lenient customer email, launch-safe profile defaults, and mapping of missing/malformed stored profiles (including strict-true-only workspace flag). Unit suite 100 → 109 tests; measured coverage 54.44 / 80.80 / 61.26, so the floors rose from 49/76/56 to 52/78/58.
+- On `1e76d23`: `npm run verify` passed (tsc, `eslint .`, 109 tests under the raised floors, Vite build, no bundle drift, production smoke). Playwright e2e was not re-run: this is a non-UI extraction whose only runtime change is module boundaries, and the production smoke plus build cover it; the last e2e pass (7 of 7) remains on `4bc4f5b`'s tree. Synthetic fixtures only.
+
+## InvoiceSheet extraction on `dd0bab6`, 8 December 2026 (Asia/Dhaka)
+
+Branch `chore/phase0-verify-gate`. No push, no PR.
+
+- Fourth god-file split: the printable invoice sheet in `components/modals/InvoiceDetailModal.tsx` (company header, customer block, line-item table, totals, payment/footer notes) moved verbatim to `components/invoices/InvoiceSheet.tsx` behind `locale`, `invoice`, `customerEmail`, `businessProfile` props; derived values (company name, tax label, terms, template style, address toggle) are computed inside the sheet. The modal keeps workspace actions, the email drawer and the confirm dialog; `InvoiceDetailModal.tsx` 817 → 636 lines. Handlers still derive `termsDays` for the due-date reminder.
+- On `dd0bab6`: `npm run verify` passed (tsc, `eslint .`, 109 tests under the raised floors, Vite build, no bundle drift, production smoke) and Playwright e2e passed 7 of 7. The extracted sheet has no dedicated e2e yet: reaching it needs a seeded inventory + invoice, which no spec builds today; the modal still renders through the app build and the a11y scans cover the surrounding shell. Synthetic fixtures and loopback emulators only.
