@@ -357,3 +357,9 @@ Branch `fix/cancel-retry`. No product code change in this entry.
 - Investigated the last LOW audit finding (owner-wide scans inside sale/cancel transactions at `server/ledger/sale.ts` and `server/ledger/cancel.ts`). The sale scan is deliberate: it picks the next invoice number when the per-shop counter is absent or behind, and `tests/invoice-counter-recovery.integration.mjs` pins that recovery ("a counter behind the ledger skips numbers that already exist": 1001–1003 with counter 1 must yield 1004). Gating the scan on the counter path would regress it.
 - Quota check (Cloud Firestore Native, "Writes and transactions"): standard-edition transactions are bounded by a 10 MiB request size, a 270 s time limit, a 60 s idle expiry and a 20 s lock deadline; no 500-document read cap is documented. The scan is therefore a latency/cost issue for large histories, not a correctness cliff.
 - A bounded redesign needs a schema/product decision (index documents per number, zero-padded numbers for range queries, or a candidate lookup with a lag loop). Recorded as open/low instead of changing money-critical numbering ad hoc.
+
+## CI emulator flake on ubuntu, 9 December 2026 (Asia/Dhaka)
+
+Branch `fix/cancel-retry`, head `481a78e` (docs only).
+
+- Run `48193473894` (emulator job): `pilot-gates` ("shop isolation, ledger recovery and concurrent payment retries") and `invoice-counter-recovery` ("concurrent first sales on a ledger that predates the counter do not collide") both aborted with emulator-internal `3 INVALID_ARGUMENT: Transaction is invalid or closed`. The parallel run on the same commit (`48193467265`) passed the same job, and the failing job passed on `gh run rerun --failed` (3m22s). This is the transaction-flake previously seen only on Windows, now observed on ubuntu; no product assertion failed and no test, harness or retry was changed.
