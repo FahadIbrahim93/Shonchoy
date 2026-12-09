@@ -19,7 +19,7 @@ export type RateLimitStore = {
 
 function bucketId(uid: string, scope: string, bucket: number): string {
   const raw = `${uid}_${scope}_${bucket}`;
-  return raw.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 700);
+  return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 700);
 }
 
 export function createMemoryRateLimitStore(): RateLimitStore {

@@ -255,6 +255,9 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
       active = false;
       if (unsubscribeStore) unsubscribeStore();
     };
+    // locale only changes owner-facing error copy; re-subscribing the store on
+    // a language toggle would refetch every collection.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
   useEffect(() => {

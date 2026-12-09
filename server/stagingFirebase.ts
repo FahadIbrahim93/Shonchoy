@@ -15,7 +15,7 @@ export function resolveStagingRuntime(
     marker = readBuildMarker();
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-      throw new Error('Unable to read Shonchoy Firebase build marker.');
+      throw new Error('Unable to read Shonchoy Firebase build marker.', { cause: err });
     }
   }
   if (target.mode !== 'hosted' || !target.staging) {

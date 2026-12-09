@@ -192,7 +192,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   tickFormatter={(v: number) => `৳${Math.round(v / 1000)}k`}
                 />
                 <Tooltip
-                  formatter={(value: number | string | undefined) =>
+                  formatter={(value) =>
                     typeof value === 'number' ? formatBDT(value) : ''
                   }
                 />
@@ -253,7 +253,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   tickFormatter={(v: number) => `৳${Math.round(v / 1000)}k`}
                 />
                 <Tooltip
-                  formatter={(value: number | string | undefined) =>
+                  formatter={(value) =>
                     typeof value === 'number' ? formatBDT(value) : ''
                   }
                 />

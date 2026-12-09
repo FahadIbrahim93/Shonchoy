@@ -177,7 +177,7 @@ function resolveProductionRuntime(target, env, readBuildMarker) {
     marker = readBuildMarker();
   } catch (err) {
     if (err.code !== "ENOENT") {
-      throw new Error("Unable to read Shonchoy Firebase production build marker.");
+      throw new Error("Unable to read Shonchoy Firebase production build marker.", { cause: err });
     }
   }
   const isProductionHosted = target.mode === "hosted" && !target.staging && target.projectId === HOSTED_PROJECT_ID;
@@ -228,7 +228,7 @@ function resolveStagingRuntime(target, env, readBuildMarker) {
     marker = readBuildMarker();
   } catch (err) {
     if (err.code !== "ENOENT") {
-      throw new Error("Unable to read Shonchoy Firebase build marker.");
+      throw new Error("Unable to read Shonchoy Firebase build marker.", { cause: err });
     }
   }
   if (target.mode !== "hosted" || !target.staging) {
@@ -475,7 +475,7 @@ async function restoreLedger(db, uid, raw) {
 // server/httpGuards.ts
 function bucketId(uid, scope, bucket) {
   const raw = `${uid}_${scope}_${bucket}`;
-  return raw.replace(/[^a-zA-Z0-9_\-]/g, "_").slice(0, 700);
+  return raw.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 700);
 }
 function createMemoryRateLimitStore() {
   const hits = /* @__PURE__ */ new Map();
@@ -1032,7 +1032,7 @@ function remapCustomerError(error) {
   if (err && typeof err.code === "string" && err.code.startsWith("shonchoy/customer-")) {
     throw new LedgerError(
       err.code,
-      err.message,
+      err.message ?? "Customer conflict.",
       409,
       err.customerId ? { customerId: err.customerId } : void 0
     );
@@ -1333,12 +1333,11 @@ function createAdminLedgerStore(db) {
         }
         let resolvedCustomerId;
         let resolvedPhone = cleanPhone;
-        let resolvedEmail = cleanEmail;
         let resolvedAddress = cleanAddress;
         if (matchedCustomer) {
           resolvedCustomerId = matchedCustomer.id;
           resolvedPhone = cleanPhone || matchedCustomer.phone;
-          resolvedEmail = cleanEmail || (matchedCustomer.email || "");
+          const resolvedEmail = cleanEmail || (matchedCustomer.email || "");
           resolvedAddress = cleanAddress || matchedCustomer.currentAddress;
           const needsAddressUpdate = Boolean(cleanAddress) && cleanAddress.toLowerCase() !== matchedCustomer.currentAddress.trim().toLowerCase();
           const needsPhoneUpdate = Boolean(cleanPhone) && !matchedCustomer.phone;
@@ -1618,7 +1617,7 @@ function createAdminLedgerStore(db) {
           creditNotesSnap.docs.map((d) => String(d.data().number || ""))
         );
         const counterValue = counterSnap.exists ? safeInt(Number(counterSnap.data()?.value), 0, INVOICE_SEQUENCE_MAX) : 0;
-        let sequence = counterValue > 0 ? counterValue + 1 : storedSequence + 1;
+        const sequence = counterValue > 0 ? counterValue + 1 : storedSequence + 1;
         if (sequence > INVOICE_SEQUENCE_MAX) {
           throw new LedgerError(
             "shonchoy/invalid-request",
@@ -1644,7 +1643,7 @@ function createAdminLedgerStore(db) {
         }
         const inventory = /* @__PURE__ */ new Map();
         const movementSeeded = /* @__PURE__ */ new Map();
-        for (const [itemId, restore] of restoreByItem) {
+        for (const itemId of restoreByItem.keys()) {
           const itemSnap = await tx.get(db.collection("items").doc(itemId));
           const item2 = requireOwnerDoc(
             itemSnap,
@@ -1989,7 +1988,7 @@ function createAdminLedgerStore(db) {
           collected,
           toMethodCents(
             sumCollectedByMethod(
-              docs.map((d) => paymentFromRecord(d.id, d.data()))
+              docs.map((d) => paymentFromRecord(d.id, d.data() ?? {}))
             )
           )
         );
@@ -1999,7 +1998,7 @@ function createAdminLedgerStore(db) {
           refunded,
           toMethodCents(
             sumRefundedByMethod(
-              docs.map((d) => creditNoteFromRecord(d.id, d.data()))
+              docs.map((d) => creditNoteFromRecord(d.id, d.data() ?? {}))
             )
           )
         );

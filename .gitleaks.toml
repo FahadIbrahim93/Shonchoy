@@ -1,0 +1,34 @@
+# gitleaks v8 configuration. Extends the default rule set; the allowlists below
+# only cover findings that were audited and are not secrets.
+[extend]
+useDefault = true
+
+# Google documents Firebase web API keys as non-secret identifiers: access is
+# constrained by Firestore rules and App Check, not by hiding the key. This file
+# is the authoritative public web config and is inlined into the generated
+# api/index.js bundle.
+[[allowlists]]
+description = "Public Firebase web config (not a secret)"
+targetRules = ["gcp-api-key", "generic-api-key"]
+paths = [
+  '''(^|/)firebase-applet-config\.json$''',
+  '''(^|/)api/index\.js$''',
+]
+
+# The bundle contains a service-account guard that compares against the PEM
+# header text, so the literal header can appear without any key material.
+[[allowlists]]
+description = "PEM header literal in the Admin credential guard"
+targetRules = ["private-key"]
+paths = [
+  '''(^|/)api/index\.js$''',
+]
+regexes = ['''^-----BEGIN PRIVATE KEY-----$''']
+
+# The example env file only carries empty placeholders by design.
+[[allowlists]]
+description = "Placeholder keys in the example env file"
+targetRules = ["generic-api-key"]
+paths = [
+  '''(^|/)\.env\.example$''',
+]

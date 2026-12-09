@@ -148,3 +148,46 @@ Branch `chore/phase0-verify-gate`. Code commit `b5aa79c`, no push, no PR.
 - On `b5aa79c`: `npm run verify` passed (tsc, rules lint, 90 unit tests, Vite build, Vercel bundle drift, production smoke); `scripts/test-firestore-ci.sh` passed all 11 files on fresh pinned emulators (exit 0); Auth-token suite passed with the Auth emulator; Playwright e2e passed 3 of 3. Synthetic fixtures and loopback emulators only.
 - Known residual: the all-time collected/by-method cards in `PaymentsView` still derive from the capped listener, so they can under-report on very long histories; a correct fix needs maintained aggregates. One intermediate full-suite run hit the documented Windows emulator-internal `INVALID_ARGUMENT: Transaction is invalid or closed` in `owner-ledger` and `server-ledger`; both passed alone and in the final full run (ubuntu CI is authoritative).
 - An untracked `.vercel/` (local CLI link metadata, staging project id) was gitignored, not committed.
+
+## Server all-time collections on `de2871d`, 8 December 2026 (Asia/Dhaka)
+
+Branch `chore/phase0-verify-gate`. Code commit `de2871d`, no push, no PR.
+
+- The Payments all-time cards (collected / refunded / net, per method) summed the newest 400 listener rows, so a longer history under-reported money. New `GET /api/v1/ledger/reports/collections` walks the owner's full `payments` and `creditNotes` history in 1,000-doc pages and returns the existing `CollectionSummary`; the refund rule stays in `services/paymentCollections.ts` and the server assembles totals with the same cent math through `collectionSummaryFromCents`.
+- `PaymentsView` now fetches that summary with loading, error + retry states and no longer receives `creditNotes`; the visible history list keeps its documented 400-row window.
+- Tests: `tests/collections-server.integration.mjs` seeds 1,208 payments across two Dhaka days (above the 400-row window and beyond one server page) plus pending/failed/needs-review/other-owner noise and 3 credit notes, asserting exact per-method totals and an empty shop; `tests/auth-token.integration.mjs` covers the anonymous 401 and an owner's zero summary; `tests/payment-collections.test.mjs` pins cents-assembler parity and the screen's server-driven render; `e2e/auth.spec.ts` adds a browser test that signs in, skips onboarding, opens Payments, and sees the server totals and day-end report.
+- On `de2871d`: `npm run verify` passed (tsc, rules lint, 91 unit tests, Vite build, Vercel bundle drift, production smoke); the 12-file `scripts/test-firestore-ci.sh` run passed 11 files first time, `server-ledger` hit the documented Windows emulator-internal `INVALID_ARGUMENT: Transaction is invalid or closed` and passed alone afterwards (104 s); Auth-token suite passed 1 of 1; Playwright e2e passed 4 of 4. Synthetic fixtures and loopback emulators only.
+
+## TypeScript strict mode on `5f09fb0`, 8 December 2026 (Asia/Dhaka)
+
+Branch `chore/phase0-verify-gate`. Code commit `5f09fb0`, no push, no PR.
+
+- `tsconfig.json` gained `"strict": true`; it had never been enabled. The compiler surfaced 11 errors in 5 files: three recharts tooltip formatters declared a narrower value union than `Formatter`, the e2e error collector had an implicit `any[]`, two Admin-store mapper reads passed a possibly-missing snapshot, one customer-conflict path passed a possibly-missing message, and three client update payloads were `Record<string, unknown>` instead of `UpdateData<DocumentData>`.
+- Fixes keep behavior identical except two Admin reads now default a missing snapshot to `{}` (previously a runtime crash on a deleted-mid-query doc) and a conflict with no message gets the text "Customer conflict.".
+- On `5f09fb0`: `npm run verify` passed (strict tsc, rules lint, 91 unit tests, Vite build, Vercel bundle drift, production smoke) and Playwright e2e passed 4 of 4. Synthetic fixtures and loopback emulators only.
+
+## Secret scanning and chunk budget, 8 December 2026 (Asia/Dhaka)
+
+Branch `chore/phase0-verify-gate`. Code commits `ace435d` (secret scan) and `b2dd1f2` (chunk split), no push, no PR.
+
+- New `secret-scan` CI job checks out full history (`fetch-depth: 0`) and runs gitleaks 8.30.1 from a release archive whose SHA-256 (`551f6fc8…`) is pinned in the workflow, matching the existing emulator-jar pattern. A local run of the same binary scanned all 140 commits and found six historical hits: the public Firebase web key in `firebase-applet-config.json` and the generated `api/index.js`, the PEM header literal in the Admin credential guard, and an empty `GEMINI_API_KEY=` placeholder in `.env.example`. `.gitleaks.toml` allowlists exactly those rule/file pairs with the reason recorded; a re-scan reports no leaks (exit 0). CONTRIBUTING now states findings must be audited before allowlisting.
+- `vite.config.ts` names Firestore, Auth, React and recharts vendor chunks and sets an explicit `chunkSizeWarningLimit: 550`. Build output: entry 295 kB (76 kB gzip), react 224 kB, charts 462 kB, firebase-auth 117 kB, firebase 97 kB, firebase-firestore 509 kB (129 kB gzip — the SDK floor). The 500 kB warning is gone; total bytes are unchanged.
+- On the working tree carrying both commits: `npm run verify` passed (strict tsc, rules lint, 91 unit tests, Vite build, bundle drift, production smoke) and Playwright e2e passed 4 of 4 against the split bundles, covering Google sign-in, the payments view's listener + server reports, and auth-gated writes. Synthetic fixtures and loopback emulators only.
+
+## ESLint for TypeScript on `f3cd806`, 8 December 2026 (Asia/Dhaka)
+
+Branch `chore/phase0-verify-gate`. Code commit `f3cd806`, no push, no PR.
+
+- The gate linted `firestore.rules` only. ESLint 10 with `@eslint/js`, `typescript-eslint` 8.75, `eslint-plugin-react-hooks` 7 and `globals` now lints the whole repo; `npm run lint:ts` runs it and `scripts/verify.mjs` runs `eslint .` in place of the rules-only step. The flat config scopes `js.configs.recommended` to JS/TS extensions and re-applies the Firebase rules config after typescript-eslint so `*.rules` is parsed by the Firebase parser, not the TS one.
+- First full run: 210 problems. 175 were dead import specifiers left behind by the modal split — the four form modals each carried a copied 40–60 specifier preamble. A one-off script that consumes ESLint's own unused-name list removed exactly those specifiers (formatting preserved); `tsc --noEmit` confirms nothing used was dropped. Real fixes: `useServerLedger` renamed to `serverLedgerEnabled` (a non-hook named like a hook produced 10 `rules-of-hooks` errors), a dead initializer in the customer match path, a `let` that is never reassigned in credit-note numbering, `{ cause }` on two build-marker errors, an unnecessary regex escape, and a control-character regex replaced with a code-point check.
+- The React Compiler-oriented v7 rules (`set-state-in-effect`, `purity`, `preserve-manual-memoization`) are turned off with a written rationale: the codebase intentionally sets state after await in loading effects and derives dates at render. `rules-of-hooks` and `exhaustive-deps` stay on; the one deliberate exemption (the store subscription must not re-subscribe on a language toggle) carries a targeted disable comment.
+- On `f3cd806`: `npm run verify` passed end to end (strict tsc, `eslint .` clean, 91 unit tests, Vite build, Vercel bundle drift after committing the regenerated `api/index.js`, production smoke) and Playwright e2e passed 4 of 4. Synthetic fixtures and loopback emulators only.
+
+## Coverage floors in verify on `a69eb24`, 8 December 2026 (Asia/Dhaka)
+
+Branch `chore/phase0-verify-gate`. Code commit `a69eb24`, no push, no PR.
+
+- `npm run test:coverage` runs the unit suite with Node 24's built-in V8 coverage and fails below 48% lines / 74% branches / 51% functions; `scripts/verify.mjs` now runs that instead of the plain unit step, so `npm run verify` and CI enforce the floor on every push.
+- Measured on the committed tree: 51.22% lines, 77.93% branches, 54.52% functions. Floors sit a few points under because the raw line number moved 52.9 → 51.2 between two runs (date-dependent branches in forecast/date helpers). The floor is a regression ratchet, not a quality claim: the server paths that unit tests never load (adminStore 5.9%, routes 16.8%) are covered by the emulator suites, which run without coverage collection.
+- A sanity check proved enforcement: `--test-coverage-lines=99` on `tests/money.test.mjs` exits 1 with "96.94% line coverage does not meet threshold of 99%", while the configured floor exits 0.
+- On `a69eb24`: `npm run verify` passed end to end (strict tsc, `eslint .`, 91 unit tests under coverage floors, Vite build, bundle drift, production smoke). Synthetic fixtures only.

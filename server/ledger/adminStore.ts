@@ -33,19 +33,14 @@ import {
 import type { Customer, CustomerAddressEntry, PaymentMethod } from '../../types.ts';
 import { LedgerError, assertNever } from './errors.ts';
 import type {
-  AdjustStockInput,
   AdjustStockResult,
   AdminLedgerStore,
   ArchiveResult,
   AuditAction,
-  CancelInput,
   CancelResult,
-  CreateItemInput,
   CreateItemResult,
   DayEndLedger,
-  PaymentInput,
   PaymentResult,
-  SaleInput,
   SaleResult,
   StockAdjustReason,
   StockMovementKind,
@@ -135,7 +130,7 @@ function remapCustomerError(error: unknown): never {
         | 'shonchoy/customer-phone-conflict'
         | 'shonchoy/customer-email-conflict'
         | 'shonchoy/customer-name-ambiguous',
-      err.message,
+      err.message ?? 'Customer conflict.',
       409,
       err.customerId ? { customerId: err.customerId } : undefined
     );
@@ -541,13 +536,12 @@ export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
 
         let resolvedCustomerId: string;
         let resolvedPhone = cleanPhone;
-        let resolvedEmail = cleanEmail;
         let resolvedAddress = cleanAddress;
 
         if (matchedCustomer) {
           resolvedCustomerId = matchedCustomer.id;
           resolvedPhone = cleanPhone || matchedCustomer.phone;
-          resolvedEmail = cleanEmail || (matchedCustomer.email || '');
+          const resolvedEmail = cleanEmail || (matchedCustomer.email || '');
           resolvedAddress = cleanAddress || matchedCustomer.currentAddress;
 
           const needsAddressUpdate =
@@ -856,7 +850,7 @@ export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
         const counterValue = counterSnap.exists
           ? safeInt(Number(counterSnap.data()?.value), 0, INVOICE_SEQUENCE_MAX)
           : 0;
-        let sequence = counterValue > 0 ? counterValue + 1 : storedSequence + 1;
+        const sequence = counterValue > 0 ? counterValue + 1 : storedSequence + 1;
         if (sequence > INVOICE_SEQUENCE_MAX) {
           throw new LedgerError(
             'shonchoy/invalid-request',
@@ -884,7 +878,7 @@ export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
 
         const inventory = new Map<string, number>();
         const movementSeeded = new Map<string, boolean>();
-        for (const [itemId, restore] of restoreByItem) {
+        for (const itemId of restoreByItem.keys()) {
           const itemSnap = await tx.get(db.collection('items').doc(itemId));
           const item = requireOwnerDoc(
             itemSnap,
@@ -1253,7 +1247,7 @@ export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
           collected,
           toMethodCents(
             sumCollectedByMethod(
-              docs.map((d) => paymentFromRecord(d.id, d.data()))
+              docs.map((d) => paymentFromRecord(d.id, d.data() ?? {}))
             )
           )
         );
@@ -1263,7 +1257,7 @@ export function createAdminLedgerStore(db: Firestore): AdminLedgerStore {
           refunded,
           toMethodCents(
             sumRefundedByMethod(
-              docs.map((d) => creditNoteFromRecord(d.id, d.data()))
+              docs.map((d) => creditNoteFromRecord(d.id, d.data() ?? {}))
             )
           )
         );

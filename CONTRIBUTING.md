@@ -8,7 +8,7 @@
 
 ## Verification gate
 
-1. Use Node.js 24 and Java 21 to match [Engineering checks](.github/workflows/engineering.yml). Run `npm ci` and `npm run verify` for type checks, rules lint, unit tests, the build, and production startup smoke.
+1. Use Node.js 24 and Java 21 to match [Engineering checks](.github/workflows/engineering.yml). Run `npm ci` and `npm run verify` for type checks, rules lint, unit tests, the build, and production startup smoke. The workflow also scans the full git history with a pinned gitleaks binary; fix a finding, and only add it to [`.gitleaks.toml`](.gitleaks.toml) after an audit with the reason recorded, since history cannot be rewritten here.
 2. For CI-equivalent integration checks, use the loopback Firestore emulator and the version and SHA-256 checksum pinned in the workflow. With the verified jar and a new output directory, run:
 
    ```sh

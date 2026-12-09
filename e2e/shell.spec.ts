@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('unauthenticated shell renders the sign-in gate on / and a deep link', async ({ page }) => {
-  const pageErrors = [];
+  const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
 
   await page.goto('/');

@@ -151,7 +151,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 tickFormatter={(v: number) => `৳${Math.round(v / 1000)}k`}
               />
               <Tooltip
-                formatter={(value: number | string | undefined) =>
+                formatter={(value) =>
                   typeof value === 'number' ? formatBDT(value) : ''
                 }
                 contentStyle={{

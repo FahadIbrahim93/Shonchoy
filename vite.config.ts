@@ -27,12 +27,28 @@ export default defineConfig(({ mode }) => {
   return {
     define,
     build: {
+      // Explicit budget: vendor splits keep every chunk under this except the
+      // Firestore SDK (509 kB raw / ~129 kB gzip), which ships as one module
+      // and cannot be split further without deferring Firestore altogether.
+      chunkSizeWarningLimit: 550,
       rollupOptions: {
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return;
+            // Firebase is the largest dependency; separating Firestore from Auth
+            // keeps every vendor chunk under the 500 kB warning and lets a
+            // Firestore-only change reuse the cached Auth chunk.
+            if (id.includes('/@firebase/firestore') || id.includes('/firebase/firestore')) {
+              return 'firebase-firestore';
+            }
+            if (id.includes('/@firebase/auth') || id.includes('/firebase/auth')) {
+              return 'firebase-auth';
+            }
             if (id.includes('firebase') || id.includes('@firebase')) return 'firebase';
-            if (id.includes('recharts')) return 'charts';
+            if (id.includes('recharts') || id.includes('/d3-')) return 'charts';
+            if (id.includes('/react-dom/') || id.includes('/react/') || id.includes('/scheduler/')) {
+              return 'react';
+            }
           },
         },
       },

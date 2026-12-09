@@ -439,7 +439,9 @@ export function hasNonAsciiInvoiceText(
     invoice.customerAddress,
     ...invoice.items.map((it) => it.name),
   ];
-  return fields.some((val) => typeof val === 'string' && /[^\x00-\x7F]/.test(val));
+  return fields.some(
+    (val) => typeof val === 'string' && [...val].some((ch) => ch.charCodeAt(0) > 0x7f)
+  );
 }
 
 export function triggerPdfBytesDownload(

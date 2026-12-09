@@ -22,7 +22,9 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type DocumentData,
   type Unsubscribe,
+  type UpdateData,
 } from 'firebase/firestore';
 import type {
   BrandAccent,
@@ -58,7 +60,7 @@ export const OPEN_INVOICE_LIMIT = 200;
  * write branches below exist only for the unit suite (SHONCHOY_CLIENT_LEDGER=1);
  * production has one write path, and firestore.rules deny the client writes.
  */
-function useServerLedger(): boolean {
+function serverLedgerEnabled(): boolean {
   return process.env.SHONCHOY_CLIENT_LEDGER !== '1';
 }
 
@@ -601,7 +603,7 @@ export async function updateUserBusinessProfile(
   >
 ): Promise<void> {
   const path = `users/${uid}`;
-  const payload: Record<string, unknown> = {
+  const payload: UpdateData<DocumentData> = {
     updatedAt: serverTimestamp(),
   };
 
@@ -757,7 +759,7 @@ export async function importInventoryItemsBatch(
     };
 
     try {
-      if (useServerLedger()) {
+      if (serverLedgerEnabled()) {
         // One server call per row, keyed by the SKU: a retried import replays
         // the rows it already created instead of creating them twice (C6).
         // firestore.rules deny client item create, so this must go through ledgerApi.
@@ -797,7 +799,7 @@ export async function importInventoryItemsBatch(
         skipped.push({ reason, row: rowNumber, sku: cleanSku });
         continue;
       }
-      if (!useServerLedger()) {
+      if (!serverLedgerEnabled()) {
         handleFirestoreError(error, OperationType.WRITE, 'items (sheet import)');
       }
       throw error;
@@ -917,7 +919,7 @@ export async function createInventoryItem(
     throw new Error('An inventory item with this SKU already exists.');
   }
 
-  if (useServerLedger()) {
+  if (serverLedgerEnabled()) {
     await ledgerApi.createItem({
       requestId: crypto.randomUUID(),
       name: cleanName,
@@ -966,7 +968,7 @@ export async function updateInventoryItem(
     (k) => body[k as keyof typeof body] !== undefined
   );
 
-  if (useServerLedger() && body.quantity !== undefined) {
+  if (serverLedgerEnabled() && body.quantity !== undefined) {
     const snap = await getDocFromServer(ref);
     if (!snap.exists()) {
       throw new Error('Inventory item no longer exists.');
@@ -983,7 +985,7 @@ export async function updateInventoryItem(
       });
     }
     // Non-quantity fields still update through the client until rules lock metadata.
-    const meta: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    const meta: UpdateData<DocumentData> = { updatedAt: serverTimestamp() };
     let hasMeta = false;
     if (body.name !== undefined) {
       const cleanName = body.name.trim().slice(0, 160);
@@ -1025,7 +1027,7 @@ export async function updateInventoryItem(
     return;
   }
 
-  const updates: Record<string, unknown> = {
+  const updates: UpdateData<DocumentData> = {
     updatedAt: serverTimestamp(),
   };
   if (body.name !== undefined) {
@@ -1054,7 +1056,7 @@ export async function updateInventoryItem(
 }
 
 export async function deleteInventoryItem(itemId: string): Promise<void> {
-  if (useServerLedger()) {
+  if (serverLedgerEnabled()) {
     await ledgerApi.archiveItem(itemId, { requestId: crypto.randomUUID() });
     return;
   }
@@ -1172,7 +1174,7 @@ export async function updateCustomerRecord(
 }
 
 export async function deleteCustomerRecord(customerId: string): Promise<void> {
-  if (useServerLedger()) {
+  if (serverLedgerEnabled()) {
     await ledgerApi.archiveCustomer(customerId, { requestId: crypto.randomUUID() });
     return;
   }
@@ -1208,7 +1210,7 @@ export async function createInvoiceAtomic(
     expectedTotal?: number;
   }
 ): Promise<Invoice> {
-  if (useServerLedger()) {
+  if (serverLedgerEnabled()) {
     const requestId = (body.requestId || '').trim() || crypto.randomUUID();
     const result = await ledgerApi.createSale({
       requestId,
@@ -1517,7 +1519,7 @@ export async function cancelInvoiceAtomic(
     refundMethod?: PaymentMethod;
   }
 ): Promise<void> {
-  if (useServerLedger()) {
+  if (serverLedgerEnabled()) {
     const collectedPoisha =
       Math.round((invoice.amountPaid ?? 0) * 100) ||
       (invoice.paid ? Math.round(invoice.total * 100) : 0) ||
@@ -1626,7 +1628,7 @@ export async function recordPaymentAtomic(
     amount: number;
   }
 ): Promise<void> {
-  if (useServerLedger()) {
+  if (serverLedgerEnabled()) {
     await ledgerApi.recordPayment({
       invoiceId: body.invoiceId,
       method: body.method,
