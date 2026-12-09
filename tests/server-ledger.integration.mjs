@@ -138,6 +138,50 @@ test('server ledger: concurrent stock race, payment retry, cancel, keys, and cou
     (err) => isLedgerError(err) && err.code === 'shonchoy/payment-exceeds-due'
   );
 
+  // Two clerks settling the same invoice at once: the transaction must let
+  // exactly one full payment in and reject the other as over-due.
+  const doubleShop = adminDb('double-pay');
+  const ownerD = `owner-d-${crypto.randomUUID()}`;
+  await doubleShop.db.doc(`users/${ownerD}`).set({ invoicePrefix: 'INV-2026' });
+  const itemD = await seedLegacyItem(doubleShop.db, ownerD, {
+    name: 'Double widget',
+    sku: 'DW-1',
+    quantity: 10,
+    price: 75,
+  });
+  const saleD = await doubleShop.store.createSale(ownerD, {
+    requestId: 'double-pay-sale',
+    customerName: 'Double payer',
+    items: [{ itemId: itemD, quantity: 2 }],
+    paid: false,
+  });
+  assert.equal(saleD.total, 150);
+  const doubleRace = await Promise.allSettled([
+    doubleShop.store.recordPayment(ownerD, {
+      invoiceId: saleD.invoiceId,
+      method: 'cash',
+      transactionId: 'CASH-D1',
+      amount: 150,
+    }),
+    doubleShop.store.recordPayment(ownerD, {
+      invoiceId: saleD.invoiceId,
+      method: 'cash',
+      transactionId: 'CASH-D2',
+      amount: 150,
+    }),
+  ]);
+  const paidWins = doubleRace.filter((r) => r.status === 'fulfilled');
+  const paidLosses = doubleRace.filter((r) => r.status === 'rejected');
+  assert.equal(paidWins.length, 1);
+  assert.equal(paidLosses.length, 1);
+  assert.ok(isLedgerError(paidLosses[0].reason));
+  assert.equal(paidLosses[0].reason.code, 'shonchoy/invoice-settled');
+  const dSnap = await shopSnapshot(doubleShop.db, ownerD);
+  assert.equal(dSnap.invoices[0].paid, true);
+  assert.equal(dSnap.invoices[0].amountPaid, 150);
+  assert.equal(dSnap.payments.length, 1);
+  assert.deepEqual(checkShopInvariants(dSnap), []);
+
   const cancelUnpaidShop = adminDb('cancel-unpaid');
   const ownerU = `owner-u-${crypto.randomUUID()}`;
   await cancelUnpaidShop.db.doc(`users/${ownerU}`).set({ invoicePrefix: 'INV-2026' });
