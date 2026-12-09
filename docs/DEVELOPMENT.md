@@ -29,7 +29,11 @@ npm ci
 npm run verify
 ```
 
-This runs TypeScript, Firestore rules lint, unit tests, Vite build, and a local **Express** smoke. The smoke checks home, a fresh app-route request and an unauthenticated restore rejection. It does not sign in or connect to a live ledger. `npm run preview` is only Vite static output; it cannot verify server endpoints.
+This runs strict TypeScript, `eslint .` over the app, server, scripts and `firestore.rules`, the unit suite with enforced coverage floors (52 lines / 79 branches / 58 functions), the Vite build, a 550 kB per-JS-chunk bundle budget, the generated Vercel API bundle plus a drift check on `api/index.js`, and a local **Express** smoke. The smoke checks home, a fresh app-route request and an unauthenticated restore rejection. It does not sign in or connect to a live ledger. `npm run preview` is only Vite static output; it cannot verify server endpoints.
+
+The scripts are named by target, which is easy to misread: `npm run lint` is the `tsc --noEmit` check and `npm run lint:ts` runs ESLint. CI additionally scans the full git history with pinned gitleaks and runs the Firestore and Auth emulator suites; those are not part of `npm run verify`.
+
+The unit runner executes every `tests/*.test.mjs` file concurrently and some files spawn a real Vite build or a production `server.ts` child. On a loaded Windows machine the production-guard spawn can exceed its 20 s timeout. If that happens, rerun the file alone (`node --test tests/production-firebase.test.mjs`) to tell a load stall from a real startup failure, record both outcomes, and treat ubuntu CI as authoritative.
 
 To run the Firestore suites the same way as [CI](../.github/workflows/engineering.yml), free port 8713 first. The script runs each test file once against a fresh emulator using the checked-in rules. It preserves the concurrent clients within a file and the logs for failures.
 
@@ -43,6 +47,16 @@ echo "9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d  $jar" | 
 ```
 
 `npm run test:emulator` is the integration manifest with a caller-managed emulator, not the isolated CI launcher. Do not treat a shared-emulator rerun as a replacement for failed CI. Record the exact revision and distinguish local, CI, and hosted evidence.
+
+## Run the browser suite
+
+```bash
+npm run test:e2e
+```
+
+`scripts/e2e-stack.mjs` starts the whole loopback stack for Playwright: the app on 3100, Firestore on 8080, the Auth emulator on 9099 and a readiness gate on 3199, using the same pinned emulator jar and the browsers installed under `node_modules`. If 8080 or 9099 is already held, stop the stray emulator first; the stack fails instead of reusing it.
+
+The specs in `e2e/` use synthetic fixtures only. Sign-in goes through the Auth emulator's synthetic accounts, Google API calls are intercepted with `page.route()` mocks, and there is no hosted Google or Firestore traffic. A mocked Google response proves the UI path, not the live integration; record it as such.
 
 ## Code map
 

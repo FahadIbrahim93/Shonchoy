@@ -8,6 +8,7 @@ const steps = [
   ['Lint (ESLint: TypeScript + Firestore rules)', process.execPath, ['node_modules/eslint/bin/eslint.js', '.']],
   ['Unit tests + coverage floors', process.execPath, ['scripts/run-tests.mjs', '--coverage']],
   ['Vite build', process.execPath, ['node_modules/vite/bin/vite.js', 'build']],
+  ['Bundle budget (550 kB per JS chunk)', process.execPath, ['scripts/check-bundle-budget.mjs']],
   ['Bundle Vercel API', process.execPath, ['scripts/bundle-vercel-api.mjs']],
   ['Build drift check (api/index.js)', 'git', ['diff', '--exit-code', '--', 'api/index.js']],
   ['Production smoke', process.execPath, ['scripts/smoke-production.mjs']],
