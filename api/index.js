@@ -2353,8 +2353,7 @@ function mountLedgerRoutes(deps) {
   );
   app2.get(
     "/api/v1/ledger/reports/day-end",
-    requireAuth,
-    requireVerifiedOwner,
+    ...gate(limiters.report),
     wrap(
       "/api/v1/ledger/reports/day-end",
       () => void 0,
@@ -2370,8 +2369,7 @@ function mountLedgerRoutes(deps) {
   );
   app2.get(
     "/api/v1/ledger/reports/collections",
-    requireAuth,
-    requireVerifiedOwner,
+    ...gate(limiters.report),
     wrap(
       "/api/v1/ledger/reports/collections",
       () => void 0,
@@ -2554,7 +2552,9 @@ async function createApp(options = {}) {
       sale: perOwner(6e4, 120, "sale", "fail-open"),
       payment: perOwner(6e4, 120, "payment", "fail-open"),
       correction: perOwner(6e4, 60, "correction", "fail-open"),
-      itemCreate: perOwner(10 * 6e4, 300, "item-create", "fail-open")
+      itemCreate: perOwner(10 * 6e4, 300, "item-create", "fail-open"),
+      // Both reports walk the owner's full history, so they share one bucket.
+      report: perOwner(6e4, 60, "report", "fail-open")
     }
   });
   const advisorEnabled = env.SHONCHOY_ENABLE_ADVISOR === "1";

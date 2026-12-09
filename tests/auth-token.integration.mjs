@@ -228,3 +228,47 @@ test('Auth emulator tokens: valid sale, 401/403 cases, and cross-owner not-found
   assert.deepEqual(collections.refundedByMethod, { cash: 0, bkash: 0, nagad: 0 });
   assert.equal(collections.netTotal, 0);
 });
+
+test('report endpoints share a per-owner rate limit', async (t) => {
+  const adminApp = initializeApp({ projectId }, `report-limit-${crypto.randomUUID()}`);
+  const adminAuth = getAuth(adminApp);
+  const database = getFirestore(adminApp);
+  const expressApp = await createApp({
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      FIRESTORE_EMULATOR_HOST: firestoreHost,
+      FIREBASE_AUTH_EMULATOR_HOST: authHost,
+    },
+    adminApp,
+    adminAuth,
+    database,
+    rateLimitStore: createMemoryRateLimitStore(),
+    serveSpa: false,
+  });
+  const http = await listen(expressApp);
+  t.after(async () => {
+    await http.close();
+    await deleteApp(adminApp).catch(() => undefined);
+  });
+
+  const owner = await createVerifiedUser(
+    `limit-${crypto.randomUUID()}@shonchoy.test`,
+    'synthetic-pass-limit'
+  );
+  const headers = { authorization: `Bearer ${owner.idToken}` };
+  const collectionsUrl = `${http.url}/api/v1/ledger/reports/collections`;
+  for (let call = 1; call <= 60; call += 1) {
+    const allowed = await fetch(collectionsUrl, { headers });
+    assert.equal(allowed.status, 200, `collections call ${call}`);
+  }
+
+  // The second report route shares the same bucket, so it is refused too.
+  const refused = await fetch(
+    `${http.url}/api/v1/ledger/reports/day-end?day=${dhakaDay(new Date())}`,
+    { headers }
+  );
+  assert.equal(refused.status, 429);
+  assert.equal((await refused.json()).code, 'shonchoy/rate-limited');
+  assert.ok(refused.headers.get('retry-after'));
+});
