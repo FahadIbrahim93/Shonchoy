@@ -128,8 +128,8 @@ function initFirebase(env: NodeJS.ProcessEnv): {
         { projectId: target.projectId, credential: cert(staging) },
         'shonchoy-staging'
       );
-    } catch {
-      throw new Error('Unable to initialize Firebase Admin with the dedicated staging service account.');
+    } catch (cause) {
+      throw new Error('Unable to initialize Firebase Admin with the dedicated staging service account.', { cause });
     }
   } else if (production) {
     try {
@@ -137,8 +137,8 @@ function initFirebase(env: NodeJS.ProcessEnv): {
         { projectId: target.projectId, credential: cert(production) },
         'shonchoy-production'
       );
-    } catch {
-      throw new Error('Unable to initialize Firebase Admin with the dedicated production service account.');
+    } catch (cause) {
+      throw new Error('Unable to initialize Firebase Admin with the dedicated production service account.', { cause });
     }
   } else {
     adminApp = getApps().length ? getApp() : initializeApp({ projectId: target.projectId });
@@ -200,7 +200,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Express
       authReq.user = await boot.adminAuth.verifyIdToken(token);
       return next();
     } catch (err) {
-      console.error('Firebase ID token verification failed:', err);
+      const code =
+        typeof (err as { code?: unknown }).code === 'string'
+          ? (err as { code: string }).code
+          : 'auth/unknown';
+      console.warn(`Firebase ID token verification failed (${code}).`);
       return res.status(401).json({ error: 'Unauthorized: Invalid or expired session.' });
     }
   };

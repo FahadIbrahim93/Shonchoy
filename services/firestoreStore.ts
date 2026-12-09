@@ -50,13 +50,12 @@ export const LIVE_LEDGER_LIMIT = 400;
 export const OPEN_INVOICE_LIMIT = 200;
 
 /**
- * Signed-in browser sessions use the Admin ledger API.
- * Unit tests set SHONCHOY_CLIENT_LEDGER=1 to exercise the temporary client
- * helpers (e.g. deleteInvoiceWithoutPayments) without a live Express server.
+ * Every browser write goes through the Admin ledger API. The client-side
+ * write branches below exist only for the unit suite (SHONCHOY_CLIENT_LEDGER=1);
+ * production has one write path, and firestore.rules deny the client writes.
  */
 function useServerLedger(): boolean {
-  if (process.env.SHONCHOY_CLIENT_LEDGER === '1') return false;
-  return Boolean(auth.currentUser);
+  return process.env.SHONCHOY_CLIENT_LEDGER !== '1';
 }
 
 bindLedgerAuth(async () => {

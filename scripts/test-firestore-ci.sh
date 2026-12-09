@@ -34,11 +34,37 @@ files="$(node --input-type=module -e '
 # produce malformed Listen frames; do not share one server across test files.
 emulator_pid=""
 stop_emulator() {
-  if [[ -n "$emulator_pid" ]]; then
-    kill "$emulator_pid" 2>/dev/null || true
-    wait "$emulator_pid" 2>/dev/null || true
-    emulator_pid=""
+  if [[ -z "$emulator_pid" ]]; then
+    return
   fi
+  if [[ "${OS:-}" == "Windows_NT" ]]; then
+    # $! is an MSYS pid; taskkill needs the Windows pid (which owns the JVM child).
+    local winpid=""
+    winpid="$(cat "/proc/$emulator_pid/winpid" 2>/dev/null || true)"
+    taskkill //PID "${winpid:-$emulator_pid}" //T //F >/dev/null 2>&1 || true
+  else
+    kill "$emulator_pid" 2>/dev/null || true
+  fi
+  for _ in $(seq 1 50); do
+    kill -0 "$emulator_pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  if kill -0 "$emulator_pid" 2>/dev/null; then
+    kill -9 "$emulator_pid" 2>/dev/null || true
+  fi
+  if ! kill -0 "$emulator_pid" 2>/dev/null; then
+    wait "$emulator_pid" 2>/dev/null || true
+  fi
+  emulator_pid=""
+  # A stale emulator would silently serve the next file, so require the port gone.
+  for _ in $(seq 1 30); do
+    if ! curl --silent --output /dev/null --max-time 1 "http://$FIRESTORE_EMULATOR_HOST/"; then
+      return
+    fi
+    sleep 0.2
+  done
+  echo "Emulator still listening on $FIRESTORE_EMULATOR_HOST after stop." >&2
+  exit 1
 }
 trap stop_emulator EXIT
 

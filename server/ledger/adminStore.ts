@@ -7,7 +7,7 @@ import {
   type Firestore,
   type Transaction,
 } from 'firebase-admin/firestore';
-import { computeInvoiceTotals, duePoisha } from '../../domain/invoiceMath.ts';
+import { collectedTaka, computeInvoiceTotals, duePoisha } from '../../domain/invoiceMath.ts';
 import { fromPoisha, toPoisha } from '../../domain/money.ts';
 import {
   invoiceRequestKey,
@@ -108,11 +108,6 @@ function customerFromSnap(id: string, data: DocumentData): Customer {
     createdAt: String(data.createdAt || ''),
     updatedAt: String(data.updatedAt || ''),
   };
-}
-
-function collectedTaka(invoice: DocumentData): number {
-  if (typeof invoice.amountPaid === 'number') return invoice.amountPaid;
-  return invoice.paid ? Number(invoice.total || 0) : 0;
 }
 
 function remapCustomerError(error: unknown): never {

@@ -61,3 +61,15 @@ export function computeInvoiceTotals(
 export function duePoisha(totalTaka: number, amountPaidTaka: number): number {
   return Math.max(0, toPoisha(totalTaka) - toPoisha(amountPaidTaka));
 }
+
+export type CollectedSource = {
+  amountPaid?: number;
+  paid?: boolean;
+  total?: number;
+};
+
+/** Collected Taka, tolerating legacy rows that predate amountPaid. */
+export function collectedTaka(invoice: CollectedSource): number {
+  if (typeof invoice.amountPaid === 'number') return invoice.amountPaid;
+  return invoice.paid ? Number(invoice.total || 0) : 0;
+}

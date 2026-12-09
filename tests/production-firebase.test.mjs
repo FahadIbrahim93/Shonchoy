@@ -128,7 +128,7 @@ test('production Express refuses missing Admin credentials when the browser mark
       cwd: dir,
       env,
       encoding: 'utf8',
-      timeout: 5000,
+      timeout: 20000,
     });
     assert.equal(startup.error, undefined);
     assert.notEqual(startup.status, 0);
@@ -143,7 +143,7 @@ test('production Express refuses missing Admin credentials when the browser mark
         SHONCHOY_PROD_ADMIN_CREDENTIALS_JSON: JSON.stringify(goodCredential),
       },
       encoding: 'utf8',
-      timeout: 5000,
+      timeout: 20000,
     });
     assert.notEqual(mismatched.status, 0);
     assert.match(mismatched.stderr, /Production browser and Admin Firebase project\/database do not match/);

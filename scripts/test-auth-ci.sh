@@ -17,17 +17,36 @@ mkdir -p "$out"
 
 firestore_pid=""
 auth_pid=""
+stop_process() {
+  local pid="$1"
+  if [[ -z "$pid" ]]; then
+    return
+  fi
+  if [[ "${OS:-}" == "Windows_NT" ]]; then
+    # $! is an MSYS pid; taskkill needs the Windows pid (which owns the child tree).
+    local winpid=""
+    winpid="$(cat "/proc/$pid/winpid" 2>/dev/null || true)"
+    taskkill //PID "${winpid:-$pid}" //T //F >/dev/null 2>&1 || true
+  else
+    kill "$pid" 2>/dev/null || true
+  fi
+  for _ in $(seq 1 50); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -9 "$pid" 2>/dev/null || true
+  fi
+  if ! kill -0 "$pid" 2>/dev/null; then
+    wait "$pid" 2>/dev/null || true
+  fi
+}
+
 stop_all() {
-  if [[ -n "$firestore_pid" ]]; then
-    kill "$firestore_pid" 2>/dev/null || true
-    wait "$firestore_pid" 2>/dev/null || true
-    firestore_pid=""
-  fi
-  if [[ -n "$auth_pid" ]]; then
-    kill "$auth_pid" 2>/dev/null || true
-    wait "$auth_pid" 2>/dev/null || true
-    auth_pid=""
-  fi
+  stop_process "$firestore_pid"
+  firestore_pid=""
+  stop_process "$auth_pid"
+  auth_pid=""
 }
 trap stop_all EXIT
 

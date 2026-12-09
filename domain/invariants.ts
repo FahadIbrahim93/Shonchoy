@@ -1,4 +1,4 @@
-import { computeInvoiceTotals, duePoisha } from './invoiceMath.ts';
+import { collectedTaka, computeInvoiceTotals, duePoisha } from './invoiceMath.ts';
 import { toPoisha } from './money.ts';
 
 export type InvariantInvoice = {
@@ -74,11 +74,6 @@ function movementKindRank(kind: string | undefined): number {
     default:
       return 2;
   }
-}
-
-function collectedTaka(invoice: InvariantInvoice): number {
-  if (typeof invoice.amountPaid === 'number') return invoice.amountPaid;
-  return invoice.paid ? Number(invoice.total || 0) : 0;
 }
 
 /**

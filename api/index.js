@@ -427,6 +427,12 @@ async function restoreLedger(db, uid, raw) {
   });
   if (new Set(writes.map((w) => w.path)).size !== writes.length)
     throw new RestoreConflict("The backup contains duplicate record or payment identifiers.");
+  const MAX_TRANSACTION_WRITES = 500;
+  if (writes.length + 1 > MAX_TRANSACTION_WRITES) {
+    throw new RestoreConflict(
+      `This backup needs ${writes.length + 1} writes, above Firestore's ${MAX_TRANSACTION_WRITES}-write transaction limit. Split the export or contact support before restoring.`
+    );
+  }
   const fingerprint2 = createHash("sha256").update(JSON.stringify(writes)).digest("hex");
   const receipt = db.doc(`users/${uid}/restores/${fingerprint2}`);
   return db.runTransaction(async (tx) => {
@@ -641,6 +647,10 @@ function computeInvoiceTotals(lines, vatRatePercent = 0) {
 function duePoisha(totalTaka, amountPaidTaka) {
   return Math.max(0, toPoisha(totalTaka) - toPoisha(amountPaidTaka));
 }
+function collectedTaka(invoice2) {
+  if (typeof invoice2.amountPaid === "number") return invoice2.amountPaid;
+  return invoice2.paid ? Number(invoice2.total || 0) : 0;
+}
 
 // domain/ledgerKeys.ts
 import { createHash as createHash2 } from "node:crypto";
@@ -807,10 +817,6 @@ function customerFromSnap(id3, data) {
     createdAt: String(data.createdAt || ""),
     updatedAt: String(data.updatedAt || "")
   };
-}
-function collectedTaka(invoice2) {
-  if (typeof invoice2.amountPaid === "number") return invoice2.amountPaid;
-  return invoice2.paid ? Number(invoice2.total || 0) : 0;
 }
 function remapCustomerError(error) {
   const err = error;
@@ -2108,8 +2114,8 @@ function initFirebase(env) {
         { projectId: target.projectId, credential: cert(staging) },
         "shonchoy-staging"
       );
-    } catch {
-      throw new Error("Unable to initialize Firebase Admin with the dedicated staging service account.");
+    } catch (cause) {
+      throw new Error("Unable to initialize Firebase Admin with the dedicated staging service account.", { cause });
     }
   } else if (production) {
     try {
@@ -2117,8 +2123,8 @@ function initFirebase(env) {
         { projectId: target.projectId, credential: cert(production) },
         "shonchoy-production"
       );
-    } catch {
-      throw new Error("Unable to initialize Firebase Admin with the dedicated production service account.");
+    } catch (cause) {
+      throw new Error("Unable to initialize Firebase Admin with the dedicated production service account.", { cause });
     }
   } else {
     adminApp = getApps().length ? getApp() : initializeApp({ projectId: target.projectId });
@@ -2165,7 +2171,8 @@ async function createApp(options = {}) {
       authReq.user = await boot.adminAuth.verifyIdToken(token);
       return next();
     } catch (err) {
-      console.error("Firebase ID token verification failed:", err);
+      const code = typeof err.code === "string" ? err.code : "auth/unknown";
+      console.warn(`Firebase ID token verification failed (${code}).`);
       return res.status(401).json({ error: "Unauthorized: Invalid or expired session." });
     }
   };
