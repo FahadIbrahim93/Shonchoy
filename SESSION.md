@@ -349,3 +349,11 @@ Branch `fix/cancel-retry` (base `fix/report-rate-limit` at `381402d`, PR #70). N
 - Tests: new `tests/ledger-errors.test.mjs` (honest copy both locales, end-state classification); `quick-sale-phone.test.mjs` and its 390px fixture updated to the new copy; new `e2e/invoice-cancel.spec.ts` — paid quick sale at a unique price, cancel from the Invoices row, row moves to cancelled with no action and no alert, Payments shows refunded `−৳321` and net `৳0`.
 - Evidence on `7303b16`: `tsc --noEmit` and `eslint .` clean; targeted unit files 4/4; full `npm run verify` passed (117 unit tests under coverage floors, build, bundle budget, no drift, smoke); full Playwright suite 14/14 including the new spec (16.1 s). Windows 10.0.26300, Node 24.22.1, Asia/Dhaka.
 - Still open (low): unbounded owner reads inside sale/cancel transactions; cancellation request ids are per attempt, so replay protection is not exercised on retry. Synthetic fixtures and loopback emulators only.
+
+## Unbounded-read finding disposition, 9 December 2026 (Asia/Dhaka)
+
+Branch `fix/cancel-retry`. No product code change in this entry.
+
+- Investigated the last LOW audit finding (owner-wide scans inside sale/cancel transactions at `server/ledger/sale.ts` and `server/ledger/cancel.ts`). The sale scan is deliberate: it picks the next invoice number when the per-shop counter is absent or behind, and `tests/invoice-counter-recovery.integration.mjs` pins that recovery ("a counter behind the ledger skips numbers that already exist": 1001–1003 with counter 1 must yield 1004). Gating the scan on the counter path would regress it.
+- Quota check (Cloud Firestore Native, "Writes and transactions"): standard-edition transactions are bounded by a 10 MiB request size, a 270 s time limit, a 60 s idle expiry and a 20 s lock deadline; no 500-document read cap is documented. The scan is therefore a latency/cost issue for large histories, not a correctness cliff.
+- A bounded redesign needs a schema/product decision (index documents per number, zero-padded numbers for range queries, or a candidate lookup with a lag loop). Recorded as open/low instead of changing money-critical numbering ad hoc.
