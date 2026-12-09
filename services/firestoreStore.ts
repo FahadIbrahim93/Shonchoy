@@ -1,5 +1,4 @@
 import { updateProfile, type User } from 'firebase/auth';
-import { hasRecognizedPaymentFields } from './paymentCollections.ts';
 import {
   IMPORT_ROW_LIMIT,
   type ImportResult,
@@ -20,7 +19,6 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
-  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -43,6 +41,12 @@ import type {
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { resolveInvoiceCustomer } from './customerMatch.ts';
 import { bindLedgerAuth, ledgerApi } from './ledgerApi.ts';
+import {
+  creditNoteFromRecord,
+  invoiceFromRecord,
+  paymentFromRecord,
+  toIsoString,
+} from './ledgerRecords.ts';
 
 /** Live listener window for money history (SCORECARD N3). Unpaid open invoices
  * are merged from a second query so Overview dues stay correct beyond the window. */
@@ -78,24 +82,6 @@ bindLedgerAuth(async () => {
 
 function makeId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID()}`;
-}
-
-function toIsoString(value: unknown, fallbackIso?: string): string {
-  if (value instanceof Timestamp) {
-    return value.toDate().toISOString();
-  }
-  if (
-    value &&
-    typeof value === 'object' &&
-    'toDate' in value &&
-    typeof (value as { toDate: () => Date }).toDate === 'function'
-  ) {
-    return (value as { toDate: () => Date }).toDate().toISOString();
-  }
-  if (typeof value === 'string' && value.trim()) {
-    return value;
-  }
-  return fallbackIso || new Date().toISOString();
 }
 
 function sortByIsoDesc<T>(rows: T[], pickIso: (row: T) => string): T[] {
@@ -156,42 +142,6 @@ async function sha256Hex(value: string): Promise<string> {
   ).join('');
 }
 
-function invoiceFromRecord(id: string, data: Record<string, unknown>): Invoice {
-  const method = String(data.paymentMethod || '');
-  return {
-    id,
-    invoiceNumber: String(data.invoiceNumber || ''),
-    customerId: data.customerId ? String(data.customerId) : undefined,
-    customerName: String(data.customerName || ''),
-    customerPhone: data.customerPhone ? String(data.customerPhone) : undefined,
-    customerAddress: data.customerAddress ? String(data.customerAddress) : undefined,
-    items: Array.isArray(data.items)
-      ? (data.items as Record<string, unknown>[]).map((line) => ({
-          itemId: String(line.itemId || ''),
-          name: String(line.name || ''),
-          sku: String(line.sku || ''),
-          quantity: Number(line.quantity || 0),
-          price: Number(line.price || 0),
-        }))
-      : [],
-    subtotal: Number(data.subtotal || 0),
-    vatRate: Number(data.vatRate || 0),
-    vat: Number(data.vat || 0),
-    total: Number(data.total || 0),
-    paid: Boolean(data.paid),
-    amountPaid: typeof data.amountPaid === 'number' ? data.amountPaid : undefined,
-    paymentMethod:
-      method === 'bkash' || method === 'nagad' || method === 'cash'
-        ? method
-        : undefined,
-    cancelled: data.cancelled === true,
-    cancelledAt: data.cancelledAt ? toIsoString(data.cancelledAt) : undefined,
-    creditNoteNumber: data.creditNoteNumber
-      ? String(data.creditNoteNumber)
-      : undefined,
-    createdAt: toIsoString(data.createdAt),
-  };
-}
 
 function customerFromRecord(id: string, data: Record<string, unknown>): Customer {
   const history: CustomerAddressEntry[] = Array.isArray(data.addressHistory)
@@ -492,23 +442,6 @@ export async function ensureUserProfile(user: User): Promise<void> {
   });
 }
 
-function creditNoteFromRecord(id: string, data: Record<string, unknown>): CreditNote {
-  const method = String(data.refundMethod || '');
-  return {
-    id,
-    number: String(data.number || ''),
-    invoiceId: String(data.invoiceId || ''),
-    invoiceNumber: String(data.invoiceNumber || ''),
-    customerName: String(data.customerName || ''),
-    total: Number(data.total || 0),
-    collected: Number(data.collected || 0),
-    refundMethod:
-      method === 'bkash' || method === 'nagad' || method === 'cash' ? method : null,
-    reason: data.reason ? String(data.reason) : undefined,
-    createdAt: toIsoString(data.createdAt),
-  };
-}
-
 export function subscribeOwnerStore(
   uid: string,
   callbacks: {
@@ -625,30 +558,9 @@ export function subscribeOwnerStore(
       limit(LIVE_LEDGER_LIMIT)
     ),
     (snap) => {
-      const list: Payment[] = snap.docs.map((d) => {
-        const data = d.data();
-        const method = String(data.method || 'cash');
-        const status = String(data.status || 'completed');
-        return {
-          ...(hasRecognizedPaymentFields(data.status, data.method) ? {} : { needsReview: true as const }),
-          id: d.id,
-          invoiceId: String(data.invoiceId || ''),
-          invoiceNumber: String(data.invoiceNumber || ''),
-          customerName: String(data.customerName || ''),
-          method:
-            method === 'bkash' || method === 'nagad' || method === 'cash'
-              ? method
-              : 'cash',
-          transactionId: String(data.transactionId || ''),
-          amount: Number(data.amount || 0),
-          status:
-            status === 'completed' || status === 'pending' || status === 'failed'
-              ? status
-              : 'completed',
-          createdAt: toIsoString(data.createdAt),
-        };
-      });
-      callbacks.onPayments(list);
+      callbacks.onPayments(
+        snap.docs.map((d) => paymentFromRecord(d.id, d.data()))
+      );
     },
     (error) => emitError(error, 'payments')
   );

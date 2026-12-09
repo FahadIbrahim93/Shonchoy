@@ -860,12 +860,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
               )}
 
               {activeView === 'payments' && (
-                <PaymentsView
-                  locale={locale}
-                  invoices={invoices}
-                  payments={payments}
-                  creditNotes={creditNotes}
-                />
+                <PaymentsView locale={locale} payments={payments} />
               )}
 
               {activeView === 'analytics' && (

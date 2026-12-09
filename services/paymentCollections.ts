@@ -56,27 +56,56 @@ export interface CollectionSummary {
   netTotal: number;
 }
 
+export type MethodCents = Record<PaymentMethod, number>;
+
+export function toMethodCents(values: Record<PaymentMethod, number>): MethodCents {
+  return {
+    cash: Math.round(values.cash * 100),
+    bkash: Math.round(values.bkash * 100),
+    nagad: Math.round(values.nagad * 100),
+  };
+}
+
+/** Assemble the summary from money already reduced to integer poisha/cents. */
+export function collectionSummaryFromCents(
+  collected: MethodCents,
+  refunded: MethodCents
+): CollectionSummary {
+  const net: MethodCents = {
+    cash: collected.cash - refunded.cash,
+    bkash: collected.bkash - refunded.bkash,
+    nagad: collected.nagad - refunded.nagad,
+  };
+  const total = (c: MethodCents) => (c.cash + c.bkash + c.nagad) / 100;
+  return {
+    collectedByMethod: {
+      cash: collected.cash / 100,
+      bkash: collected.bkash / 100,
+      nagad: collected.nagad / 100,
+    },
+    refundedByMethod: {
+      cash: refunded.cash / 100,
+      bkash: refunded.bkash / 100,
+      nagad: refunded.nagad / 100,
+    },
+    netByMethod: {
+      cash: net.cash / 100,
+      bkash: net.bkash / 100,
+      nagad: net.nagad / 100,
+    },
+    collectedTotal: total(collected),
+    refundedTotal: total(refunded),
+    netTotal: total(net),
+  };
+}
+
 /** Collections before refunds, refunds, and net, per method and in total. */
 export function summarizeCollections(
   payments: readonly Payment[],
   creditNotes: readonly CreditNote[] = []
 ): CollectionSummary {
-  const collectedByMethod = sumCollectedByMethod(payments);
-  const refundedByMethod = sumRefundedByMethod(creditNotes);
-  const c = (v: number) => Math.round(v * 100);
-  const netByMethod = {
-    cash: (c(collectedByMethod.cash) - c(refundedByMethod.cash)) / 100,
-    bkash: (c(collectedByMethod.bkash) - c(refundedByMethod.bkash)) / 100,
-    nagad: (c(collectedByMethod.nagad) - c(refundedByMethod.nagad)) / 100,
-  };
-  const total = (r: Record<PaymentMethod, number>) =>
-    (c(r.cash) + c(r.bkash) + c(r.nagad)) / 100;
-  return {
-    collectedByMethod,
-    refundedByMethod,
-    netByMethod,
-    collectedTotal: total(collectedByMethod),
-    refundedTotal: total(refundedByMethod),
-    netTotal: total(netByMethod),
-  };
+  return collectionSummaryFromCents(
+    toMethodCents(sumCollectedByMethod(payments)),
+    toMethodCents(sumRefundedByMethod(creditNotes))
+  );
 }

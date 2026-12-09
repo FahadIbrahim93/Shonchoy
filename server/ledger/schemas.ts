@@ -78,9 +78,24 @@ export const archiveBodySchema = z.object({
   requestId,
 });
 
+const calendarDay = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine(
+    (value) =>
+      !Number.isNaN(new Date(`${value}T00:00:00Z`).getTime()) &&
+      new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value,
+    'day must be a real calendar date'
+  );
+
+export const dayEndQuerySchema = z.object({
+  day: calendarDay,
+});
+
 export type SaleBody = z.infer<typeof saleBodySchema>;
 export type PaymentBody = z.infer<typeof paymentBodySchema>;
 export type CancelBody = z.infer<typeof cancelBodySchema>;
 export type StockAdjustBody = z.infer<typeof stockAdjustBodySchema>;
 export type CreateItemBody = z.infer<typeof createItemBodySchema>;
 export type ArchiveBody = z.infer<typeof archiveBodySchema>;
+export type DayEndQuery = z.infer<typeof dayEndQuerySchema>;

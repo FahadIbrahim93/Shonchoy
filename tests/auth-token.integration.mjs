@@ -8,6 +8,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { createApp } from '../server/app.ts';
 import { createMemoryRateLimitStore } from '../server/httpGuards.ts';
+import { dhakaDay } from '../services/dayEndReport.ts';
 
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
@@ -186,4 +187,44 @@ test('Auth emulator tokens: valid sale, 401/403 cases, and cross-owner not-found
     .where('ownerId', '==', ownerB.uid)
     .get();
   assert.equal(invoicesForB.size, 0);
+
+  const reportUrl = `${http.url}/api/v1/ledger/reports/day-end?day=${dhakaDay(new Date())}`;
+  const anonymous = await fetch(reportUrl);
+  assert.equal(anonymous.status, 401);
+
+  const impossibleDay = await fetch(
+    `${http.url}/api/v1/ledger/reports/day-end?day=2026-02-30`,
+    { headers: { authorization: `Bearer ${ownerA.idToken}` } }
+  );
+  assert.equal(impossibleDay.status, 400);
+
+  const ownerReport = await fetch(reportUrl, {
+    headers: { authorization: `Bearer ${ownerA.idToken}` },
+  });
+  assert.equal(ownerReport.status, 200);
+  const report = await ownerReport.json();
+  assert.equal(report.day, dhakaDay(new Date()));
+  assert.equal(report.invoiceCount, 1);
+  assert.equal(report.salesTotal, 25);
+  assert.equal(report.remainingOnDayInvoices, 25);
+
+  const otherReport = await fetch(reportUrl, {
+    headers: { authorization: `Bearer ${ownerB.idToken}` },
+  });
+  assert.equal(otherReport.status, 200);
+  assert.equal((await otherReport.json()).invoiceCount, 0);
+
+  const collectionsUrl = `${http.url}/api/v1/ledger/reports/collections`;
+  const anonymousCollections = await fetch(collectionsUrl);
+  assert.equal(anonymousCollections.status, 401);
+
+  const ownerCollections = await fetch(collectionsUrl, {
+    headers: { authorization: `Bearer ${ownerA.idToken}` },
+  });
+  assert.equal(ownerCollections.status, 200);
+  const collections = await ownerCollections.json();
+  // The unpaid sale above recorded no receipt.
+  assert.deepEqual(collections.collectedByMethod, { cash: 0, bkash: 0, nagad: 0 });
+  assert.deepEqual(collections.refundedByMethod, { cash: 0, bkash: 0, nagad: 0 });
+  assert.equal(collections.netTotal, 0);
 });
