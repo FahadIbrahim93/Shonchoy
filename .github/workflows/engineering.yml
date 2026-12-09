@@ -105,3 +105,12 @@ jobs:
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $tarball" | sha256sum --check
           tar -xzf "$tarball" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" detect --no-banner --redact --source .
+
+  # Aggregate status required by branch protection (context: ci).
+  # Succeeds only when every engineering gate above has passed.
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    needs: [verify, emulator, e2e, secret-scan]
+    steps:
+      - run: echo "All engineering gates passed."
