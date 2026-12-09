@@ -356,7 +356,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenCreate}
-                className="px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700"
+                className="px-4 py-2 text-xs font-medium text-white bg-emerald-700 rounded-lg hover:bg-emerald-800"
               >
                 {t.createFirstInvoice}
               </button>

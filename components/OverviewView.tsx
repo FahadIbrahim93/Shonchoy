@@ -62,7 +62,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
             <span>{t.totalRevenue}</span>
-            <TrendingUp size={15} className="text-emerald-600" />
+            <TrendingUp size={15} className="text-emerald-700" />
           </div>
           <p className="mt-3 text-2xl font-semibold text-slate-900 font-mono tabular-nums">
             {formatBDT(summary.totalRevenue)}
@@ -103,7 +103,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             <span>{t.lowStockAlerts}</span>
             <AlertTriangle
               size={15}
-              className={summary.lowStockCount > 0 ? 'text-red-600' : 'text-emerald-600'}
+              className={summary.lowStockCount > 0 ? 'text-red-600' : 'text-emerald-700'}
             />
           </div>
           <p className="mt-3 text-2xl font-semibold text-slate-900 font-mono tabular-nums">

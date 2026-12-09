@@ -105,13 +105,18 @@ export const BusinessOnboardingModal: React.FC<BusinessOnboardingModalProps> = (
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-xl max-h-[92vh] overflow-y-auto shadow-xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="onboarding-title"
+        className="bg-white border border-slate-200 rounded-xl w-full max-w-xl max-h-[92vh] overflow-y-auto shadow-xl"
+      >
         <div className="px-6 py-5 border-b border-slate-200 flex items-start gap-3">
           <div className="p-2.5 bg-emerald-50 text-emerald-700 rounded-lg shrink-0">
             <Building2 size={20} />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">
+            <h2 id="onboarding-title" className="text-lg font-semibold text-slate-900">
               {t.businessOnboardingTitle}
             </h2>
             <p className="text-xs text-slate-500 mt-1 leading-relaxed">
@@ -129,10 +134,10 @@ export const BusinessOnboardingModal: React.FC<BusinessOnboardingModalProps> = (
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              <label htmlFor="onboarding-owner-name" className="block text-xs font-medium text-slate-600 mb-1.5">
                 {t.ownerDisplayName}
               </label>
-              <input
+              <input id="onboarding-owner-name"
                 type="text"
                 maxLength={160}
                 value={displayName}
@@ -143,10 +148,10 @@ export const BusinessOnboardingModal: React.FC<BusinessOnboardingModalProps> = (
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              <label htmlFor="onboarding-business-name" className="block text-xs font-medium text-slate-600 mb-1.5">
                 {t.businessName} *
               </label>
-              <input
+              <input id="onboarding-business-name"
                 type="text"
                 required
                 maxLength={160}
@@ -160,10 +165,10 @@ export const BusinessOnboardingModal: React.FC<BusinessOnboardingModalProps> = (
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              <label htmlFor="onboarding-business-type" className="block text-xs font-medium text-slate-600 mb-1.5">
                 {t.businessType}
               </label>
-              <select
+              <select id="onboarding-business-type"
                 value={businessType}
                 onChange={(e) => setBusinessType(e.target.value as BusinessType)}
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-emerald-600"
@@ -177,10 +182,10 @@ export const BusinessOnboardingModal: React.FC<BusinessOnboardingModalProps> = (
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              <label htmlFor="onboarding-business-phone" className="block text-xs font-medium text-slate-600 mb-1.5">
                 {t.businessPhone}
               </label>
-              <input
+              <input id="onboarding-business-phone"
                 type="text"
                 maxLength={40}
                 value={businessPhone}
@@ -192,10 +197,10 @@ export const BusinessOnboardingModal: React.FC<BusinessOnboardingModalProps> = (
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1.5">
+            <label htmlFor="onboarding-business-address" className="block text-xs font-medium text-slate-600 mb-1.5">
               {t.businessAddress}
             </label>
-            <input
+            <input id="onboarding-business-address"
               type="text"
               maxLength={300}
               value={businessAddress}
@@ -207,10 +212,10 @@ export const BusinessOnboardingModal: React.FC<BusinessOnboardingModalProps> = (
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              <label htmlFor="onboarding-invoice-prefix" className="block text-xs font-medium text-slate-600 mb-1.5">
                 {t.invoicePrefix}
               </label>
-              <input
+              <input id="onboarding-invoice-prefix"
                 type="text"
                 maxLength={24}
                 value={invoicePrefix}
@@ -221,10 +226,10 @@ export const BusinessOnboardingModal: React.FC<BusinessOnboardingModalProps> = (
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              <label htmlFor="onboarding-vat-rate" className="block text-xs font-medium text-slate-600 mb-1.5">
                 {t.defaultVatRate}
               </label>
-              <input
+              <input id="onboarding-vat-rate"
                 type="number"
                 min={0}
                 max={100}
@@ -249,7 +254,7 @@ export const BusinessOnboardingModal: React.FC<BusinessOnboardingModalProps> = (
             <button
               type="submit"
               disabled={submitting}
-              className="px-5 py-2 text-sm font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
+              className="px-5 py-2 text-sm font-medium text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 disabled:opacity-50"
             >
               {submitting ? t.saving : t.completeSetup}
             </button>

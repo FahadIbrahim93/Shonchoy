@@ -130,7 +130,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenAdd}
-                className="px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700"
+                className="px-4 py-2 text-xs font-medium text-white bg-emerald-700 rounded-lg hover:bg-emerald-800"
               >
                 {t.addFirstCustomer}
               </button>
@@ -313,7 +313,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                           <MapPin
                             size={15}
                             className={`mt-0.5 shrink-0 ${
-                              idx === 0 ? 'text-emerald-600' : 'text-slate-400'
+                              idx === 0 ? 'text-emerald-700' : 'text-slate-400'
                             }`}
                           />
                           <div className="min-w-0">
