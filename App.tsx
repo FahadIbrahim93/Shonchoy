@@ -42,14 +42,16 @@ import {
   deleteCustomerRecord,
   deleteInventoryItem,
   ensureUserProfile,
-  importCustomersBatch,
-  importInventoryItemsBatch,
   recordPaymentAtomic,
   subscribeOwnerStore,
   updateCustomerRecord,
   updateInventoryItem,
   updateUserBusinessProfile,
 } from './services/firestoreStore';
+import {
+  importCustomersBatch,
+  importInventoryItemsBatch,
+} from './services/importBatches';
 import { errorCode, errorMessage } from './services/ledgerErrors';
 import { createTask, WorkspaceApiError } from './services/workspaceApi';
 import {

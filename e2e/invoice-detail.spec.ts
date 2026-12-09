@@ -47,4 +47,13 @@ test('a quick sale created through the UI shows a WCAG-clean invoice sheet', asy
 
   await page.getByRole('button', { name: 'Overview', exact: true }).click();
   expect(await scan(page), 'Overview populated').toEqual([]);
+
+  await page.getByRole('button', { name: 'Customers', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Customer' }).click();
+  await page.getByPlaceholder('e.g. Rahman General Store').fill('Property buyer');
+  await page.getByPlaceholder('+880 17XX-XXXXXX').fill('+880 1700-000000');
+  expect(await scan(page), 'customer form').toEqual([]);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Property buyer')).toBeVisible({ timeout: 15_000 });
+  expect(await scan(page), 'Customers populated').toEqual([]);
 });

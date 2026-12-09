@@ -196,7 +196,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                           className={
                             unpaidBalance > 0
                               ? 'text-amber-700 font-medium'
-                              : 'text-slate-400'
+                              : 'text-slate-500'
                           }
                         >
                           {formatBDT(unpaidBalance)}
@@ -313,7 +313,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                           <MapPin
                             size={15}
                             className={`mt-0.5 shrink-0 ${
-                              idx === 0 ? 'text-emerald-700' : 'text-slate-400'
+                              idx === 0 ? 'text-emerald-700' : 'text-slate-500'
                             }`}
                           />
                           <div className="min-w-0">
