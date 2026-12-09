@@ -339,3 +339,27 @@ Branch `fix/report-rate-limit` (base `stack/11-budget-connected` at `220d92a`). 
 - `tests/auth-token.integration.mjs` gained "report endpoints share a per-owner rate limit": 60 allowed collections calls, then day-end is refused with 429 `shonchoy/rate-limited` and a `Retry-After` header.
 - Evidence on `b40d66c`: `npm run verify` passed (tsc, `eslint .`, 117/117 unit tests under coverage floors, Vite build, bundle budget 509.47 kB, API bundle with no drift, production smoke). Auth-token suite ran on a freshly started pinned jar at 127.0.0.1:8713 (`--project_id demo-shonchoy --rules firestore.rules`) plus the firebase-tools 15.38.1 Auth emulator on 9099: 2/2 tests passed in 9.3 s, including the new limiter test.
 - Recorded but not fixed (low): the client's 10 s timeout copy says "Not recorded yet. Nothing was saved" while a committed write may surface as 409 on retry (`services/ledgerApi.ts`, cancel in `services/invoiceWrites.ts:439` / `App.tsx:373`); sale/cancel transactions read owner invoice prefixes without bounds (`server/ledger/sale.ts`, `server/ledger/cancel.ts`). Synthetic fixtures and loopback emulators only.
+
+## Cancel retry and honest timeout copy on `7303b16`, 9 December 2026 (Asia/Dhaka)
+
+Branch `fix/cancel-retry` (base `fix/report-rate-limit` at `381402d`, PR #70). No push at write time.
+
+- Second LOW finding from the stack audit: the 10 s timeout path said "Not recorded yet. Nothing was saved" even though the request may have committed, and retrying a cancel minted a fresh request id, so the retry hit the server's `shonchoy/invoice-cancelled` 409. The user saw a failure message for a cancel that had actually succeeded, and a stale banner after any later success.
+- `7303b16`: the `shonchoy/server-unavailable` copy (EN + BN, `services/ledgerErrors.ts` and the `ledgerApi.ts` fallback) now says the request could not be confirmed and that retrying is safe. `isCancelEndState` classifies `shonchoy/invoice-cancelled`; `handleCancelInvoice` treats it as the reached end state (clears the banner instead of showing an error) and clears stale banners on success. The server already dedupes cancels by request id and payload hash; the retry path relies on the already-cancelled end state rather than replay because the client still mints a new id per attempt (recorded residual).
+- Tests: new `tests/ledger-errors.test.mjs` (honest copy both locales, end-state classification); `quick-sale-phone.test.mjs` and its 390px fixture updated to the new copy; new `e2e/invoice-cancel.spec.ts` — paid quick sale at a unique price, cancel from the Invoices row, row moves to cancelled with no action and no alert, Payments shows refunded `−৳321` and net `৳0`.
+- Evidence on `7303b16`: `tsc --noEmit` and `eslint .` clean; targeted unit files 4/4; full `npm run verify` passed (117 unit tests under coverage floors, build, bundle budget, no drift, smoke); full Playwright suite 14/14 including the new spec (16.1 s). Windows 10.0.26300, Node 24.22.1, Asia/Dhaka.
+- Still open (low): unbounded owner reads inside sale/cancel transactions; cancellation request ids are per attempt, so replay protection is not exercised on retry. Synthetic fixtures and loopback emulators only.
+
+## Unbounded-read finding disposition, 9 December 2026 (Asia/Dhaka)
+
+Branch `fix/cancel-retry`. No product code change in this entry.
+
+- Investigated the last LOW audit finding (owner-wide scans inside sale/cancel transactions at `server/ledger/sale.ts` and `server/ledger/cancel.ts`). The sale scan is deliberate: it picks the next invoice number when the per-shop counter is absent or behind, and `tests/invoice-counter-recovery.integration.mjs` pins that recovery ("a counter behind the ledger skips numbers that already exist": 1001–1003 with counter 1 must yield 1004). Gating the scan on the counter path would regress it.
+- Quota check (Cloud Firestore Native, "Writes and transactions"): standard-edition transactions are bounded by a 10 MiB request size, a 270 s time limit, a 60 s idle expiry and a 20 s lock deadline; no 500-document read cap is documented. The scan is therefore a latency/cost issue for large histories, not a correctness cliff.
+- A bounded redesign needs a schema/product decision (index documents per number, zero-padded numbers for range queries, or a candidate lookup with a lag loop). Recorded as open/low instead of changing money-critical numbering ad hoc.
+
+## CI emulator flake on ubuntu, 9 December 2026 (Asia/Dhaka)
+
+Branch `fix/cancel-retry`, head `481a78e` (docs only).
+
+- Run `48193473894` (emulator job): `pilot-gates` ("shop isolation, ledger recovery and concurrent payment retries") and `invoice-counter-recovery` ("concurrent first sales on a ledger that predates the counter do not collide") both aborted with emulator-internal `3 INVALID_ARGUMENT: Transaction is invalid or closed`. The parallel run on the same commit (`48193467265`) passed the same job, and the failing job passed on `gh run rerun --failed` (3m22s). This is the transaction-flake previously seen only on Windows, now observed on ubuntu; no product assertion failed and no test, harness or retry was changed.

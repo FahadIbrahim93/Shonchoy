@@ -12,9 +12,9 @@ const dialogSource = readFileSync(
 test('Quick Sale server-down copy fits a phone-width footer and keeps Retry', () => {
   const en = errorMessage({ code: 'shonchoy/server-unavailable' }, 'en');
   const bn = errorMessage({ code: 'shonchoy/server-unavailable' }, 'bn');
-  assert.match(en, /Nothing was saved/);
+  assert.match(en, /couldn't confirm/i);
   assert.match(en, /Retry/i);
-  assert.match(bn, /সেভ হয়নি|সেভ হয়নি/);
+  assert.match(bn, /নিশ্চিত করা যায়নি/);
   // Keep messages short enough for a 390px alert without needing horizontal scroll.
   assert.ok(en.length <= 120, `en too long for phone alert: ${en.length}`);
   assert.ok(bn.length <= 120, `bn too long for phone alert: ${bn.length}`);

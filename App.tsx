@@ -56,7 +56,7 @@ import {
   importCustomersBatch,
   importInventoryItemsBatch,
 } from './services/importBatches';
-import { errorCode, errorMessage } from './services/ledgerErrors';
+import { errorCode, errorMessage, isCancelEndState } from './services/ledgerErrors';
 import { createTask, WorkspaceApiError } from './services/workspaceApi';
 import {
   filterNavViewsForLaunch,
@@ -371,7 +371,14 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
       const invoice = invoices.find((inv) => inv.id === id);
       if (!invoice || invoice.cancelled) return;
       await cancelInvoiceAtomic(invoice, payments);
+      setBannerError('');
     } catch (err) {
+      // A retry after a lost response reaches an invoice this shop already
+      // cancelled; the target state is already reached, so show no error.
+      if (isCancelEndState(err)) {
+        setBannerError('');
+        return;
+      }
       setBannerError(
         formatReadableError(
           err,
