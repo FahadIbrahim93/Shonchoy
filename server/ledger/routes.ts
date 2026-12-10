@@ -18,6 +18,7 @@ import {
   stockAdjustBodySchema,
 } from './schemas.ts';
 import type { AdminLedgerStore } from './types.ts';
+import { captureServerError } from '../observability.ts';
 
 type AuthRequest = Request & {
   user?: { uid?: string; email_verified?: boolean };
@@ -75,7 +76,6 @@ function sendError(res: Response, error: unknown): Response {
       details: error.details,
     });
   }
-  console.error('Ledger route failed:', error);
   return res.status(500).json({
     error: 'The ledger request could not be completed.',
     code: 'shonchoy/invalid-request',
@@ -117,6 +117,14 @@ export function mountLedgerRoutes(deps: LedgerRouterDeps): void {
       } catch (error) {
         const response = sendError(res, error);
         const status = response.statusCode || 500;
+        if (status >= 500) {
+          captureServerError(error, {
+            route,
+            status,
+            requestId: (req as Request & { requestId?: string }).requestId,
+            uid: authReq.user?.uid,
+          });
+        }
         const code =
           error instanceof LedgerError
             ? error.code

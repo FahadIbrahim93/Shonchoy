@@ -177,7 +177,13 @@ try {
   }
 
   assert.equal(health.status, 200, `/api/health expected 200, got ${health.status}`);
-  assert.deepEqual(await health.json(), { ok: true });
+  const healthBody = await health.json();
+  assert.equal(healthBody.ok, true, '/api/health must report ok: true');
+
+  // Readiness proves the deployed function reaches Firestore with its credentials.
+  const ready = await fetchPath('/api/health/ready');
+  assert.equal(ready.status, 200, `/api/health/ready expected 200, got ${ready.status}`);
+  assert.equal((await ready.json()).firestore, 'ok');
   // Express owns /api/* (api/entry.ts serveSpa:false). Security headers are asserted
   // on health JSON, not on static SPA HTML (Vercel rewrite → index.html).
   assert.equal(health.headers.get('x-frame-options'), 'DENY');

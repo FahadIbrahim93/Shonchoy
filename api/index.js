@@ -2459,6 +2459,303 @@ var dayEndQuerySchema = z2.object({
   day: calendarDay
 });
 
+// server/observability.ts
+import { randomUUID as randomUUID3 } from "node:crypto";
+var MAX_MESSAGE = 500;
+var MAX_STACK = 4e3;
+function parseSentryDsn(dsn) {
+  const raw = (dsn ?? "").trim();
+  if (!raw) return null;
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  const publicKey = decodeURIComponent(url.username);
+  const segments = url.pathname.split("/").filter(Boolean);
+  const projectId = segments.pop();
+  if (!publicKey || !projectId || !/^\d+$/.test(projectId)) return null;
+  const prefix = segments.length ? `/${segments.join("/")}` : "";
+  return {
+    envelopeUrl: `${url.protocol}//${url.host}${prefix}/api/${projectId}/envelope/`,
+    publicKey,
+    dsn: raw
+  };
+}
+function resolveObservabilityConfig(env) {
+  const rate = Number(env.SHONCHOY_CLIENT_ERROR_SAMPLE_RATE ?? "1");
+  return {
+    release: env.SHONCHOY_RELEASE || env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) || "dev",
+    environment: env.SHONCHOY_ENVIRONMENT || env.VERCEL_ENV || (env.NODE_ENV === "production" ? "production" : "development"),
+    sentry: parseSentryDsn(env.SENTRY_DSN),
+    clientSampleRate: Number.isFinite(rate) ? Math.min(1, Math.max(0, rate)) : 1
+  };
+}
+var SCRUBBERS = [
+  [/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]"],
+  [/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g, "[jwt]"],
+  [/[\w.+-]+@[\w-]+\.[\w.-]+/g, "[email]"],
+  // Bangladeshi and international phone numbers: 8 or more digits, optional + and separators.
+  [/\+?\d[\d\s-]{7,}\d/g, "[number]"],
+  [/([?&](?:token|key|code|auth|apikey|api_key|access_token|id_token)=)[^&\s]+/gi, "$1[redacted]"]
+];
+function scrubText(value, max) {
+  let text2 = String(value ?? "");
+  for (const [pattern, replacement] of SCRUBBERS) text2 = text2.replace(pattern, replacement);
+  return text2.length > max ? `${text2.slice(0, max)}\u2026` : text2;
+}
+function scrubUrl(value) {
+  const text2 = String(value ?? "").slice(0, 300);
+  return text2.split(/[?#]/)[0];
+}
+function toErrorReport(error, context) {
+  const err = error instanceof Error ? error : new Error(typeof error === "string" ? error : "Non-error value thrown");
+  return {
+    ...context,
+    name: scrubText(context.name ?? err.name ?? "Error", 80),
+    message: scrubText(err.message, MAX_MESSAGE),
+    stack: err.stack ? scrubText(err.stack, MAX_STACK) : void 0,
+    route: context.route ? scrubUrl(context.route) : void 0
+  };
+}
+function parseStack(stack) {
+  if (!stack) return void 0;
+  const frames = stack.split("\n").slice(1, 40).map((line) => line.trim()).filter(Boolean).map((line) => {
+    const match = /^at\s+(?:(.*?)\s+\()?(.*?):(\d+):(\d+)\)?$/.exec(line) || /^(.*?)@(.*?):(\d+):(\d+)$/.exec(line);
+    if (!match) return { function: line.slice(0, 200) };
+    return {
+      function: match[1] || "?",
+      filename: scrubUrl(match[2]),
+      lineno: Number(match[3]),
+      colno: Number(match[4])
+    };
+  }).reverse();
+  return frames.length ? { frames } : void 0;
+}
+function buildSentryEnvelope(report, config, eventId, now) {
+  const sentAt = now.toISOString();
+  const event = {
+    event_id: eventId,
+    timestamp: now.getTime() / 1e3,
+    platform: report.source === "client" ? "javascript" : "node",
+    level: "error",
+    logger: `shonchoy.${report.source}`,
+    release: report.release || config.release,
+    environment: config.environment,
+    transaction: report.route,
+    // Sentry groups by user id; we send only the opaque Firebase uid, never email or name.
+    user: report.uid ? { id: report.uid } : void 0,
+    tags: {
+      source: report.source,
+      ...report.status ? { status: String(report.status) } : {},
+      ...report.requestId ? { request_id: report.requestId } : {},
+      ...report.tags ?? {}
+    },
+    exception: {
+      values: [
+        {
+          type: report.name,
+          value: report.message,
+          stacktrace: parseStack(report.stack)
+        }
+      ]
+    }
+  };
+  const header = { event_id: eventId, sent_at: sentAt, dsn: config.sentry?.dsn };
+  const itemHeader = { type: "event", content_type: "application/json" };
+  return `${JSON.stringify(header)}
+${JSON.stringify(itemHeader)}
+${JSON.stringify(event)}
+`;
+}
+function createErrorReporter(options) {
+  const { config } = options;
+  const write = options.write ?? ((line) => console.error(line));
+  const doFetch = options.fetch ?? (typeof fetch === "function" ? fetch : void 0);
+  const random = options.random ?? Math.random;
+  const timeoutMs = options.timeoutMs ?? 2500;
+  async function report(input) {
+    const eventId = randomUUID3().replace(/-/g, "");
+    write(
+      JSON.stringify({
+        type: "shonchoy.error",
+        eventId,
+        source: input.source,
+        name: input.name,
+        message: input.message,
+        route: input.route ?? null,
+        status: input.status ?? null,
+        requestId: input.requestId ?? null,
+        uid: input.uid ?? null,
+        release: input.release ?? config.release,
+        stack: input.stack ?? null
+      })
+    );
+    if (!config.sentry || !doFetch) return;
+    if (input.source === "client" && random() >= config.clientSampleRate) return;
+    const controller = typeof AbortController === "function" ? new AbortController() : void 0;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : void 0;
+    try {
+      const response = await doFetch(config.sentry.envelopeUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-sentry-envelope",
+          "x-sentry-auth": `Sentry sentry_version=7, sentry_key=${config.sentry.publicKey}, sentry_client=shonchoy/1.0`
+        },
+        body: buildSentryEnvelope(input, config, eventId, /* @__PURE__ */ new Date()),
+        signal: controller?.signal
+      });
+      if (!response.ok) {
+        write(JSON.stringify({ type: "shonchoy.error-forward", ok: false, status: response.status }));
+      }
+    } catch {
+      write(JSON.stringify({ type: "shonchoy.error-forward", ok: false, status: 0 }));
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  return {
+    config,
+    report,
+    captureException: (error, context) => report(toErrorReport(error, context))
+  };
+}
+var activeReporter = createErrorReporter({
+  config: resolveObservabilityConfig({}),
+  fetch: void 0
+});
+function setErrorReporter(reporter) {
+  activeReporter = reporter;
+}
+function getErrorReporter() {
+  return activeReporter;
+}
+function captureServerError(error, context = {}) {
+  void activeReporter.captureException(error, { source: "server", ...context }).catch(() => void 0);
+}
+var REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{8,128}$/;
+function requestContext(options = {}) {
+  const write = options.write ?? ((line) => console.info(line));
+  const now = options.now ?? (() => Date.now());
+  return (req, res, next) => {
+    const observed = req;
+    const incoming = String(req.headers["x-request-id"] ?? req.headers["x-vercel-id"] ?? "");
+    const requestId2 = REQUEST_ID_PATTERN.test(incoming) ? incoming : randomUUID3();
+    observed.requestId = requestId2;
+    res.setHeader("X-Request-Id", requestId2);
+    const started = now();
+    const path3 = scrubUrl(req.originalUrl ?? req.url);
+    if (path3.startsWith("/api/")) {
+      res.on("finish", () => {
+        write(
+          JSON.stringify({
+            type: "shonchoy.http",
+            method: req.method,
+            path: path3,
+            status: res.statusCode,
+            ms: Math.max(0, Math.round(now() - started)),
+            requestId: requestId2,
+            uid: observed.user?.uid ?? null
+          })
+        );
+      });
+    }
+    next();
+  };
+}
+function errorHandler() {
+  return (error, req, res, next) => {
+    const observed = req;
+    const rawStatus = Number(error?.status ?? error?.statusCode);
+    const status = Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500;
+    if (status >= 500) {
+      captureServerError(error, {
+        route: observed.originalUrl ?? observed.url,
+        status,
+        requestId: observed.requestId,
+        uid: observed.user?.uid
+      });
+    }
+    if (res.headersSent) return next(error);
+    const message = status === 413 ? "The request is too large." : status >= 500 ? "Something went wrong on the server. Please try again." : "The request could not be read.";
+    return res.status(status).json({ error: message, requestId: observed.requestId });
+  };
+}
+var CLIENT_KINDS = /* @__PURE__ */ new Set(["error", "unhandledrejection", "react"]);
+function parseClientErrorPayload(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const raw = body;
+  const message = scrubText(raw.message, MAX_MESSAGE).trim();
+  if (!message) return null;
+  const kind = CLIENT_KINDS.has(String(raw.kind)) ? String(raw.kind) : "error";
+  if (/ResizeObserver loop|Script error\.?$|chrome-extension:|moz-extension:/i.test(`${message} ${String(raw.stack ?? "")}`)) {
+    return null;
+  }
+  return {
+    kind,
+    name: scrubText(raw.name || "Error", 80),
+    message,
+    stack: raw.stack ? scrubText(raw.stack, MAX_STACK) : void 0,
+    url: raw.url ? scrubUrl(raw.url) : void 0,
+    release: raw.release ? scrubText(raw.release, 40) : void 0
+  };
+}
+function createIntakeLimiter(options) {
+  const now = options.now ?? (() => Date.now());
+  const hits = /* @__PURE__ */ new Map();
+  return (key) => {
+    const t = now();
+    if (hits.size > 5e3) {
+      for (const [k, v] of hits) if (v.resetAt <= t) hits.delete(k);
+    }
+    const entry = hits.get(key);
+    if (!entry || entry.resetAt <= t) {
+      hits.set(key, { count: 1, resetAt: t + options.windowMs });
+      return true;
+    }
+    if (entry.count >= options.max) return false;
+    entry.count += 1;
+    return true;
+  };
+}
+function clientErrorIntake(options = {}) {
+  const reporter = options.reporter ?? getErrorReporter;
+  const allow = options.allow ?? createIntakeLimiter({ windowMs: 6e4, max: 20 });
+  return (req, res) => {
+    const key = String(req.headers["x-forwarded-for"] ?? req.socket?.remoteAddress ?? "unknown").split(",")[0].trim();
+    if (!allow(key)) {
+      return res.status(429).json({ error: "Too many error reports." });
+    }
+    const payload = parseClientErrorPayload(req.body);
+    if (payload) {
+      void reporter().report({
+        source: "client",
+        name: payload.name,
+        message: payload.message,
+        stack: payload.stack,
+        route: payload.url,
+        release: payload.release,
+        requestId: req.requestId,
+        tags: { kind: payload.kind }
+      }).catch(() => void 0);
+    }
+    return res.status(202).json({ ok: true });
+  };
+}
+var processHandlersInstalled = false;
+function installProcessHandlers(proc = process) {
+  if (processHandlersInstalled) return;
+  processHandlersInstalled = true;
+  proc.on("unhandledRejection", (reason) => {
+    captureServerError(reason, { route: "process:unhandledRejection" });
+  });
+  proc.on("uncaughtException", (error) => {
+    void getErrorReporter().captureException(error, { source: "server", route: "process:uncaughtException" }).finally(() => proc.exit(1));
+  });
+}
+
 // server/ledger/routes.ts
 function requireVerifiedOwner(req, res, next) {
   if (!req.user?.uid) {
@@ -2497,7 +2794,6 @@ function sendError(res, error) {
       details: error.details
     });
   }
-  console.error("Ledger route failed:", error);
   return res.status(500).json({
     error: "The ledger request could not be completed.",
     code: "shonchoy/invalid-request"
@@ -2524,6 +2820,14 @@ function mountLedgerRoutes(deps) {
     } catch (error) {
       const response = sendError(res, error);
       const status = response.statusCode || 500;
+      if (status >= 500) {
+        captureServerError(error, {
+          route,
+          status,
+          requestId: req.requestId,
+          uid: authReq.user?.uid
+        });
+      }
       const code = error instanceof LedgerError ? error.code : error instanceof CustomerMatchError ? error.code : error instanceof ZodError ? "shonchoy/invalid-request" : void 0;
       log({
         route,
@@ -2757,8 +3061,12 @@ async function createApp(options = {}) {
       `Shonchoy local Firebase: using hosted project ${boot.target.projectId} because SHONCHOY_ALLOW_HOSTED_FIREBASE=1.`
     );
   }
+  setErrorReporter(
+    options.errorReporter ?? createErrorReporter({ config: resolveObservabilityConfig(env) })
+  );
   const app2 = express();
   app2.disable("x-powered-by");
+  app2.use(requestContext());
   app2.use(
     securityHeaders({
       production: env.NODE_ENV === "production",
@@ -2780,12 +3088,20 @@ async function createApp(options = {}) {
       return next();
     } catch (err) {
       const code = typeof err.code === "string" ? err.code : "auth/unknown";
-      console.warn(`Firebase ID token verification failed (${code}).`);
+      console.warn(JSON.stringify({ type: "shonchoy.auth", outcome: "rejected", code }));
       return res.status(401).json({ error: "Unauthorized: Invalid or expired session." });
     }
   };
   const rateLimits = options.rateLimitStore ?? createFirestoreRateLimitStore(boot.database);
   const localRateLimits = createMemoryRateLimitStore();
+  const limiterOutageReportedAt = /* @__PURE__ */ new Map();
+  const onLimiterStoreFailure = (error, meta) => {
+    console.warn(JSON.stringify({ type: "ratelimit-unavailable", scope: meta.scope, uid: meta.uid }));
+    const last = limiterOutageReportedAt.get(meta.scope) ?? 0;
+    if (Date.now() - last < 6e4) return;
+    limiterOutageReportedAt.set(meta.scope, Date.now());
+    captureServerError(error, { route: `rate-limit:${meta.scope}` });
+  };
   const perOwner = (windowMs, max, scope, onStoreError) => createRateLimiter({
     windowMs,
     max,
@@ -2794,11 +3110,33 @@ async function createApp(options = {}) {
     now: options.rateLimitNow,
     onStoreError,
     localStore: localRateLimits,
+    onStoreFailure: onLimiterStoreFailure,
     key: (req) => req.user?.uid
   });
   app2.get("/api/health", (_req, res) => {
-    res.json({ ok: true });
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true, release: getErrorReporter().config.release });
   });
+  app2.get("/api/health/ready", async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const started = Date.now();
+    let timer;
+    try {
+      await Promise.race([
+        boot.database.collection("_health").doc("ready").get(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Firestore readiness check timed out")), 3e3);
+        })
+      ]);
+      return res.json({ ok: true, firestore: "ok", ms: Date.now() - started, release: getErrorReporter().config.release });
+    } catch (error) {
+      captureServerError(error, { route: "/api/health/ready", status: 503 });
+      return res.status(503).json({ ok: false, firestore: "unreachable", ms: Date.now() - started });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  });
+  app2.post("/api/v1/client-errors", express.json({ limit: "16kb" }), clientErrorIntake());
   app2.post(
     "/api/v1/restore",
     requireAuth,
@@ -2817,6 +3155,7 @@ async function createApp(options = {}) {
         if (error instanceof RestoreConflict) {
           return res.status(409).json({ error: error.message });
         }
+        captureServerError(error, { route: "/api/v1/restore", status: 409, uid: req.user.uid });
         return res.status(409).json({ error: "Restore could not commit. Check database access, backup size and record conflicts." });
       }
     }
@@ -2887,6 +3226,9 @@ ${cleanQuestion}`,
       }
     }
   );
+  app2.use("/api", (_req, res) => {
+    res.status(404).json({ error: "Not found." });
+  });
   const serveSpa = options.serveSpa !== false;
   if (serveSpa) {
     if (env.NODE_ENV !== "production") {
@@ -2904,12 +3246,14 @@ ${cleanQuestion}`,
       });
     }
   }
+  app2.use(errorHandler());
   return app2;
 }
 
 // api/entry.ts
 dotenv.config({ path: path2.resolve(process.cwd(), ".env.local") });
 dotenv.config();
+installProcessHandlers();
 var app = await createApp({
   // On Vercel, static assets are served from public/** by the platform.
   // Keep SPA fallback off here so the function only owns /api/* rewrites.

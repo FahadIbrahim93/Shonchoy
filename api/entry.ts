@@ -1,9 +1,11 @@
 import dotenv from 'dotenv';
 import path from 'path';
 import { createApp } from '../server/app.ts';
+import { installProcessHandlers } from '../server/observability.ts';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
 dotenv.config();
+installProcessHandlers();
 
 // Vercel Express entry: export the app; do not call listen.
 // Bundled to api/index.js by scripts/bundle-vercel-api.mjs during `npm run build`.

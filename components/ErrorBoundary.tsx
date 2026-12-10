@@ -1,6 +1,7 @@
 import React from 'react';
 import { TRANSLATIONS } from '../i18n';
 import type { Locale } from '../types';
+import { reportClientError } from '../services/errorReporting';
 
 function getStoredLocale(): Locale {
   try {
@@ -36,6 +37,7 @@ export class ErrorBoundary extends React.Component<
 
   override componentDidCatch(error: Error, info: React.ErrorInfo): void {
     console.error('Application ErrorBoundary caught error:', error, info);
+    reportClientError(error, 'react');
   }
 
   override render() {
