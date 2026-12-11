@@ -1,7 +1,7 @@
 # Shonchoy recovery plan — Claude audit lineage and current execution
 
 **Historical starting point:** Claude's 5 December 2026 review of revision `64b6519` (reported score 4.5/10).  
-**Current canonical baseline checked for this update:** `main` at `2d57ec16c2fb337907bd4965d98273cb230c5663`.  
+**Current canonical baseline checked for this update:** `main` at `a448e3d548de082b2922cb5844a41ccafcb958d1` (after PRs #75, #77, and #76).  
 **Product deadline:** sellable-ready decision before 1 January 2027.  
 **Release posture:** pre-pilot; synthetic data only until the required hosted rehearsal and owner sign-off.
 
@@ -49,9 +49,11 @@ This plan connects Claude's original recovery phases to the later canonical work
 **Claude intent:** strengthen identity, concurrency, security, observability, error handling, and operational resilience.
 
 **Current work:**
-- [PR #75](https://github.com/FahadIbrahim93/Shonchoy/pull/75): weekly Dependabot configuration; CI reported green and PR is ready for review, not merged.
-- [PR #76](https://github.com/FahadIbrahim93/Shonchoy/pull/76): per-instance rate-limit fallback; draft, CI/async middleware review still required.
-- [PR #77](https://github.com/FahadIbrahim93/Shonchoy/pull/77): Bangla thermal receipts and WhatsApp share; draft, real printer validation outstanding.
+- [PR #75](https://github.com/FahadIbrahim93/Shonchoy/pull/75): **merged** as `fc0aa64719a6a9c724d9ad45bdce4648918538e5`; weekly Dependabot configuration. Actual scheduled Dependabot PR generation remains unverified.
+- [PR #76](https://github.com/FahadIbrahim93/Shonchoy/pull/76): **merged** as `a448e3d548de082b2922cb5844a41ccafcb958d1`; Firestore remains the shared limiter, with a bounded per-instance fallback that fails closed if unavailable. The fallback is not a global quota.
+- [PR #77](https://github.com/FahadIbrahim93/Shonchoy/pull/77): **merged** as `fe3f5e63332d49ade5d0b7b0aeabb6f8dd0b7bca`; Bangla thermal receipts and WhatsApp share. Physical printer and Bangla glyph acceptance remains outstanding.
+- [PR #86](https://github.com/FahadIbrahim93/Shonchoy/pull/86): invoice and credit-note sequence reconciliation; draft, rebased on current main, CI in progress. Merge requires separate approval because it is a newly created PR.
+- [PR #88](https://github.com/FahadIbrahim93/Shonchoy/pull/88): backup financial-integrity validation and credit-note line preservation; draft, CI in progress. Merge requires separate approval.
 - [Issue #74](https://github.com/FahadIbrahim93/Shonchoy/issues/74): fork capability integration tracker and blocking findings.
 
 **Do not port as-is:** fork billing (amount validation and fail-open entitlement defects), staff roles (cross-instance revocation delay), offline sales (localStorage privacy/recovery/idempotency gaps), indexed lookups (migration/duplicate/old-client risks), and legal consent (draft wording/client-only enforcement). Their acceptance requirements are in [FINANCIAL_RISK_REGISTER.md](FINANCIAL_RISK_REGISTER.md) and issue #74.
@@ -68,11 +70,12 @@ This plan connects Claude's original recovery phases to the later canonical work
 
 | Priority | Work | Status | Evidence / next action |
 | --- | --- | --- | --- |
-| P0 | Reconcile current canonical money invariants against Claude's four findings | In progress | Risk register; run exact-SHA adversarial tests before release. |
-| P0 | Protected staging Gate 5 | Blocked / owner action | Complete the Fahad-only steps in [GATE5_FAHAD_CHECKLIST.md](GATE5_FAHAD_CHECKLIST.md). |
-| P1 | PR #75 Dependabot | Ready for review; not merged | Observe generated update PR checks after configuration is merged. |
-| P1 | PR #76 rate-limit fallback | Draft | Finish emulator/E2E CI, async middleware review, and local-vs-shared limiter tests. |
-| P1 | PR #77 thermal receipts | Draft | Finish CI and physical printer/Bangla rendering validation. |
+| P0 | Invoice and credit-note sequence reconciliation | In progress | PR #86; sparse-ledger and concurrent-cancellation tests; current head and CI in execution ledger. |
+| P0 | Backup restore financial integrity | In progress | PR #88; validate totals, receipts, references, unique numbers, cancellation links, and credit-note lines before writes. |
+| P0 | Protected staging Gate 5 | Blocked / owner action | Current preview is stale and SSO protected; align Node version and complete [GATE5_FAHAD_CHECKLIST.md](GATE5_FAHAD_CHECKLIST.md). |
+| P1 | PR #75 Dependabot | Completed — code/CI | Observe actual scheduled Dependabot update PR generation; no auto-merge. |
+| P1 | PR #76 rate-limit fallback | Completed — code/CI | Shared Firestore authority; bounded local fallback; document per-instance limitation. |
+| P1 | PR #77 thermal receipts | Completed — code/CI | Physical 58mm/80mm printer and Bangla rendering acceptance remains open. |
 | P1 | Fork capability integration | In progress | Follow issue #74; port only after migration, privacy, and authorization gates. |
 | P2 | Billing subsystem | Blocked / not approved | Fix exact amount and fail-closed entitlement issues before design or implementation. |
 | P2 | Staff roles / offline sales / legal consent | Blocked / not approved | Meet FR-07, FR-08, and FR-10 acceptance criteria first. |
@@ -86,12 +89,15 @@ This plan connects Claude's original recovery phases to the later canonical work
 | Principal audit 6 Dec, `b77b022` | Repository-level findings at that exact revision | Current hosted rules or production safety |
 | Scorecard re-score `cd1bbef` | Engineering-side progress at that exact revision | Sellable-ready ≥9 or Gate 5 completion |
 | C0 preview smoke | Health/unauthenticated endpoint behavior for that preview SHA | Google sign-in, two-owner isolation, checkout, restore, full Gate 5 |
-| PR checks #75–77 | Checks on each PR head when the current run completes | Merge, deployment, physical printer validation, or production readiness |
+| PR #75 / #77 / #76 | Merged individually after review; PR-head CI passed | Scheduled Dependabot behavior, physical printer output, hosted staging, or production readiness |
+| PR #86 | Counter-reconciliation changes on an isolated branch | Merge approval and final post-rebase CI still required |
+| PR #88 | Restore-integrity changes on an isolated branch | Merge approval and final post-rebase CI still required |
 
 ## Decision record
 
 - Keep Firebase; no database migration is part of this recovery plan.
 - Keep the existing Workspace and AI-advisor product scope; do not import the fork PR that deletes those capabilities as an incidental integration.
 - Do not claim Claude's Phase 0 implementation is present unless its source is recovered and compared or the exact commit is independently verified.
+- Issue #28 was closed as not planned because destructive invoice deletion is superseded by auditable credit-note cancellation; the production browser path uses server cancellation.
 - Do not collapse the 5 Dec Claude audit, 6 Dec principal audit, fork review, and current release readiness into one score or one status.
 - This document is a plan and traceability record, not authorization to merge, deploy, alter hosted infrastructure, or onboard real data.
