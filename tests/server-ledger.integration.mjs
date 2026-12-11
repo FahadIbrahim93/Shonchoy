@@ -332,6 +332,172 @@ test('server ledger: concurrent stock race, payment retry, cancel, keys, and cou
 void getApps;
 
 
+test('fails closed on malformed persisted invoice state before payment or cancellation writes', async (t) => {
+  const firstAppIndex = apps.length;
+  const { db, store } = adminDb('invalid-invoice-state');
+  t.after(async () => {
+    await Promise.all(apps.slice(firstAppIndex).map((app) => deleteApp(app).catch(() => undefined)));
+  });
+
+  const owner = `invalid-owner-${crypto.randomUUID()}`;
+  await db.doc(`users/${owner}`).set({ invoicePrefix: 'INV-2026' });
+  const itemId = await seedLegacyItem(db, owner, {
+    name: 'Integrity item', sku: 'INT-1', quantity: 5, price: 100,
+  });
+  const sale = await store.createSale(owner, {
+    requestId: 'invalid-state-sale',
+    customerName: 'Integrity buyer',
+    items: [{ itemId, quantity: 2 }],
+    paid: false,
+  });
+  const invoiceRef = db.collection('invoices').doc(sale.invoiceId);
+  const stockBefore = (await db.collection('items').doc(itemId).get()).get('quantity');
+  const movementCountBefore = (await db.collection('stockMovements').where('ownerId', '==', owner).get()).size;
+  const auditCountBefore = (await db.collection('auditEvents').where('ownerId', '==', owner).get()).size;
+
+  await invoiceRef.update({ amountPaid: -1 });
+  await assert.rejects(
+    store.recordPayment(owner, {
+      invoiceId: sale.invoiceId,
+      method: 'cash',
+      transactionId: 'INVALID-NEGATIVE-DUE',
+      amount: 201,
+    }),
+    (error) => isLedgerError(error) && error.code === 'shonchoy/invalid-invoice-state'
+  );
+  assert.equal(
+    (await db.collection('payments').where('invoiceId', '==', sale.invoiceId).get()).size,
+    0,
+    'invalid persisted balance must not create a receipt'
+  );
+  assert.equal((await invoiceRef.get()).get('amountPaid'), -1);
+
+  await invoiceRef.update({ amountPaid: 201 });
+  await assert.rejects(
+    store.cancelInvoice(owner, {
+      invoiceId: sale.invoiceId,
+      requestId: 'over-collected-cancel',
+      reason: 'must not refund more than invoice total',
+    }),
+    (error) => isLedgerError(error) && error.code === 'shonchoy/invalid-invoice-state'
+  );
+
+  const invoiceData = (await invoiceRef.get()).data();
+  const inconsistentPaymentRef = db.collection('payments').doc(`test-${crypto.randomUUID()}`);
+  await inconsistentPaymentRef.set({
+    ownerId: owner,
+    invoiceId: sale.invoiceId,
+    invoiceNumber: invoiceData.invoiceNumber,
+    customerName: invoiceData.customerName,
+    method: 'cash',
+    amount: 50,
+    status: 'completed',
+  });
+  await invoiceRef.update({ amountPaid: 0 });
+  await assert.rejects(
+    store.cancelInvoice(owner, {
+      invoiceId: sale.invoiceId,
+      requestId: 'receipt-sum-mismatch-cancel',
+      reason: 'must reconcile completed receipts',
+    }),
+    (error) => isLedgerError(error) && error.code === 'shonchoy/invalid-invoice-state'
+  );
+  await inconsistentPaymentRef.delete();
+
+  await invoiceRef.update({ amountPaid: 0, total: 201 });
+  await assert.rejects(
+    store.cancelInvoice(owner, {
+      invoiceId: sale.invoiceId,
+      requestId: 'invalid-total-cancel',
+      reason: 'must not cancel',
+    }),
+    (error) => isLedgerError(error) && error.code === 'shonchoy/invalid-invoice-state'
+  );
+
+  await invoiceRef.update({
+    total: 200,
+    items: [{ itemId, name: 'Integrity item', sku: 'INT-1', quantity: 1.5, price: 100 }],
+  });
+  await assert.rejects(
+    store.cancelInvoice(owner, {
+      invoiceId: sale.invoiceId,
+      requestId: 'fractional-line-cancel',
+      reason: 'must not truncate quantity',
+    }),
+    (error) => isLedgerError(error) && error.code === 'shonchoy/invalid-invoice-state'
+  );
+
+  assert.equal((await invoiceRef.get()).get('cancelled'), false);
+  assert.equal((await db.collection('creditNotes').where('ownerId', '==', owner).get()).size, 0);
+  assert.equal((await db.collection('users').doc(owner).collection('counters').doc('creditNote').get()).exists, false);
+  assert.equal((await db.collection('items').doc(itemId).get()).get('quantity'), stockBefore);
+  assert.equal((await db.collection('stockMovements').where('ownerId', '==', owner).get()).size, movementCountBefore);
+  assert.equal((await db.collection('auditEvents').where('ownerId', '==', owner).get()).size, auditCountBefore);
+});
+
+test('rejects malformed inventory and over-limit sales before any sale writes', async (t) => {
+  const firstAppIndex = apps.length;
+  const { db, store } = adminDb('invalid-inventory-state');
+  t.after(async () => {
+    await Promise.all(apps.slice(firstAppIndex).map((app) => deleteApp(app).catch(() => undefined)));
+  });
+
+  const owner = `inventory-owner-${crypto.randomUUID()}`;
+  await db.doc(`users/${owner}`).set({ invoicePrefix: 'INV-2026' });
+
+  const badPriceItem = await seedLegacyItem(db, owner, {
+    name: 'Bad price', sku: 'BAD-PRICE', quantity: 5, price: 100,
+  });
+  await db.collection('items').doc(badPriceItem).update({ price: Number.NaN });
+  const invoicesBefore = (await db.collection('invoices').where('ownerId', '==', owner).get()).size;
+  const movementsBefore = (await db.collection('stockMovements').where('ownerId', '==', owner).get()).size;
+  await assert.rejects(
+    store.createSale(owner, {
+      requestId: 'bad-price-sale',
+      customerName: 'Buyer',
+      items: [{ itemId: badPriceItem, quantity: 1 }],
+      paid: false,
+    }),
+    (error) => isLedgerError(error) && error.code === 'shonchoy/invalid-inventory-state'
+  );
+  assert.equal((await db.collection('invoices').where('ownerId', '==', owner).get()).size, invoicesBefore);
+  assert.equal((await db.collection('items').doc(badPriceItem).get()).get('quantity'), 5);
+  assert.equal((await db.collection('stockMovements').where('ownerId', '==', owner).get()).size, movementsBefore);
+
+  const fractionalStockItem = await seedLegacyItem(db, owner, {
+    name: 'Fractional stock', sku: 'FRACTIONAL', quantity: 5, price: 100,
+  });
+  await db.collection('items').doc(fractionalStockItem).update({ quantity: 5.5 });
+  await assert.rejects(
+    store.createSale(owner, {
+      requestId: 'fractional-stock-sale',
+      customerName: 'Buyer',
+      items: [{ itemId: fractionalStockItem, quantity: 1 }],
+      paid: false,
+    }),
+    (error) => isLedgerError(error) && error.code === 'shonchoy/invalid-inventory-state'
+  );
+  assert.equal((await db.collection('items').doc(fractionalStockItem).get()).get('quantity'), 5.5);
+  assert.equal((await db.collection('invoices').where('ownerId', '==', owner).get()).size, invoicesBefore);
+
+  const highValueItem = await seedLegacyItem(db, owner, {
+    name: 'High value', sku: 'HIGH-VALUE', quantity: 5, price: 1_000_000_000,
+  });
+  await assert.rejects(
+    store.createSale(owner, {
+      requestId: 'over-limit-sale',
+      customerName: 'Buyer',
+      items: [{ itemId: highValueItem, quantity: 3 }],
+      paid: false,
+      // expectedTotal intentionally omitted; server must enforce its own ceiling.
+    }),
+    (error) => isLedgerError(error) && error.code === 'shonchoy/sale-total-limit'
+  );
+  assert.equal((await db.collection('items').doc(highValueItem).get()).get('quantity'), 5);
+  assert.equal((await db.collection('invoices').where('ownerId', '==', owner).get()).size, invoicesBefore);
+});
+
+
 test('credit-note numbering reconciles stale counters and remains unique under concurrent cancellation', async () => {
   const { db, store } = adminDb('credit-note-counter-recovery');
   const owner = `credit-counter-${crypto.randomUUID()}`;
