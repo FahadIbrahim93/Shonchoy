@@ -157,3 +157,38 @@ test('fail-open remains bounded by the per-instance counter when the shared stor
   assert.equal(third.res.headers['Retry-After'], '1');
   assert.deepEqual(failures, ['sale', 'sale']);
 });
+
+
+test('fallback store failure fails closed even when the shared-store policy is fail-open', async () => {
+  let sharedCalls = 0;
+  const failures = [];
+  const brokenLocalStore = {
+    async consume() {
+      throw new Error('local fallback unavailable');
+    },
+  };
+  const sharedStore = {
+    async consume() {
+      sharedCalls += 1;
+      throw new Error('firestore unavailable');
+    },
+  };
+  const limit = createRateLimiter({
+    windowMs: 1000,
+    max: 1,
+    scope: 'sale',
+    now: () => 0,
+    store: sharedStore,
+    localStore: brokenLocalStore,
+    onStoreError: 'fail-open',
+    onStoreFailure: (_error, meta) => failures.push(meta.scope),
+    key: () => 'owner-1',
+  });
+
+  const result = await run(limit, {});
+  assert.equal(result.passed, false);
+  assert.equal(result.res.statusCode, 503);
+  assert.equal(result.res.body.code, 'shonchoy/rate-limit-unavailable');
+  assert.equal(sharedCalls, 0, 'the shared fail-open path must not bypass a failed fallback');
+  assert.deepEqual(failures, ['sale']);
+});
