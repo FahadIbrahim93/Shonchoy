@@ -59,3 +59,108 @@ test('restore at the limit still reaches the Firestore transaction', async () =>
     /REACHED_TRANSACTION/
   );
 });
+
+
+function validFinancialBackup() {
+  const date = '2026-12-11T00:00:00.000Z';
+  return {
+    version: 2,
+    businessProfile: { uid: 'owner-a' },
+    exportedAt: date,
+    items: [{
+      id: 'itm-1', name: 'Rice', sku: 'RICE', category: 'Grocery',
+      quantity: 5, price: 100, lowStockThreshold: 1, updatedAt: date,
+    }],
+    customers: [{
+      id: 'cus-1', name: 'Buyer', phone: '', currentAddress: '',
+      addressHistory: [], createdAt: date, updatedAt: date,
+    }],
+    invoices: [{
+      id: 'inv-1', invoiceNumber: 'INV-2026-1001', customerId: 'cus-1',
+      customerName: 'Buyer', customerPhone: '', customerAddress: '',
+      items: [{ itemId: 'itm-1', name: 'Rice', sku: 'RICE', quantity: 2, price: 100 }],
+      subtotal: 200, vatRate: 0, vat: 0, total: 200,
+      paid: true, amountPaid: 200, paymentMethod: 'cash', createdAt: date,
+    }],
+    payments: [{
+      id: 'pay-1', invoiceId: 'inv-1', invoiceNumber: 'INV-2026-1001',
+      customerName: 'Buyer', method: 'cash', transactionId: 'PAY-1',
+      amount: 200, status: 'completed', createdAt: date,
+    }],
+    creditNotes: [],
+  };
+}
+
+async function assertRejectedBeforeFirestore(raw, pattern) {
+  let touched = false;
+  const db = {
+    doc() { touched = true; throw new Error('Firestore must not be touched for an invalid backup'); },
+    runTransaction() { touched = true; throw new Error('Firestore must not be touched for an invalid backup'); },
+  };
+  await assert.rejects(
+    restoreLedger(db, 'owner-a', raw),
+    (error) => error instanceof RestoreConflict && pattern.test(error.message)
+  );
+  assert.equal(touched, false, 'validation must finish before any Firestore access');
+}
+
+test('restore rejects invoice totals that do not recompute from line items', async () => {
+  const raw = validFinancialBackup();
+  raw.invoices[0].total = 201;
+  await assertRejectedBeforeFirestore(raw, /totals do not match/);
+});
+
+test('restore rejects a completed-receipt sum that differs from amountPaid', async () => {
+  const raw = validFinancialBackup();
+  raw.invoices[0].amountPaid = 150;
+  await assertRejectedBeforeFirestore(raw, /amountPaid does not match completed receipts/);
+});
+
+test('restore rejects orphan inventory and customer references', async () => {
+  const missingItem = validFinancialBackup();
+  missingItem.invoices[0].items[0].itemId = 'missing-item';
+  await assertRejectedBeforeFirestore(missingItem, /missing inventory item/);
+
+  const missingCustomer = validFinancialBackup();
+  missingCustomer.invoices[0].customerId = 'missing-customer';
+  await assertRejectedBeforeFirestore(missingCustomer, /missing customer/);
+});
+
+test('restore rejects duplicate invoice business numbers', async () => {
+  const raw = validFinancialBackup();
+  raw.invoices.push({
+    ...structuredClone(raw.invoices[0]),
+    id: 'inv-2',
+    paid: false,
+    amountPaid: 0,
+  });
+  raw.payments = raw.payments.map((payment) => payment);
+  await assertRejectedBeforeFirestore(raw, /duplicate or empty invoice numbers/);
+});
+
+test('restore rejects credit notes that do not match a cancelled invoice', async () => {
+  const raw = validFinancialBackup();
+  raw.invoices[0].cancelled = true;
+  raw.invoices[0].creditNoteNumber = 'CN-1001';
+  raw.creditNotes.push({
+    id: 'cn-1',
+    number: 'CN-1001',
+    invoiceId: 'inv-1',
+    invoiceNumber: 'INV-2026-1001',
+    customerName: 'Buyer',
+    total: 200,
+    collected: 150,
+    refundMethod: 'cash',
+    createdAt: raw.exportedAt,
+  });
+  await assertRejectedBeforeFirestore(raw, /amounts do not match its invoice/);
+});
+
+
+test('restore rejects a legacy paid flag that conflicts with partial receipt history before Firestore writes', async () => {
+  const raw = validFinancialBackup();
+  delete raw.invoices[0].amountPaid;
+  raw.invoices[0].paid = true;
+  raw.payments[0].amount = 50;
+  await assertRejectedBeforeFirestore(raw, /paid status does not match its receipts/);
+});
