@@ -440,12 +440,14 @@ function validateBackupIntegrity(data) {
   const customerIds = new Set(data.customers.map((row) => row.id));
   const invoiceById = new Map(data.invoices.map((row) => [row.id, row]));
   const completedByInvoice = /* @__PURE__ */ new Map();
+  const paymentHistoryByInvoice = /* @__PURE__ */ new Set();
   for (const payment2 of data.payments) {
     const invoice2 = invoiceById.get(payment2.invoiceId);
     if (!invoice2) throw new RestoreConflict("A receipt refers to a missing invoice.");
     if (payment2.invoiceNumber !== invoice2.invoiceNumber || payment2.customerName !== invoice2.customerName) {
       throw new RestoreConflict(`A receipt does not match invoice ${invoice2.invoiceNumber}.`);
     }
+    paymentHistoryByInvoice.add(payment2.invoiceId);
     if (payment2.status === "completed") {
       completedByInvoice.set(
         payment2.invoiceId,
@@ -468,9 +470,10 @@ function validateBackupIntegrity(data) {
       throw new RestoreConflict(`Invoice ${invoice2.invoiceNumber} totals do not match its line items.`);
     }
     const receiptSum = completedByInvoice.get(invoice2.id) || 0;
-    const collected = invoice2.amountPaid === void 0 ? receiptSum : toPoisha(invoice2.amountPaid);
-    if (invoice2.amountPaid !== void 0 && collected !== receiptSum) {
-      throw new RestoreConflict(`Invoice ${invoice2.invoiceNumber} amountPaid does not match completed receipts.`);
+    const hasPaymentHistory = paymentHistoryByInvoice.has(invoice2.id);
+    const collected = invoice2.amountPaid === void 0 ? hasPaymentHistory ? receiptSum : invoice2.paid ? totals.totalPoisha : 0 : toPoisha(invoice2.amountPaid);
+    if (receiptSum > collected) {
+      throw new RestoreConflict(`Invoice ${invoice2.invoiceNumber} completed receipts exceed its recorded collected amount.`);
     }
     if (collected < 0 || collected > totals.totalPoisha) {
       throw new RestoreConflict(`Invoice ${invoice2.invoiceNumber} has an invalid collected amount.`);
