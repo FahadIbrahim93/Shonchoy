@@ -83,7 +83,6 @@ test('Auth emulator tokens: valid sale, 401/403 cases, and cross-owner not-found
     adminAuth,
     database,
     rateLimitStore: createMemoryRateLimitStore(),
-    rateLimitNow: () => 1_700_000_000_000,
     serveSpa: false,
   });
   const http = await listen(expressApp);
@@ -245,6 +244,7 @@ test('report endpoints share a per-owner rate limit', async (t) => {
     adminAuth,
     database,
     rateLimitStore: createMemoryRateLimitStore(),
+    rateLimitNow: () => 1_700_000_000_000,
     serveSpa: false,
   });
   const http = await listen(expressApp);
