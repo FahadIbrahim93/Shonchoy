@@ -1290,7 +1290,7 @@ async function createSale(db, uid, input) {
       }
     }
     const counterValue = counterSnap.exists ? safeInt(Number(counterSnap.data()?.value), 0, INVOICE_SEQUENCE_MAX) : 0;
-    let sequence = counterValue > 0 ? counterValue + 1 : storedSequence + 1;
+    let sequence = Math.max(counterValue, storedSequence) + 1;
     const numberTaken = (n) => invoicesSnap.docs.some(
       (d) => d.data().invoiceNumber === `${prefix}-${INVOICE_SEQUENCE_BASE + n}`
     );
@@ -1650,7 +1650,7 @@ async function cancelInvoice(db, uid, input) {
       creditNotesSnap.docs.map((d) => String(d.data().number || ""))
     );
     const counterValue = counterSnap.exists ? safeInt(Number(counterSnap.data()?.value), 0, INVOICE_SEQUENCE_MAX) : 0;
-    const sequence = counterValue > 0 ? counterValue + 1 : storedSequence + 1;
+    const sequence = Math.max(counterValue, storedSequence) + 1;
     if (sequence > INVOICE_SEQUENCE_MAX) {
       throw new LedgerError(
         "shonchoy/invalid-request",

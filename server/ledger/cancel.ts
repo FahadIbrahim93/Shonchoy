@@ -83,7 +83,8 @@ export async function cancelInvoice(
     const counterValue = counterSnap.exists
       ? safeInt(Number(counterSnap.data()?.value), 0, INVOICE_SEQUENCE_MAX)
       : 0;
-    const sequence = counterValue > 0 ? counterValue + 1 : storedSequence + 1;
+    // Reconcile stale counters with the highest persisted credit note.
+    const sequence = Math.max(counterValue, storedSequence) + 1;
     if (sequence > INVOICE_SEQUENCE_MAX) {
       throw new LedgerError(
         'shonchoy/invalid-request',

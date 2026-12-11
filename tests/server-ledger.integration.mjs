@@ -330,3 +330,45 @@ test('server ledger: concurrent stock race, payment retry, cancel, keys, and cou
 
 // Keep getApps referenced so unused-import lint does not fight Node test runners.
 void getApps;
+
+
+test('credit-note numbering reconciles stale counters and remains unique under concurrent cancellation', async () => {
+  const { db, store } = adminDb('credit-note-counter-recovery');
+  const owner = `credit-counter-${crypto.randomUUID()}`;
+  await db.doc(`users/${owner}`).set({ invoicePrefix: 'INV-2026' });
+  const itemId = await seedLegacyItem(db, owner, {
+    name: 'Credit note fixture',
+    sku: 'CN-COUNTER',
+    quantity: 10,
+    price: 25,
+  });
+  await db.collection('creditNotes').doc('legacy-cn-1002').set({
+    ownerId: owner,
+    number: 'CN-1002',
+  });
+  await db.collection('creditNotes').doc('legacy-cn-1005').set({
+    ownerId: owner,
+    number: 'CN-1005',
+  });
+  await db.doc(`users/${owner}/counters/creditNote`).set({ value: 1 });
+
+  const sale = (requestId, customerName) => store.createSale(owner, {
+    requestId,
+    customerName,
+    items: [{ itemId, quantity: 1 }],
+    paid: false,
+  });
+  const [first, second] = await Promise.all([
+    sale('cn-seq-a', 'Buyer A'),
+    sale('cn-seq-b', 'Buyer B'),
+  ]);
+  const cancellations = await Promise.all([
+    store.cancelInvoice(owner, { invoiceId: first.invoiceId, requestId: 'cn-cancel-a' }),
+    store.cancelInvoice(owner, { invoiceId: second.invoiceId, requestId: 'cn-cancel-b' }),
+  ]);
+  const numbers = cancellations.map((result) => result.creditNoteNumber).sort();
+  assert.deepEqual(numbers, ['CN-1006', 'CN-1007']);
+  assert.equal(new Set(numbers).size, 2);
+  assert.equal((await db.doc(`users/${owner}/counters/creditNote`).get()).get('value'), 7);
+  assert.equal((await db.collection('items').doc(itemId).get()).get('quantity'), 10);
+});
