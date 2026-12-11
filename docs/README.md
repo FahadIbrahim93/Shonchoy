@@ -5,6 +5,7 @@
 - [Pilot readiness](PILOT_READINESS.md) — exact-SHA verification, hosted Gate 5 evidence, and release blockers.
 - [Roadmap](ROADMAP.md) — packages, dependencies, and the 1 January 2027 sellable-ready target.
 - [Financial risk register](FINANCIAL_RISK_REGISTER.md) — consolidated money, inventory, authorization, and rollout risks.
+- [Execution ledger — 11 Dec 2026](EXECUTION_LEDGER_2026-12-11.md) — exact SHAs, PR integration, verified tests, and blocked staging/owner actions.
 - [Claude recovery plan](CLAUDE_RECOVERY_PLAN.md) — maps the original recovery phases to canonical work and current blockers.
 - [Hosted release runbook](HOSTED_RELEASE.md) — protected preview, release verification, and rollback.
 - [Gate 5 checklist](GATE5_CHECKLIST.md) and [Fahad-only checklist](GATE5_FAHAD_CHECKLIST.md) — hosted staging rehearsal steps.
@@ -25,6 +26,7 @@
 ## Integration tracking
 
 - [Issue #74 — reviewed fork capability integration](https://github.com/FahadIbrahim93/Shonchoy/issues/74) — selective integration plan, security findings, and PR execution updates.
-- [PR #75 — Dependabot](https://github.com/FahadIbrahim93/Shonchoy/pull/75), [PR #76 — rate-limit fallback](https://github.com/FahadIbrahim93/Shonchoy/pull/76), [PR #77 — receipts](https://github.com/FahadIbrahim93/Shonchoy/pull/77).
+- [Issue #87 — backup restore integrity](https://github.com/FahadIbrahim93/Shonchoy/issues/87) — validate financial relationships and preserve credit-note lines.
+- [PR #75 — Dependabot](https://github.com/FahadIbrahim93/Shonchoy/pull/75), [PR #76 — rate-limit fallback](https://github.com/FahadIbrahim93/Shonchoy/pull/76), [PR #77 — receipts](https://github.com/FahadIbrahim93/Shonchoy/pull/77) are merged. [PR #86 — document counters](https://github.com/FahadIbrahim93/Shonchoy/pull/86) and [PR #88 — restore integrity](https://github.com/FahadIbrahim93/Shonchoy/pull/88) are in progress.
 
 **Evidence rule:** historical documents retain their original audited revision and date. For current release decisions, prefer the latest exact-SHA evidence in [PILOT_READINESS.md](PILOT_READINESS.md). Never infer hosted or production status from repository code alone.
