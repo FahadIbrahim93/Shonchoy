@@ -2,7 +2,9 @@
 
 Bangla and English billing, stock, and customer dues for small shops. Shonchoy records cash, bKash, and Nagad receipts; it does not move money.
 
-**Status: pre-pilot.** `main` tip [`cd1bbef`](https://github.com/FahadIbrahim93/Shonchoy/commit/cd1bbef) includes the server ledger, rules lockdown (in repo), credit-note cancel, and scorecard polish; CI is green. No production deployment, hosted rules deploy, or Gate 5 has been verified. Do not onboard real records yet. Sellable-ready target: Hope Theory Labs launch 1 January 2027 — [roadmap](docs/ROADMAP.md), [scorecard ~7.4 @ cd1bbef](docs/SCORECARD_TO_NINE.md), [principal audit @ b77b022](docs/AUDIT_2026-12-06.md) (baseline 5.9), [pilot readiness](docs/PILOT_READINESS.md), [session eval 7 Dec](docs/SESSION_EVAL_2026-12-07.md).
+**Status: pre-pilot.** This status snapshot was reconciled against canonical `main` at [`a448e3d`](https://github.com/FahadIbrahim93/Shonchoy/commit/a448e3d548de082b2922cb5844a41ccafcb958d1), before this documentation PR. PRs #86 (ledger sequence reconciliation) and #88 (backup integrity) remain under review. Post-merge verification is tracked separately from PR-head checks. No current Gate 5 rehearsal, production deployment, or production Firebase change is verified. The protected staging project is stale relative to current `main`; see [current execution ledger](docs/EXECUTION_LEDGER_2026-12-11.md). Do not onboard real records.
+
+**Audit history:** Claude's 5 December financial-risk assessment and staged recovery direction are preserved in [the historical audit](docs/CLAUDE_AUDIT_2026-12-05.md) and [recovery plan](docs/CLAUDE_RECOVERY_PLAN.md). Current consolidated risks are in the [financial risk register](docs/FINANCIAL_RISK_REGISTER.md). The claimed Claude Phase 0 commit is explicitly marked unverified; it is not represented as merged or present in canonical `main`.
 
 ## Available on main
 
@@ -16,12 +18,17 @@ First pilot: **one owner, one shop, one shared stock pool**. The concurrent sale
 
 | If you need to… | Read |
 | --- | --- |
+| Browse all project documentation | [Documentation index](docs/README.md) |
 | Set up a test shop or run a checkout and close the day | [Operator guide](docs/OPERATOR_GUIDE.md) |
 | Install, develop, or reproduce CI locally | [Development](docs/DEVELOPMENT.md) |
 | Follow the path to sellable-ready for the 1 Jan 2027 launch | [Roadmap](docs/ROADMAP.md) |
 | Raise every audit dimension to ≥ 9/10 before selling | [Scorecard plan](docs/SCORECARD_TO_NINE.md) |
+| Read Claude's original financial-risk findings | [Claude audit — 5 Dec](docs/CLAUDE_AUDIT_2026-12-05.md) |
+| Follow the Claude recovery phases against current work | [Claude recovery plan](docs/CLAUDE_RECOVERY_PLAN.md) |
+| Review current money/security blockers | [Financial risk register](docs/FINANCIAL_RISK_REGISTER.md) |
 | Read the principal audit of current `main` | [Audit 2026-12-06](docs/AUDIT_2026-12-06.md) |
 | See what shipped, what passed, and what still blocks rollout | [Pilot readiness](docs/PILOT_READINESS.md) |
+| Read the current exact-SHA execution ledger | [Execution ledger — 11 Dec](docs/EXECUTION_LEDGER_2026-12-11.md) |
 | Prepare protected staging, verify release, or roll back | [Hosted release runbook](docs/HOSTED_RELEASE.md) |
 | Open or review a pull request | [Contributing](CONTRIBUTING.md) and [agent handoff](AGENTS.md) |
 
