@@ -54,7 +54,7 @@
     "globals": "^17.15.0",
     "typescript": "~5.8.2",
     "typescript-eslint": "^8.75.0",
-    "vite": "^6.2.0"
+    "vite": "^8.4.2"
   },
   "overrides": {
     "@firebase/firestore": {
