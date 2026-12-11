@@ -47,7 +47,7 @@ test('a quick sale created through the UI shows a WCAG-clean invoice sheet', asy
   await expect(receipt).toBeVisible();
   await expect(receipt).toContainText('Property widget');
   await expect(receipt).toContainText('Thank you for shopping with us.');
-  await expect(page.getByRole('heading', { name: /^INV-2026-\\d+$/ })).toBeHidden();
+  await expect(page.getByRole('heading', { name: /^INV-2026-\d+$/ })).toBeHidden();
   await page.emulateMedia({ media: 'screen' });
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
   await expect(page.locator('html')).not.toHaveClass(/printing-receipt/);
@@ -55,7 +55,7 @@ test('a quick sale created through the UI shows a WCAG-clean invoice sheet', asy
   await page.getByRole('button', { name: 'WhatsApp', exact: true }).click();
   const opened = await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened);
   expect(opened).toHaveLength(1);
-  expect(opened[0]).toMatch(/^https:\\/\\/wa\\.me\\/\\?text=/);
+  expect(opened[0]).toMatch(/^https:\/\/wa\.me\/\?text=/);
   expect(decodeURIComponent(opened[0].split('?text=')[1])).toContain('Property widget');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByRole('heading', { name: /^INV-2026-\d+$/ })).toBeHidden();
