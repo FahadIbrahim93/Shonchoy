@@ -4,10 +4,13 @@ import express from 'express';
 import {
   buildSentryEnvelope,
   clientErrorIntake,
+  clientIp,
+  cspReportIntake,
   createErrorReporter,
   createIntakeLimiter,
   errorHandler,
   parseClientErrorPayload,
+  parseCspReports,
   parseSentryDsn,
   requestContext,
   resolveObservabilityConfig,
@@ -222,6 +225,59 @@ test('HTTP: request ids, access log, client intake and the error handler', async
 
     assert.ok(access.some((a) => a.path === '/api/boom' && a.status === 500 && a.type === 'shonchoy.http'));
     assert.ok(access.every((a) => !String(a.path).includes('?')));
+  } finally {
+    await srv.close();
+  }
+});
+
+test('clientIp prefers platform-set headers over a caller-supplied x-forwarded-for', () => {
+  const req = (headers, remoteAddress = '10.0.0.1') => ({ headers, socket: { remoteAddress } });
+  assert.equal(clientIp(req({ 'x-vercel-forwarded-for': '203.0.113.7, 10.1.1.1', 'x-forwarded-for': '1.2.3.4' })), '203.0.113.7');
+  assert.equal(clientIp(req({ 'x-real-ip': '198.51.100.2', 'x-forwarded-for': '1.2.3.4' })), '198.51.100.2');
+  assert.equal(clientIp(req({ 'x-forwarded-for': '1.2.3.4' })), '10.0.0.1');
+  assert.equal(clientIp({ headers: { 'x-forwarded-for': '1.2.3.4' }, socket: {} }), '1.2.3.4');
+  assert.equal(clientIp({ headers: {} }), 'unknown');
+});
+
+test('parseCspReports reads both report formats and keeps only directive, origin and path', () => {
+  const legacy = parseCspReports({
+    'csp-report': {
+      'document-uri': 'https://shop.example/sales?customer=01712345678',
+      'violated-directive': 'script-src-elem',
+      'effective-directive': 'script-src-elem',
+      'blocked-uri': 'https://evil.example/x.js?token=abc',
+      disposition: 'report',
+    },
+  });
+  assert.deepEqual(legacy, [{ directive: 'script-src-elem', blocked: 'https://evil.example', page: '/sales', disposition: 'report' }]);
+  const modern = parseCspReports([
+    { type: 'csp-violation', body: { documentURL: 'https://shop.example/', effectiveDirective: 'connect-src', blockedURL: 'inline', disposition: 'enforce' } },
+    { type: 'deprecation', body: { id: 'x' } },
+  ]);
+  assert.deepEqual(modern, [{ directive: 'connect-src', blocked: 'inline', page: '/', disposition: 'enforce' }]);
+  assert.deepEqual(parseCspReports('nope'), []);
+  assert.deepEqual(parseCspReports({ 'csp-report': {} }), []);
+});
+
+test('HTTP: CSP reports are accepted in both content types, logged and rate limited', async () => {
+  const lines = [];
+  const app = express();
+  app.post(
+    '/api/v1/csp-reports',
+    express.json({ limit: '16kb', type: ['application/csp-report', 'application/reports+json', 'application/json'] }),
+    cspReportIntake({ write: (l) => lines.push(JSON.parse(l)), allow: createIntakeLimiter({ windowMs: 60_000, max: 2 }) })
+  );
+  const srv = await listen(app);
+  try {
+    const send = (type, body) => fetch(`${srv.base}/api/v1/csp-reports`, { method: 'POST', headers: { 'content-type': type }, body: JSON.stringify(body) });
+    assert.equal((await send('application/csp-report', { 'csp-report': { 'effective-directive': 'img-src', 'blocked-uri': 'https://a.example/i.png', 'document-uri': 'https://s/x' } })).status, 204);
+    assert.equal((await send('application/reports+json', [{ type: 'csp-violation', body: { effectiveDirective: 'frame-src', blockedURL: 'https://b.example/', documentURL: 'https://s/' } }])).status, 204);
+    assert.equal((await send('application/csp-report', { 'csp-report': { 'effective-directive': 'img-src' } })).status, 204);
+    assert.equal(lines.length, 2, 'the third report is over the per-IP limit and is dropped');
+    assert.deepEqual(lines.map((l) => [l.type, l.directive, l.blocked]), [
+      ['shonchoy.csp', 'img-src', 'https://a.example'],
+      ['shonchoy.csp', 'frame-src', 'https://b.example'],
+    ]);
   } finally {
     await srv.close();
   }

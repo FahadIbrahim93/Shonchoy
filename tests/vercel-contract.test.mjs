@@ -63,3 +63,19 @@ test('CI workflows never invoke the Vercel CLI or hold a Vercel token name', () 
     assert.doesNotMatch(text, /VERCEL_TOKEN/, `${name} must not reference VERCEL_TOKEN`);
   }
 });
+
+test('vercel.json pins functions to Mumbai and mirrors the server content policy exactly', async () => {
+  const raw = JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8'));
+  // The roadmap plans Firestore in asia-south1 (Mumbai); bom1 keeps each API call close to it.
+  assert.deepEqual(raw.regions, ['bom1']);
+  const spaHeaders = raw.headers.find((entry) => entry.source === '/((?!api/).*)').headers;
+  const platform = spaHeaders.find((h) => h.key === 'Content-Security-Policy-Report-Only').value;
+  const { securityHeaders } = await import('../server/httpGuards.ts');
+  const headers = {};
+  securityHeaders({ production: true, enforceCsp: false })(
+    {},
+    { setHeader: (k, v) => { headers[k] = v; } },
+    () => {}
+  );
+  assert.equal(platform, headers['Content-Security-Policy-Report-Only']);
+});

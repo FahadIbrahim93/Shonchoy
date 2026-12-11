@@ -5,6 +5,8 @@ All notable changes to Shonchoy are listed here, newest first, in the style of [
 ## [Unreleased]
 
 ### Added
+- Security hardening (ported from the fork): CSP violation reports to `/api/v1/csp-reports`; platform-set client IP for the per-IP limits on the unauthenticated report endpoints; API region pinned to `bom1`. The per-instance rate-limit counter was already on `main` from #76 and is kept in its stricter form. CSP stays report-only until hosted sign-in is checked.
+- Observability (ported from the fork): server and browser error reporting with optional Sentry, request ids, readiness check and a scheduled uptime check. See [observability](docs/OBSERVABILITY.md).
 - Gate 5 Fahad-only copy-paste checklist ([GATE5_FAHAD_CHECKLIST.md](docs/GATE5_FAHAD_CHECKLIST.md)); tip-lag redeploy recipe on checklist (Preview `dbc71e3`, no `--prod`); `smoke:staging` accepts `STAGING_VERCEL_SHARE` for share-link sessions. C0 still green on deploy `c7cda17` / `dpl_44giZSih…`; **not** a Gate 5 pass.
 - Gate 5 **C0 green** evidence on tip [`c7cda17`](https://github.com/FahadIbrahim93/Shonchoy/commit/c7cda173e3758f359c9c9f9cbc8f681efabec1b2) / deploy `dpl_44giZSihbS8Z82Cw49swGTUpksiL` (preview): `/api/health` **200** `{ok:true}`; unauth restore/ledger **401**. Checklist + PILOT_READINESS updated; Fahad C1/C3–C5 still open. **Not** a Gate 5 pass.
 - Gate 5 prep + first hosted C0 smoke on SHA `920621a` (PR #50): checklist/template/`npm run smoke:staging`; READY deploy `dpl_mX4s7R5ZaGdW3oWfqznTk1pdpznx` on `shonchoy-staging` returned `/api/health` **500** (production marker built; staging env missing; later confirmed missing `server/app.ts` in the function). Superseded by tip `c7cda17` above.

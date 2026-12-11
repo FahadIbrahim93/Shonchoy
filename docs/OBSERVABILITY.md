@@ -11,6 +11,7 @@ How Shonchoy tells you something is wrong in production, and what to do about it
 | Request log | `requestContext()` middleware | One JSON line per `/api` call (`type: shonchoy.http`): method, path without query, status, ms, request id, Firebase uid |
 | Ledger log | `server/ledger/log.ts` | One JSON line per ledger call (`type: shonchoy.ledger`) with outcome |
 | Rate-limit store outage | `server/app.ts` | Logged on every request, reported at most once a minute per scope |
+| Content-policy violations | Browser, via `report-uri` in the CSP header → `POST /api/v1/csp-reports` | One JSON line per violation (`type: shonchoy.csp`): directive, blocked origin (never the full URL), page path. 30 reports per minute per IP |
 | Liveness | `GET /api/health` | `{ ok, release }`, no database access |
 | Readiness | `GET /api/health/ready` | `{ ok, firestore: "ok" }` after one Firestore read, 503 if the database can't be reached within 3 seconds |
 | Uptime | `.github/workflows/uptime.yml` | Checks liveness, readiness and the app shell every 10 minutes; opens a GitHub issue labelled `outage` and closes it on recovery |

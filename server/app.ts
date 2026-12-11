@@ -34,6 +34,7 @@ import { mountLedgerRoutes } from './ledger/routes.ts';
 import {
   captureServerError,
   clientErrorIntake,
+  cspReportIntake,
   createErrorReporter,
   errorHandler,
   getErrorReporter,
@@ -292,6 +293,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Express
   // Browser crash reports. Unauthenticated on purpose (errors can happen before sign-in),
   // so it is size-capped, rate-limited per IP in memory and stores nothing.
   app.post('/api/v1/client-errors', express.json({ limit: '16kb' }), clientErrorIntake());
+  app.post(
+    '/api/v1/csp-reports',
+    express.json({ limit: '16kb', type: ['application/csp-report', 'application/reports+json', 'application/json'] }),
+    cspReportIntake()
+  );
 
   app.post(
     '/api/v1/restore',
