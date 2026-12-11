@@ -520,17 +520,29 @@ function createFirestoreRateLimitStore(db) {
 function createRateLimiter(options) {
   const store = options.store ?? createMemoryRateLimitStore();
   const now = options.now ?? Date.now;
+  const localStore = options.localStore;
   const onStoreError = options.onStoreError ?? "fail-closed";
-  return (req, res, next) => {
+  return async (req, res, next) => {
     const uid = options.key(req);
     if (!uid) return next();
-    store.consume({
+    const input = {
       uid,
       scope: options.scope,
       windowMs: options.windowMs,
       max: options.max,
       now: now()
-    }).then((decision) => {
+    };
+    if (localStore) {
+      const localDecision = await localStore.consume(input).catch(() => ({ ok: true }));
+      if (localDecision.ok === false) {
+        res.setHeader("Retry-After", String(localDecision.retryAfterSec));
+        return res.status(429).json({
+          error: "Too many requests. Please wait and try again.",
+          code: "shonchoy/rate-limited"
+        });
+      }
+    }
+    store.consume(input).then((decision) => {
       if (decision.ok === false) {
         res.setHeader("Retry-After", String(decision.retryAfterSec));
         return res.status(429).json({
@@ -2509,12 +2521,14 @@ async function createApp(options = {}) {
     }
   };
   const rateLimits = options.rateLimitStore ?? createFirestoreRateLimitStore(boot.database);
+  const localRateLimits = createMemoryRateLimitStore();
   const perOwner = (windowMs, max, scope, onStoreError) => createRateLimiter({
     windowMs,
     max,
     scope,
     store: rateLimits,
     onStoreError,
+    localStore: localRateLimits,
     key: (req) => req.user?.uid
   });
   app2.get("/api/health", (_req, res) => {
