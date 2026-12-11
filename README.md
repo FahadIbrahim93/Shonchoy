@@ -2,7 +2,7 @@
 
 Bangla and English billing, stock, and customer dues for small shops. Shonchoy records cash, bKash, and Nagad receipts; it does not move money.
 
-**Status: pre-pilot.** This status snapshot was reconciled against canonical `main` at [`a448e3d`](https://github.com/FahadIbrahim93/Shonchoy/commit/a448e3d548de082b2922cb5844a41ccafcb958d1), before this documentation PR. PRs #86 (ledger sequence reconciliation) and #88 (backup integrity) remain under review. Post-merge verification is tracked separately from PR-head checks. No current Gate 5 rehearsal, production deployment, or production Firebase change is verified. The protected staging project is stale relative to current `main`; see [current execution ledger](docs/EXECUTION_LEDGER_2026-12-11.md). Do not onboard real records.
+**Status: pre-pilot.** Canonical `main` is `12e735245d05ccd89a97196ebc6d1f22887b93d4`; post-merge Engineering checks passed on that exact SHA. P0 financial work remains open: invoice/credit-note sequence reconciliation (#86), backup restore integrity (#88 — blocked by a legacy paid-invoice compatibility defect), and persisted invoice/inventory validation (#91). Independent-client rate-limit proof (#89) also needs refresh and re-verification. Their prior green checks are tied to older PR heads, not current `main`. No current Gate 5 staging rehearsal, production deployment, or production Firebase change is verified. Do not onboard real records. See the [current execution status — 12 Dec](docs/EXECUTION_STATUS_2026-12-12.md) and the [historical execution ledger — 11 Dec](docs/EXECUTION_LEDGER_2026-12-11.md).
 
 **Audit history:** Claude's 5 December financial-risk assessment and staged recovery direction are preserved in [the historical audit](docs/CLAUDE_AUDIT_2026-12-05.md) and [recovery plan](docs/CLAUDE_RECOVERY_PLAN.md). Current consolidated risks are in the [financial risk register](docs/FINANCIAL_RISK_REGISTER.md). The claimed Claude Phase 0 commit is explicitly marked unverified; it is not represented as merged or present in canonical `main`.
 
@@ -28,7 +28,8 @@ First pilot: **one owner, one shop, one shared stock pool**. The concurrent sale
 | Review current money/security blockers | [Financial risk register](docs/FINANCIAL_RISK_REGISTER.md) |
 | Read the principal audit of current `main` | [Audit 2026-12-06](docs/AUDIT_2026-12-06.md) |
 | See what shipped, what passed, and what still blocks rollout | [Pilot readiness](docs/PILOT_READINESS.md) |
-| Read the current exact-SHA execution ledger | [Execution ledger — 11 Dec](docs/EXECUTION_LEDGER_2026-12-11.md) |
+| Read the current exact-SHA execution status | [Execution status — 12 Dec](docs/EXECUTION_STATUS_2026-12-12.md) |
+| Read the historical exact-SHA execution ledger | [Execution ledger — 11 Dec](docs/EXECUTION_LEDGER_2026-12-11.md) |
 | Prepare protected staging, verify release, or roll back | [Hosted release runbook](docs/HOSTED_RELEASE.md) |
 | Open or review a pull request | [Contributing](CONTRIBUTING.md) and [agent handoff](AGENTS.md) |
 
