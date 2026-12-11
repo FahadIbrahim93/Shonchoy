@@ -28,7 +28,7 @@ export function createMemoryRateLimitStore(): RateLimitStore {
     async consume({ uid, scope, windowMs, max, now }) {
       const bucket = Math.floor(now / windowMs);
       const id = bucketId(uid, scope, bucket);
-      if (hits.size > 10_000) {
+      if (hits.size >= 10_000) {
         for (const [key, value] of hits) if (value.expiresAt <= now) hits.delete(key);
       }
       // A per-instance fallback must also have a hard memory ceiling. When
