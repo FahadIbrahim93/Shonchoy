@@ -2,7 +2,7 @@
 
 **Mission deadline:** 1 January 2027  
 **Canonical repository:** `FahadIbrahim93/Shonchoy`  
-**Current canonical `main`:** `a448e3d548de082b2922cb5844a41ccafcb958d1`  
+**Main baseline before this documentation PR:** `a448e3d548de082b2922cb5844a41ccafcb958d1`  
 **Release posture:** pre-pilot; synthetic data only. No production deployment or production Firebase change is authorized.
 
 This is an evidence ledger, not a readiness score. A merged PR, a green PR-head check, a main-branch post-merge check, a hosted staging pass, and a production release are distinct states.
