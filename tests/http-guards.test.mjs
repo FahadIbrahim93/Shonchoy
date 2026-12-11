@@ -210,4 +210,6 @@ test('the in-memory rate-limit store has a hard cap for active keys', async () =
     store.consume(input('owner-over-capacity')),
     /Rate limit memory store capacity exceeded/
   );
+  const afterWindow = { ...input('owner-after-expiry'), now: 60_000 };
+  assert.deepEqual(await store.consume(afterWindow), { ok: true }, 'expired keys free capacity');
 });
