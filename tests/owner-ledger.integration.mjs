@@ -183,12 +183,12 @@ test('restore preserves legacy paid and unpaid balances when no payment document
   const date = new Date().toISOString();
   try {
     const cases = [
-      { label: 'paid', paid: true, expected: 200 },
-      { label: 'unpaid', paid: false, expected: 0 },
-      { label: 'partial legacy amountPaid', paid: false, amountPaid: 50, expected: 50 },
+      { key: 'paid', label: 'paid', paid: true, expected: 200 },
+      { key: 'unpaid', label: 'unpaid', paid: false, expected: 0 },
+      { key: 'partial-legacy-amount-paid', label: 'partial legacy amountPaid', paid: false, amountPaid: 50, expected: 50 },
     ];
     for (const fixture of cases) {
-      const uid = `legacy-${fixture.label}-${crypto.randomUUID()}`;
+      const uid = `legacy-${fixture.key}-${crypto.randomUUID()}`;
       const itemId = `itm-${crypto.randomUUID()}`;
       const customerId = `cus-${crypto.randomUUID()}`;
       const invoiceId = `inv-${crypto.randomUUID()}`;
