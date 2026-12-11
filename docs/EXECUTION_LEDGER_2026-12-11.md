@@ -45,8 +45,9 @@ This is an evidence ledger, not a readiness score. A merged PR, a green PR-head 
 | #86 | Open, ready for review | Current head `6304df566df00b236c61e325f44b8aa26833c054`; Ubuntu/Windows, secret scan, emulator, E2E, and aggregate CI passed. Separate merge approval required. |
 | #88 | Open, ready for review | Current head `02f43e4488fbcb120e459c432c4f2ffad2c6b7c0`; Ubuntu/Windows, secret scan, emulator, E2E, and aggregate CI passed. Separate merge approval required. |
 | #89 | Open, ready for review | Current head `b2e5f989d8bd9ba0b9a98a1bbf406746dc2f5e91`; all required CI passed; separate merge approval required. |
-| #78 | Merged | Audit/recovery documentation merged as `a9b8dacd82e1068d3c7d95620e8cd4509527e`; post-merge checks passed on rerun `48721473098`. First attempt `48720032774` had one transient Auth-emulator report-rate-limit boundary failure; issue #94 / PR #95 makes the test deterministic. |
-| #91 | Open, ready for review | Persisted invoice/inventory state validation; exact head `78ea899a38ee9cd662badc2837697feb1e4283a7`; local verify and all required GitHub CI passed. Separate merge approval required. |\n| #95 | Open, ready for review | Deterministic test clock for the report rate-limit Auth-emulator test; exact head `f241e30a073ad0aa491bd5ffee9fe7538d0b032d`; local verify and Ubuntu verify/secret scan passed; Windows/emulator/E2E pending. Separate merge approval required. |
+| #78 | Merged | Audit/recovery documentation merged as `a9b8dacd82e1068d3c7d95620d37e8cd4509527e`; post-merge checks passed on rerun `48721473098`. First attempt `48720032774` had one transient Auth-emulator report-rate-limit boundary failure; issue #94 / PR #95 makes the test deterministic. |
+| #91 | Open, ready for review | Persisted invoice/inventory state validation; exact head `78ea899a38ee9cd662badc2837697feb1e4283a7`; local verify and all required GitHub CI passed. Separate merge approval required. |
+| #95 | Open, ready for review | Deterministic test clock for the report rate-limit Auth-emulator test; exact head `f241e30a073ad0aa491bd5ffee9fe7538d0b032d`; local verify and Ubuntu verify/secret scan passed; Windows/emulator/E2E pending. Separate merge approval required. |
 
 Temporary PR #80 was closed as a duplicate after its reviewed fix was fast-forwarded into the originally authorized PR #76 branch. It was not merged separately.
 
