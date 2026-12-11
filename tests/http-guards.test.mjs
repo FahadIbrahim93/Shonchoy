@@ -192,3 +192,22 @@ test('fallback store failure fails closed even when the shared-store policy is f
   assert.equal(sharedCalls, 0, 'the shared fail-open path must not bypass a failed fallback');
   assert.deepEqual(failures, ['sale']);
 });
+
+
+test('the in-memory rate-limit store has a hard cap for active keys', async () => {
+  const store = createMemoryRateLimitStore();
+  const input = (uid) => ({
+    uid,
+    scope: 'sale',
+    windowMs: 60_000,
+    max: 5,
+    now: 0,
+  });
+  for (let i = 0; i < 10_000; i += 1) {
+    assert.deepEqual(await store.consume(input(`owner-${i}`)), { ok: true });
+  }
+  await assert.rejects(
+    store.consume(input('owner-over-capacity')),
+    /Rate limit memory store capacity exceeded/
+  );
+});
