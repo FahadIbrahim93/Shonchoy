@@ -104,7 +104,21 @@
   line-height: 1.4;
 }
 
+.receipt-print-root {
+  display: none;
+}
+
 @media print {
+  html.printing-receipt body > *:not(.receipt-print-root) {
+    display: none !important;
+  }
+
+  html.printing-receipt .receipt-print-root,
+  html.printing-receipt .receipt-print-root * {
+    display: block !important;
+    visibility: visible !important;
+  }
+
   @page {
     margin: 14mm;
   }
