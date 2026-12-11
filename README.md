@@ -2,7 +2,7 @@
 
 Bangla and English billing, stock, and customer dues for small shops. Shonchoy records cash, bKash, and Nagad receipts; it does not move money.
 
-**Status: pre-pilot.** This documentation branch is based on canonical `main` at [`2d57ec1`](https://github.com/FahadIbrahim93/Shonchoy/commit/2d57ec16c2fb337907bd4965d98273cb230c5663). The existing engineering scorecard and pilot evidence cite their own exact tested SHAs; do not interpret an older green CI run as validation of this current branch. No production deployment, hosted rules deploy, or Gate 5 has been verified. Do not onboard real records.
+**Status: pre-pilot.** Canonical `main` is at [`a448e3d`](https://github.com/FahadIbrahim93/Shonchoy/commit/a448e3d548de082b2922cb5844a41ccafcb958d1) after the reviewed Dependabot, receipt, and rate-limit PRs. PRs #86 (ledger sequence reconciliation) and #88 (backup integrity) remain under review. Post-merge verification is tracked separately from PR-head checks. No current Gate 5 rehearsal, production deployment, or production Firebase change is verified. The protected staging project is stale relative to current `main`; see [current execution ledger](docs/EXECUTION_LEDGER_2026-12-11.md). Do not onboard real records.
 
 **Audit history:** Claude's 5 December financial-risk assessment and staged recovery direction are preserved in [the historical audit](docs/CLAUDE_AUDIT_2026-12-05.md) and [recovery plan](docs/CLAUDE_RECOVERY_PLAN.md). Current consolidated risks are in the [financial risk register](docs/FINANCIAL_RISK_REGISTER.md). The claimed Claude Phase 0 commit is explicitly marked unverified; it is not represented as merged or present in canonical `main`.
 
@@ -28,6 +28,7 @@ First pilot: **one owner, one shop, one shared stock pool**. The concurrent sale
 | Review current money/security blockers | [Financial risk register](docs/FINANCIAL_RISK_REGISTER.md) |
 | Read the principal audit of current `main` | [Audit 2026-12-06](docs/AUDIT_2026-12-06.md) |
 | See what shipped, what passed, and what still blocks rollout | [Pilot readiness](docs/PILOT_READINESS.md) |
+| Read the current exact-SHA execution ledger | [Execution ledger — 11 Dec](docs/EXECUTION_LEDGER_2026-12-11.md) |
 | Prepare protected staging, verify release, or roll back | [Hosted release runbook](docs/HOSTED_RELEASE.md) |
 | Open or review a pull request | [Contributing](CONTRIBUTING.md) and [agent handoff](AGENTS.md) |
 
