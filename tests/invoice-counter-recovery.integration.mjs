@@ -187,3 +187,37 @@ test('owner B cannot read or write owner A counters or invoice keys', async () =
   await assert.rejects(setDoc(doc(a.db, 'users', a.uid, 'counters', 'invoice'), { value: 0, updatedAt: serverTimestamp() }), denied);
   assert.equal(await a.counter(), 1);
 });
+
+
+test('a stale invoice counter jumps beyond the highest ledger number even when gaps exist', async () => {
+  const shop = await owner('sparse');
+  const batch = adminDb.batch();
+  for (const number of [1001, 1003]) {
+    batch.create(adminDb.doc(`invoices/sparse-${shop.uid}-${number}`), {
+      ownerId: shop.uid,
+      invoiceNumber: `INV-2026-${number}`,
+      customerId: 'cust-legacy',
+      customerName: 'Legacy',
+      customerPhone: '',
+      customerAddress: '',
+      items: [{ itemId: shop.item.id, name: 'Counter fixture', sku: 'CNT-1', quantity: 1, price: 100 }],
+      subtotal: 100,
+      vatRate: 0,
+      vat: 0,
+      total: 100,
+      paid: false,
+      paymentMethod: '',
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    });
+  }
+  await batch.commit();
+  await adminDb.doc(`users/${shop.uid}/counters/invoice`).create({
+    value: 1,
+    updatedAt: Timestamp.now(),
+  });
+
+  const sale = await shop.sell();
+  assert.equal(sale.invoiceNumber, 'INV-2026-1004');
+  assert.equal(await shop.counter(), 4);
+});

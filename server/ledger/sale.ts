@@ -204,7 +204,8 @@ export async function createSale(
     const counterValue = counterSnap.exists
       ? safeInt(Number(counterSnap.data()?.value), 0, INVOICE_SEQUENCE_MAX)
       : 0;
-    let sequence = counterValue > 0 ? counterValue + 1 : storedSequence + 1;
+    // The ledger is authoritative if a persisted counter is stale or sparse.
+    let sequence = Math.max(counterValue, storedSequence) + 1;
     const numberTaken = (n: number) =>
       invoicesSnap.docs.some(
         (d) => d.data().invoiceNumber === `${prefix}-${INVOICE_SEQUENCE_BASE + n}`
