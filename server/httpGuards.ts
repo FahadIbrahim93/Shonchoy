@@ -31,6 +31,11 @@ export function createMemoryRateLimitStore(): RateLimitStore {
       if (hits.size > 10_000) {
         for (const [key, value] of hits) if (value.expiresAt <= now) hits.delete(key);
       }
+      // A per-instance fallback must also have a hard memory ceiling. When
+      // every slot is active, refuse new keys rather than growing without bound.
+      if (!hits.has(id) && hits.size >= 10_000) {
+        throw new Error('Rate limit memory store capacity exceeded');
+      }
       const entry = hits.get(id);
       const count = entry && entry.expiresAt > now ? entry.count : 0;
       if (count >= max) {
