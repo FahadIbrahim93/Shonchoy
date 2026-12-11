@@ -113,9 +113,12 @@
     display: none !important;
   }
 
-  html.printing-receipt .receipt-print-root,
-  html.printing-receipt .receipt-print-root * {
+  html.printing-receipt .receipt-print-root {
     display: block !important;
+    visibility: visible !important;
+  }
+
+  html.printing-receipt .receipt-print-root * {
     visibility: visible !important;
   }
 
