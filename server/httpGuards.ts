@@ -103,7 +103,21 @@ export function createRateLimiter(options: {
     // The local counter protects this instance if the shared Firestore store
     // fails open. It is not a replacement for the shared cross-instance limit.
     if (localStore) {
-      const localDecision = await localStore.consume(input).catch(() => ({ ok: true as const }));
+      let localDecision: RateLimitDecision;
+      try {
+        localDecision = await localStore.consume(input);
+      } catch (error) {
+        // The fallback is the only remaining abuse-control boundary when the
+        // shared store fails open. If it is unavailable too, fail closed.
+        (options.onStoreFailure ?? defaultRateLimitFailureLog)(error, {
+          uid,
+          scope: options.scope,
+        });
+        return res.status(503).json({
+          error: 'Rate limit service unavailable. Please try again.',
+          code: 'shonchoy/rate-limit-unavailable',
+        });
+      }
       if (localDecision.ok === false) {
         res.setHeader('Retry-After', String(localDecision.retryAfterSec));
         return res.status(429).json({
