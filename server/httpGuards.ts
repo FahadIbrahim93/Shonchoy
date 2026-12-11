@@ -90,7 +90,7 @@ export function createRateLimiter(options: {
   const now = options.now ?? Date.now;
   const localStore = options.localStore;
   const onStoreError = options.onStoreError ?? 'fail-closed';
-  return (req: Request, res: Response, next: NextFunction) => {
+  return async (req: Request, res: Response, next: NextFunction) => {
     const uid = options.key(req);
     if (!uid) return next();
     const input = {
@@ -103,11 +103,14 @@ export function createRateLimiter(options: {
     // The local counter protects this instance if the shared Firestore store
     // fails open. It is not a replacement for the shared cross-instance limit.
     if (localStore) {
-      void localStore.consume(input).then((decision) => {
-        if (decision.ok === false) {
-          res.setHeader('Retry-After', String(decision.retryAfterSec));
-        }
-      }).catch(() => undefined);
+      const localDecision = await localStore.consume(input).catch(() => ({ ok: true as const }));
+      if (localDecision.ok === false) {
+        res.setHeader('Retry-After', String(localDecision.retryAfterSec));
+        return res.status(429).json({
+          error: 'Too many requests. Please wait and try again.',
+          code: 'shonchoy/rate-limited',
+        });
+      }
     }
     store
       .consume(input)
