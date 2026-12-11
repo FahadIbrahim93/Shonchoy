@@ -4,9 +4,18 @@ Plain steps for **Fahad**. Agents cannot invent Google accounts, deploy Firebase
 
 Companion detail: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md) · evidence paste: [PILOT_READINESS.md](PILOT_READINESS.md) · env names: [STAGING_FIREBASE.md](STAGING_FIREBASE.md).
 
-**Use this URL / SHA for the browser drill** (update after tip redeploy):
+## Current staging status — 11 December 2026
 
-| Field | Current agent-verified value (7 Dec 2026 UTC) |
+- Current repository candidate: `a448e3d548de082b2922cb5844a41ccafcb958d1`.
+- The latest observed Preview deployment on `main` is stale at `2d57ec1`; it is not the current candidate.
+- Vercel project `shonchoy-staging` is SSO protected and configured for Node.js 26.x, while the repository declares Node 24.x. Align the runtime before the rehearsal.
+- Staging environment variable records exist, but secret values were not read and their correctness is not verified.
+- No current-candidate staging smoke was run. The script needs `STAGING_BASE_URL` plus an authorized Vercel session/share token or approved bypass. Do not paste a token into git or chat.
+- Owner actions: approve the Node-version alignment; deploy a fresh Preview only after the candidate is frozen; arrange protected-preview access; deploy rules/indexes/TTL to the isolated staging Firebase project only; then run the checklist below with synthetic accounts. No production changes.
+
+**Historical C0 URL / SHA from 7 December (not the current candidate; do not use for C3 without a fresh deploy):**
+
+| Field | Historical C0 value (7 Dec 2026 UTC) |
 | --- | --- |
 | Deploy | `dpl_44giZSihbS8Z82Cw49swGTUpksiL` (preview, not prod) |
 | SHA on that deploy | `c7cda173e3758f359c9c9f9cbc8f681efabec1b2` |
@@ -95,7 +104,7 @@ Agents must not write this line for you.
 
 ---
 
-## F. What Hope Theory already finished (do not re-do)
+## F. Historical C0 work already completed on 7 December (not current Gate 5 evidence)
 
 - Packaging trail #50 → #52 → #53; C0 `/api/health` **200** on deploy `dpl_44giZSih…`.
 - Unauthenticated smoke: health OK, SPA `#root`, restore/ledger **401**, Express CSP report-only + `X-Frame-Options: DENY` on `/api/health`.
