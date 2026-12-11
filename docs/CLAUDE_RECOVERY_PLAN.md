@@ -89,7 +89,10 @@ This plan connects Claude's original recovery phases to the later canonical work
 | Principal audit 6 Dec, `b77b022` | Repository-level findings at that exact revision | Current hosted rules or production safety |
 | Scorecard re-score `cd1bbef` | Engineering-side progress at that exact revision | Sellable-ready ≥9 or Gate 5 completion |
 | C0 preview smoke | Health/unauthenticated endpoint behavior for that preview SHA | Google sign-in, two-owner isolation, checkout, restore, full Gate 5 |
-| PR #75 / #77 / #76 | Merged individually after review; PR-head CI passed | Scheduled Dependabot behavior, physical printer output, hosted staging, or production readiness |
+| PR #75 / #77 / #76 | Merged individually after review; main post-merge CI passed on `a448e3d` | Scheduled Dependabot behavior, physical printer output, hosted staging, or production readiness |
+| PR #86 | Counter-reconciliation changes; Ubuntu/Windows, emulator, E2E, secret scan, and aggregate CI passed on `6304df5` | Separate merge approval and post-merge main verification |
+| PR #88 | Restore-integrity changes; Ubuntu/Windows, emulator, E2E, secret scan, and aggregate CI passed on `02f43e4` | Separate merge approval and post-merge main verification |
+| PR #89 | Independent-client Firestore test for the shared rate limiter | Emulator/E2E CI and merge approval; keep issue #29 open until integrated |
 | PR #86 | Counter-reconciliation changes on an isolated branch | Merge approval and final post-rebase CI still required |
 | PR #88 | Restore-integrity changes on an isolated branch | Merge approval and final post-rebase CI still required |
 
