@@ -23,6 +23,7 @@ import { resolveStagingRuntime } from './stagingFirebase.ts';
 import { restoreLedger, RestoreConflict } from './restoreLedger.ts';
 import {
   createFirestoreRateLimitStore,
+  createMemoryRateLimitStore,
   createRateLimiter,
   securityHeaders,
   type RateLimitStore,
@@ -210,6 +211,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Express
   };
 
   const rateLimits = options.rateLimitStore ?? createFirestoreRateLimitStore(boot.database);
+  // Per-instance fallback keeps fail-open money routes bounded during a Firestore outage.
+  const localRateLimits = createMemoryRateLimitStore();
   const perOwner = (
     windowMs: number,
     max: number,
@@ -222,6 +225,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Express
       scope,
       store: rateLimits,
       onStoreError,
+      localStore: localRateLimits,
       key: (req) => (req as AuthRequest).user?.uid,
     });
 

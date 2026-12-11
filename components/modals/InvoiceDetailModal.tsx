@@ -6,7 +6,6 @@ import {
   FileText,
   HardDriveUpload,
   Mail,
-  Printer,
   X,
 } from 'lucide-react';
 import type {
@@ -43,6 +42,7 @@ import {
 import { isWorkspaceScreensEnabled } from '../../services/workspaceLaunch';
 import { GoogleSignInButton } from '../GoogleSignInButton';
 import { InvoiceSheet } from '../invoices/InvoiceSheet';
+import { ReceiptActions } from '../invoices/ReceiptActions';
 import {
   WorkspaceConfirmModal,
   type WorkspaceConfirmRequest,
@@ -435,13 +435,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                 <Download size={14} /> {t.richPdfUnicode}
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
-            >
-              <Printer size={14} /> {t.print}
-            </button>
+            <ReceiptActions locale={locale} invoice={invoice} businessProfile={businessProfile || null} />
             {workspaceEnabled && (
               <>
                 <button
