@@ -13,6 +13,10 @@ Sign in to the test environment approved for the pilot. Complete the business pr
 - **If cash checkout is not confirmed:** Keep that dialog open and retry the same sale if offered. Do not start a replacement sale before checking the invoice list; the original request may already have committed. If the price or stock changes, review the corrected quote with the buyer before taking money.
 - **If the app says nothing was saved (server down):** Leave Quick Sale open. The cart and the same `requestId` stay. Check the connection, then press **Retry the same sale**. Do not open a second sale. If the counter has no network for long, take a paper note (product, qty, cash total, time) and enter the sale once the connection returns.
 
+## 2a. Print or send a receipt
+
+Open the invoice (a quick sale opens it for you). Pick the paper next to **Print** once per device: 58 mm roll, 80 mm roll or A4. **WhatsApp** opens WhatsApp with the receipt typed in; it is sent only when you press send in WhatsApp. Printer setup: [receipts](RECEIPTS.md).
+
 ## 3. Cancel a mistaken invoice
 
 Invoices are never deleted. Use **Invoices → Cancel** (বাতিল). The server issues a numbered credit note, restocks the items, and writes a stock movement and audit event. Day-end shows credit notes as a separate minus line on the day they are issued. Do not invent a second correcting invoice.
