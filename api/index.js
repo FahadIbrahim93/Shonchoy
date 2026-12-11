@@ -486,6 +486,9 @@ function createMemoryRateLimitStore() {
       if (hits.size > 1e4) {
         for (const [key, value] of hits) if (value.expiresAt <= now) hits.delete(key);
       }
+      if (!hits.has(id3) && hits.size >= 1e4) {
+        throw new Error("Rate limit memory store capacity exceeded");
+      }
       const entry = hits.get(id3);
       const count = entry && entry.expiresAt > now ? entry.count : 0;
       if (count >= max) {
