@@ -49,19 +49,24 @@ const run = async (middleware, req) => {
 };
 
 test('Firestore rate limits survive a simulated restart and honor fail policies', async (t) => {
-  const app = initializeApp({ projectId }, `rate-limit-${crypto.randomUUID()}`);
+  // Independent Admin apps and store wrappers model separate server instances.
+  const firstApp = initializeApp({ projectId }, `rate-limit-first-${crypto.randomUUID()}`);
+  const restartedApp = initializeApp({ projectId }, `rate-limit-restarted-${crypto.randomUUID()}`);
   t.after(async () => {
-    await deleteApp(app).catch(() => undefined);
+    await Promise.all([
+      deleteApp(firstApp).catch(() => undefined),
+      deleteApp(restartedApp).catch(() => undefined),
+    ]);
   });
-  const db = getFirestore(app);
-  const store = createFirestoreRateLimitStore(db);
+  const firstStore = createFirestoreRateLimitStore(getFirestore(firstApp));
+  const restartedStore = createFirestoreRateLimitStore(getFirestore(restartedApp));
   let now = 1_700_000_000_000;
 
   const first = createRateLimiter({
     windowMs: 10 * 60_000,
     max: 5,
     scope: 'restore',
-    store,
+    store: firstStore,
     now: () => now,
     key: (req) => req.key,
   });
@@ -69,7 +74,7 @@ test('Firestore rate limits survive a simulated restart and honor fail policies'
     windowMs: 10 * 60_000,
     max: 5,
     scope: 'restore',
-    store,
+    store: restartedStore,
     now: () => now,
     key: (req) => req.key,
   });
