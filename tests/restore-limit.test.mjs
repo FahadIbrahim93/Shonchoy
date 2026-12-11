@@ -113,7 +113,7 @@ test('restore rejects invoice totals that do not recompute from line items', asy
 test('restore rejects a completed-receipt sum that differs from amountPaid', async () => {
   const raw = validFinancialBackup();
   raw.invoices[0].amountPaid = 150;
-  await assertRejectedBeforeFirestore(raw, /amountPaid does not match completed receipts/);
+  await assertRejectedBeforeFirestore(raw, /completed receipts exceed its recorded collected amount/);
 });
 
 test('restore rejects orphan inventory and customer references', async () => {
