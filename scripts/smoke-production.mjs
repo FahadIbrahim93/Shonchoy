@@ -60,6 +60,13 @@ try {
   });
   assert.equal(clientError.status, 202);
 
+  const cspReport = await fetch('http://127.0.0.1:' + port + '/api/v1/csp-reports', {
+    method: 'POST',
+    headers: { 'content-type': 'application/csp-report' },
+    body: JSON.stringify({ 'csp-report': { 'effective-directive': 'img-src', 'blocked-uri': 'https://smoke.invalid/x.png', 'document-uri': '/' } }),
+  });
+  assert.equal(cspReport.status, 204);
+
   for (const route of ['/', '/invoices']) {
     const response = await fetch('http://127.0.0.1:' + port + route);
     assert.equal(response.status, 200);
