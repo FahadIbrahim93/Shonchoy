@@ -6,7 +6,9 @@
 
 8 December 2026, Asia/Dhaka (early morning) / 7 December 2026 UTC evening.
 
-**B9 tip:** [`f4d08484a10bcc3e132153bbc9bf9fc74df6818b`](https://github.com/FahadIbrahim93/Shonchoy/commit/f4d08484a10bcc3e132153bbc9bf9fc74df6818b) — docs tip `#43` on ledger product [`cd1bbef`](https://github.com/FahadIbrahim93/Shonchoy/commit/cd1bbef) (server ledger B-1/B-2, rules lockdown in repo, credit-note cancel, N1/N2/N3/B5/B10, follow-ups #42). Tip Actions CI [47883459859](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47883459859) **success**. Local Node **v24.23.0**, Java **21**, loopback Firestore emulator **v1.19.8** (SHA-256 `9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d`), synthetic fixtures / `demo-shonchoy` only. Engineering scorecard re-score ~**7.4/10** ([SCORECARD_TO_NINE.md](SCORECARD_TO_NINE.md)); session critique [SESSION_EVAL_2026-12-07.md](SESSION_EVAL_2026-12-07.md). **Gate 5 (hosted rehearsal) is still unverified overall** — C0 `/api/health` is green on tip `c7cda17` / `dpl_44giZSih…` (see below); C1–C5 remain open. Repo rules are not a hosted rules deploy.
+**Current baseline and Gate-5 rehearsal candidate:** [`6acf8809122a3fae998b29592f041eb22c1c8667`](https://github.com/FahadIbrahim93/Shonchoy/commit/6acf8809122a3fae998b29592f041eb22c1c8667) — current `main` tip (#55 docs; includes #48 Bangla); P0 re-baseline below. Ordered Gate-5 session: [GATE5_RUN_PACK.md](GATE5_RUN_PACK.md).
+
+**Historical B9 tip:** [`f4d08484a10bcc3e132153bbc9bf9fc74df6818b`](https://github.com/FahadIbrahim93/Shonchoy/commit/f4d08484a10bcc3e132153bbc9bf9fc74df6818b) — docs tip `#43` on ledger product [`cd1bbef`](https://github.com/FahadIbrahim93/Shonchoy/commit/cd1bbef) (server ledger B-1/B-2, rules lockdown in repo, credit-note cancel, N1/N2/N3/B5/B10, follow-ups #42). Tip Actions CI [47883459859](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47883459859) **success**. Local Node **v24.23.0**, Java **21**, loopback Firestore emulator **v1.19.8** (SHA-256 `9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d`), synthetic fixtures / `demo-shonchoy` only. Engineering scorecard re-score ~**7.4/10** ([SCORECARD_TO_NINE.md](SCORECARD_TO_NINE.md)); session critique [SESSION_EVAL_2026-12-07.md](SESSION_EVAL_2026-12-07.md). **Gate 5 (hosted rehearsal) is still unverified overall** — C0 `/api/health` is green on tip `c7cda17` / `dpl_44giZSih…` (see below); C1–C5 remain open. Repo rules are not a hosted rules deploy.
 
 | Gate | Evidence | Still open |
 | --- | --- | --- |
@@ -18,13 +20,15 @@
 
 ### Gate 5 prep — checklist / smoke template (not a hosted pass)
 
+**Start the sitting here:** [GATE5_RUN_PACK.md](GATE5_RUN_PACK.md) — C1 → C5 in one pass, rehearsal candidate `6acf880`, with the commands and expected numbers.
+
 Checklist: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md). Evidence blank: [archive/GATE5_EVIDENCE_TEMPLATE.md](archive/GATE5_EVIDENCE_TEMPLATE.md). Unauthenticated preview smoke: `STAGING_BASE_URL=… npm run smoke:staging`.
 
-### Gate 5 / C0 unauthenticated smoke — 7 Dec 2026 UTC · SHA `c7cda17` · **PASS (C0 only; not Gate 5 pass)**
+### Gate 5 / C0 unauthenticated smoke — 7 Dec 2026 UTC · SHA `c7cda17` (deployment evidence, not the rehearsal candidate) · **PASS (C0 only; not Gate 5 pass)**
 
 | Field | Value |
 | --- | --- |
-| Candidate SHA | [`c7cda173e3758f359c9c9f9cbc8f681efabec1b2`](https://github.com/FahadIbrahim93/Shonchoy/commit/c7cda173e3758f359c9c9f9cbc8f681efabec1b2) (`main` after [#50](https://github.com/FahadIbrahim93/Shonchoy/pull/50)+[#52](https://github.com/FahadIbrahim93/Shonchoy/pull/52)+[#53](https://github.com/FahadIbrahim93/Shonchoy/pull/53)) |
+| Deployed SHA (C0 smoke; **not** the rehearsal candidate) | [`c7cda173e3758f359c9c9f9cbc8f681efabec1b2`](https://github.com/FahadIbrahim93/Shonchoy/commit/c7cda173e3758f359c9c9f9cbc8f681efabec1b2) (`main` after [#50](https://github.com/FahadIbrahim93/Shonchoy/pull/50)+[#52](https://github.com/FahadIbrahim93/Shonchoy/pull/52)+[#53](https://github.com/FahadIbrahim93/Shonchoy/pull/53)) |
 | Deployment | `dpl_44giZSihbS8Z82Cw49swGTUpksiL` · state **READY** · project `shonchoy-staging` · Vercel target **preview** (`null`, **no prod**) |
 | Preview URL | `https://shonchoy-staging-3d9dfyfqm-hopetheorybd-2156s-projects.vercel.app` |
 | Alias | `https://shonchoy-staging.vercel.app` (may lag tip; use deployment URL for evidence) |
@@ -40,7 +44,7 @@ Checklist: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md). Evidence blank: [archive/GA
 | 0a | A4 staging Firebase configured | BLOCKED / confirm | Env present enough for health (Admin loads); Fahad/Antigravity still confirm Google sign-in + authorized domain out-of-band |
 | 0b | C0 Preview env + `/api/health` + unauth 401 | **PASS** | Tip deploy above |
 | 0c | C1 staging rules + indexes + TTL | BLOCKED | Fahad only; production untouched |
-| 0d | C2 protected preview of candidate SHA | **PASS** | Tip URL behind Vercel Authentication; SHA `c7cda17…` |
+| 0d | C2 protected preview of candidate SHA | **PASS on `c7cda17`; re-run on `6acf880`** | Tip URL behind Vercel Authentication; must be re-smoked after the redeploy |
 | 1 | Entrypoint / deep link / health / unauth 401 | **PASS** (agent) | Same as C0 smoke; browser deep-link UX still Fahad for C3 |
 | 2 | Google sign-in (identity only) | BLOCKED | Needs two Fahad-authorized synthetic Google accounts |
 | 3 | Owner A → sign out → owner B isolation | BLOCKED | Fahad |
@@ -65,17 +69,17 @@ Checklist: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md). Evidence blank: [archive/GA
 2. **A4 confirm:** Google sign-in enabled; authorized domain includes the staging Vercel host; keep service-account JSON out of chat/git.
 3. **Two synthetic Google owners:** Create/authorize two test Google accounts for staging only (no real merchant shops).
 4. **Vercel access:** Decide SSO vs protection-bypass for the rehearsal (bypass value never committed).
-5. **C3 browser rehearsal** on tip URL / SHA above (prefer a Preview redeploy of `main` tip `dbc71e3` so Bangla #48 is on the host): identity Google sign-in → A→B isolation → Quick Sale → partial receipt → credit-note cancel → full restore (+ repeat no-op) → server-down drill.
+5. **C3 browser rehearsal** on the tip URL / SHA (redeploy Preview of `main` tip `6acf880` first so Bangla #48 is on the host; steps in [GATE5_RUN_PACK.md](GATE5_RUN_PACK.md)): identity Google sign-in → A→B isolation → Quick Sale → partial receipt → credit-note cancel → server-down drill. In-browser restore and manual payment replay do not exist at `6acf880`; the run pack marks them BLOCKED and carries emulator evidence for both.
 6. **C3 #10:** Name the rollback owner; confirm prior Vercel artifact kept; remember app rollback ≠ rules/data undo ([OPERATOR_GUIDE.md](OPERATOR_GUIDE.md) §6).
 7. **C5:** Fill any remaining TBD in this evidence block and add the sign-off line. Agents must not self-declare Gate 5 PASS.
 
-**Ops (not Fahad-only):** `main` tip `dbc71e3` is **ahead** of C0 deploy `c7cda17` / `dpl_44giZSih…`. Packaging is healthy; redeploy Preview only (no `--prod`). Alias `shonchoy-staging.vercel.app` still **500**. Recipe: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md) § Redeploy tip.
+**Ops (not Fahad-only):** `main` tip `6acf880` is **ahead** of C0 deploy `c7cda17` / `dpl_44giZSih…`. Packaging is healthy; redeploy Preview only (no `--prod`). Alias `shonchoy-staging.vercel.app` still **500**. Recipe: [GATE5_CHECKLIST.md](GATE5_CHECKLIST.md) § Redeploy tip.
 
 ### Historical — Gate 5 / C0 FAIL · 7 Dec 2026 UTC · SHA `920621a` (superseded)
 
 | Field | Value |
 | --- | --- |
-| Candidate SHA | [`920621a6c46c7eff5a314e89a0530aaeb7c06319`](https://github.com/FahadIbrahim93/Shonchoy/commit/920621a6c46c7eff5a314e89a0530aaeb7c06319) (PR [#50](https://github.com/FahadIbrahim93/Shonchoy/pull/50)) |
+| Historical candidate (superseded; do not rehearse) | [`920621a6c46c7eff5a314e89a0530aaeb7c06319`](https://github.com/FahadIbrahim93/Shonchoy/commit/920621a6c46c7eff5a314e89a0530aaeb7c06319) (PR [#50](https://github.com/FahadIbrahim93/Shonchoy/pull/50)) |
 | Deployment | `dpl_mX4s7R5ZaGdW3oWfqznTk1pdpznx` · READY |
 | Outcome | **FAIL** — `/api/health` **500** `FUNCTION_INVOCATION_FAILED` (`ERR_MODULE_NOT_FOUND: …/server/app.ts`). Superseded by tip `c7cda17` / `dpl_44giZSih…` above. |
 
