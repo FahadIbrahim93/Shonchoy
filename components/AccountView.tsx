@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Building2,
   Check,
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  Upload,
   Layers,
   LogOut,
   Palette,
@@ -30,6 +31,7 @@ import {
   subscriptionPayInstructions,
 } from '../services/subscriptionBilling';
 import { isWorkspaceScreensEnabled } from '../services/workspaceLaunch';
+import { auth } from '../services/firebase';
 
 const BUSINESS_TYPES: BusinessType[] = [
   'Retail',
@@ -152,6 +154,8 @@ export const AccountView: React.FC<AccountViewProps> = ({
   >(null);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
+  const [restoringBackup, setRestoringBackup] = useState(false);
+  const restoreFileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!profile) return;
@@ -351,6 +355,96 @@ export const AccountView: React.FC<AccountViewProps> = ({
     link.download = `shonchoy-backup-${dateStamp}.json`;
     link.click();
     URL.revokeObjectURL(url);
+  };
+
+
+  const handleRestoreBackup = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setError('');
+    setFeedback('');
+    if (file.size > 4 * 1024 * 1024) {
+      setError(
+        locale === 'bn'
+          ? 'ব্যাকআপ ফাইল ৪ MB-এর বেশি। ছোট JSON ব্যাকআপ নির্বাচন করুন।'
+          : 'Backup file exceeds 4 MB. Choose a smaller JSON backup.'
+      );
+      return;
+    }
+
+    setRestoringBackup(true);
+    try {
+      const raw: unknown = JSON.parse(await file.text());
+      if (!raw || typeof raw !== 'object') {
+        throw new Error('Choose a valid Shonchoy JSON backup.');
+      }
+      const backup = raw as {
+        version?: unknown;
+        businessProfile?: { uid?: unknown };
+        items?: unknown[];
+        customers?: unknown[];
+        invoices?: unknown[];
+        payments?: unknown[];
+        creditNotes?: unknown[];
+      };
+      if (backup.version !== 2) {
+        throw new Error('Choose a Shonchoy version 2 JSON backup.');
+      }
+      const user = auth.currentUser;
+      if (!user) throw new Error('Please sign in again.');
+      if (backup.businessProfile?.uid !== user.uid) {
+        throw new Error('This backup belongs to a different shop/account.');
+      }
+      if (
+        !Array.isArray(backup.items) ||
+        !Array.isArray(backup.customers) ||
+        !Array.isArray(backup.invoices) ||
+        !Array.isArray(backup.payments) ||
+        !Array.isArray(backup.creditNotes)
+      ) {
+        throw new Error('This backup is incomplete or not a full ledger backup.');
+      }
+
+      const counts = `${backup.items.length} items, ${backup.customers.length} customers, ${backup.invoices.length} invoices, ${backup.payments.length} receipts`;
+      const message =
+        locale === 'bn'
+          ? `এই ব্যাকআপে ${counts} আছে। সম্পূর্ণ হিসাব শুধু একই অ্যাকাউন্টের খালি দোকানে ফেরানো যাবে। বর্তমান রেকর্ড মুছে বা ওভাররাইট হবে না। চালিয়ে যাবেন?`
+          : `This backup contains ${counts}. A full restore only works in the empty shop for the same account. Existing records are not deleted or overwritten. Continue?`;
+      if (!window.confirm(message)) return;
+
+      const response = await fetch('/api/v1/restore', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${await user.getIdToken()}`,
+        },
+        body: JSON.stringify(raw),
+      });
+      const result = (await response.json().catch(() => ({}))) as {
+        restored?: boolean;
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(result.error || 'Restore failed.');
+      }
+      setFeedback(
+        result.restored
+          ? locale === 'bn'
+            ? 'ব্যাকআপ থেকে হিসাব ফেরানো হয়েছে।'
+            : 'Ledger restored from backup.'
+          : locale === 'bn'
+            ? 'এই ব্যাকআপটি আগেই ফেরানো হয়েছে।'
+            : 'This backup was already restored.'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Restore failed.');
+    } finally {
+      setRestoringBackup(false);
+    }
   };
 
   return (
@@ -935,6 +1029,24 @@ export const AccountView: React.FC<AccountViewProps> = ({
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50"
           >
             <Download size={14} /> {t.exportBackup}
+          </button>
+
+          <input
+            ref={restoreFileInput}
+            type="file"
+            accept="application/json,.json"
+            onChange={handleRestoreBackup}
+            disabled={restoringBackup}
+            className="hidden"
+            aria-label={locale === 'bn' ? 'JSON ব্যাকআপ ফাইল নির্বাচন করুন' : 'Choose JSON backup file'}
+          />
+          <button
+            type="button"
+            onClick={() => restoreFileInput.current?.click()}
+            disabled={restoringBackup}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50"
+          >
+            <Upload size={14} /> {restoringBackup ? (locale === 'bn' ? 'ফেরানো হচ্ছে…' : 'Restoring…') : (locale === 'bn' ? 'JSON ব্যাকআপ ফেরান' : 'Restore JSON backup')}
           </button>
 
           <button
