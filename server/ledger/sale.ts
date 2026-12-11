@@ -62,7 +62,7 @@ export async function createSale(
     customerAddress: (input.customerAddress || '').trim().slice(0, 300),
     items: input.items.map((line) => ({
       itemId: line.itemId,
-      quantity: Math.trunc(line.quantity),
+      quantity: line.quantity,
     })),
     // VAT is server-owned (launch: always 0; body vatRate is ignored).
     vatRate: 0,
@@ -77,15 +77,30 @@ export async function createSale(
 
   const requestedTotals = new Map<string, number>();
   for (const line of input.items) {
-    const qty = Math.trunc(Number(line.quantity));
-    if (!Number.isFinite(qty) || qty <= 0) {
+    const qty = line.quantity;
+    if (typeof line.itemId !== 'string' || !line.itemId.trim()) {
       throw new LedgerError(
         'shonchoy/invalid-request',
-        'Each line item requires a valid item and positive integer quantity.',
+        'Each sale line requires a valid inventory item id.',
         400
       );
     }
-    requestedTotals.set(line.itemId, (requestedTotals.get(line.itemId) || 0) + qty);
+    if (!Number.isSafeInteger(qty) || qty <= 0 || qty > 10_000_000) {
+      throw new LedgerError(
+        'shonchoy/invalid-request',
+        'Each line item requires a valid item and supported positive integer quantity.',
+        400
+      );
+    }
+    const combined = (requestedTotals.get(line.itemId) || 0) + qty;
+    if (!Number.isSafeInteger(combined) || combined > 10_000_000) {
+      throw new LedgerError(
+        'shonchoy/invalid-request',
+        'The combined quantity for an item exceeds the supported limit.',
+        400
+      );
+    }
+    requestedTotals.set(line.itemId, combined);
   }
 
   return db.runTransaction(async (tx) => {
@@ -125,7 +140,29 @@ export async function createSale(
           409
         );
       }
-      const quantity = Math.trunc(Number(data.quantity));
+      const quantity = data.quantity;
+      const price = data.price;
+      if (
+        typeof quantity !== 'number' ||
+        !Number.isSafeInteger(quantity) ||
+        quantity < 0 ||
+        quantity > 10_000_000 ||
+        typeof price !== 'number' ||
+        !Number.isFinite(price) ||
+        price <= 0 ||
+        price > 2_000_000_000 ||
+        !Number.isSafeInteger(toPoisha(price)) ||
+        typeof data.name !== 'string' ||
+        !data.name.trim() ||
+        (data.sku !== undefined && typeof data.sku !== 'string')
+      ) {
+        throw new LedgerError(
+          'shonchoy/invalid-inventory-state',
+          'This inventory item has an invalid quantity, name, SKU, or price. Correct it before selling.',
+          409,
+          { itemId }
+        );
+      }
       if (quantity < requested) {
         throw new LedgerError(
           'shonchoy/insufficient-stock',
@@ -137,9 +174,9 @@ export async function createSale(
       inventory.set(itemId, {
         id: itemId,
         quantity,
-        name: String(data.name || ''),
-        sku: String(data.sku || ''),
-        price: Number(data.price || 0),
+        name: data.name,
+        sku: typeof data.sku === 'string' ? data.sku : '',
+        price,
       });
     }
 
@@ -180,11 +217,24 @@ export async function createSale(
         itemId: invItem.id,
         name: invItem.name,
         sku: invItem.sku,
-        quantity: Math.trunc(Number(line.quantity)),
+        quantity: line.quantity,
         price: invItem.price,
       };
     });
     const totals = computeInvoiceTotals(resolvedLines, 0);
+    if (
+      !Number.isSafeInteger(totals.subtotalPoisha) ||
+      !Number.isSafeInteger(totals.vatPoisha) ||
+      !Number.isSafeInteger(totals.totalPoisha) ||
+      totals.totalPoisha <= 0 ||
+      totals.totalPoisha > toPoisha(2_000_000_000)
+    ) {
+      throw new LedgerError(
+        'shonchoy/sale-total-limit',
+        'The calculated sale total is outside supported financial limits.',
+        400
+      );
+    }
 
     if (input.expectedTotal !== undefined) {
       if (
@@ -204,7 +254,6 @@ export async function createSale(
     const counterValue = counterSnap.exists
       ? safeInt(Number(counterSnap.data()?.value), 0, INVOICE_SEQUENCE_MAX)
       : 0;
-    // The ledger is authoritative if a persisted counter is stale or sparse.
     let sequence = Math.max(counterValue, storedSequence) + 1;
     const numberTaken = (n: number) =>
       invoicesSnap.docs.some(

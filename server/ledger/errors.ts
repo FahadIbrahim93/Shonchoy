@@ -19,6 +19,9 @@ export type LedgerErrorCode =
   | 'shonchoy/customer-name-ambiguous'
   | 'shonchoy/quick-sale-total-changed'
   | 'shonchoy/quick-sale-stock-changed'
+  | 'shonchoy/invalid-invoice-state'
+  | 'shonchoy/invalid-inventory-state'
+  | 'shonchoy/sale-total-limit'
   | 'shonchoy/stock-conflict'
   | 'shonchoy/refund-method-required'
   | 'shonchoy/already-archived';

@@ -1,6 +1,5 @@
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
-import { collectedTaka } from '../../domain/invoiceMath.ts';
-import { toPoisha } from '../../domain/money.ts';
+import { fromPoisha } from '../../domain/money.ts';
 import { invoiceRequestKey } from '../../domain/ledgerKeys.ts';
 import {
   CREDIT_NOTE_SEQUENCE_BASE,
@@ -18,6 +17,7 @@ import {
   seedOpeningIfNeeded,
   writeAudit,
   writeMovement,
+  validatePersistedInvoiceState,
 } from './txHelpers.ts';
 import type { CancelInput, CancelResult } from './types.ts';
 
@@ -62,8 +62,9 @@ export async function cancelInvoice(
       );
     }
 
-    const collected = collectedTaka(invoice);
-    const collectedPoisha = toPoisha(collected);
+    const financial = await validatePersistedInvoiceState(tx, db, uid, input.invoiceId, invoice);
+    const collectedPoisha = financial.collectedPoisha;
+    const collected = fromPoisha(collectedPoisha);
     if (collectedPoisha > 0 && !input.refundMethod) {
       throw new LedgerError(
         'shonchoy/refund-method-required',
@@ -83,7 +84,6 @@ export async function cancelInvoice(
     const counterValue = counterSnap.exists
       ? safeInt(Number(counterSnap.data()?.value), 0, INVOICE_SEQUENCE_MAX)
       : 0;
-    // Reconcile stale counters with the highest persisted credit note.
     const sequence = Math.max(counterValue, storedSequence) + 1;
     if (sequence > INVOICE_SEQUENCE_MAX) {
       throw new LedgerError(
@@ -96,18 +96,19 @@ export async function cancelInvoice(
     const creditNoteId = makeId('cn');
 
     const restoreByItem = new Map<string, number>();
-    const lines = Array.isArray(invoice.items) ? invoice.items : [];
+    const lines = financial.lines;
     for (const line of lines) {
-      const itemId = String(line?.itemId || '');
-      const qty = Math.trunc(Number(line?.quantity));
-      if (!itemId || !Number.isFinite(qty) || qty <= 0) {
+      const itemId = line.itemId;
+      const qty = line.quantity;
+      const restored = (restoreByItem.get(itemId) || 0) + qty;
+      if (!Number.isSafeInteger(restored) || restored > 10_000_000) {
         throw new LedgerError(
-          'shonchoy/invalid-request',
-          'This invoice has an incomplete line, so stock cannot be restored safely.',
+          'shonchoy/invalid-invoice-state',
+          'This invoice would restore an unsupported stock quantity.',
           409
         );
       }
-      restoreByItem.set(itemId, (restoreByItem.get(itemId) || 0) + qty);
+      restoreByItem.set(itemId, restored);
     }
 
     const inventory = new Map<string, number>();
@@ -119,11 +120,17 @@ export async function cancelInvoice(
         uid,
         'An inventory item from this invoice is missing, so stock cannot be restored.'
       );
-      const current = Math.trunc(Number(item.quantity));
-      if (!Number.isFinite(current) || current < 0) {
+      const current = item.quantity;
+      if (
+        typeof current !== 'number' ||
+        !Number.isSafeInteger(current) ||
+        current < 0 ||
+        current > 10_000_000 ||
+        current + restoreByItem.get(itemId)! > 10_000_000
+      ) {
         throw new LedgerError(
-          'shonchoy/invalid-request',
-          'Stock for a restored item is not a valid quantity.',
+          'shonchoy/invalid-invoice-state',
+          'Stock for a restored item is outside supported quantity limits.',
           409
         );
       }
@@ -162,7 +169,7 @@ export async function cancelInvoice(
       invoiceId: input.invoiceId,
       invoiceNumber: invoice.invoiceNumber,
       customerName: invoice.customerName,
-      total: Number(invoice.total || 0),
+      total: fromPoisha(financial.totalPoisha),
       collected,
       refundMethod: collectedPoisha > 0 ? input.refundMethod : null,
       reason: (input.reason || '').trim().slice(0, 300),
@@ -173,6 +180,7 @@ export async function cancelInvoice(
       cancelled: true,
       cancelledAt: FieldValue.serverTimestamp(),
       creditNoteNumber,
+      amountPaid: collected,
       updatedAt: FieldValue.serverTimestamp(),
     });
     tx.set(keyRef, {
