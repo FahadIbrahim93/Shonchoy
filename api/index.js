@@ -754,9 +754,6 @@ function computeInvoiceTotals(lines, vatRatePercent = 0) {
     total: fromPoisha(totalPoisha)
   };
 }
-function duePoisha(totalTaka, amountPaidTaka) {
-  return Math.max(0, toPoisha(totalTaka) - toPoisha(amountPaidTaka));
-}
 function collectedTaka(invoice2) {
   if (typeof invoice2.amountPaid === "number") return invoice2.amountPaid;
   return invoice2.paid ? Number(invoice2.total || 0) : 0;
@@ -1013,6 +1010,97 @@ function movementKindForAdjust(reason) {
 }
 
 // server/ledger/txHelpers.ts
+async function validatePersistedInvoiceState(tx, db, ownerId, invoiceId, invoice2) {
+  const invalid = (reason) => {
+    throw new LedgerError(
+      "shonchoy/invalid-invoice-state",
+      `This invoice has inconsistent financial data (${reason}). Resolve it before retrying.`,
+      409
+    );
+  };
+  if (typeof invoice2.invoiceNumber !== "string" || !invoice2.invoiceNumber.trim() || typeof invoice2.customerName !== "string" || !invoice2.customerName.trim()) {
+    return invalid("invoice identity fields are missing");
+  }
+  if (!Array.isArray(invoice2.items) || invoice2.items.length < 1 || invoice2.items.length > 50) {
+    return invalid("line items are missing or outside supported limits");
+  }
+  const lines = invoice2.items.map((raw) => {
+    if (!raw || typeof raw !== "object") return invalid("a line item is malformed");
+    const line = raw;
+    if (typeof line.itemId !== "string" || !line.itemId.trim() || typeof line.name !== "string" || !line.name.trim() || line.sku !== void 0 && typeof line.sku !== "string" || typeof line.quantity !== "number" || !Number.isSafeInteger(line.quantity) || line.quantity <= 0 || line.quantity > 1e7 || typeof line.price !== "number" || !Number.isFinite(line.price) || line.price <= 0 || line.price > 2e9 || !Number.isSafeInteger(toPoisha(line.price))) {
+      return invalid("a line item has an invalid id, quantity, or price");
+    }
+    return {
+      itemId: line.itemId,
+      name: line.name,
+      sku: typeof line.sku === "string" ? line.sku : "",
+      quantity: line.quantity,
+      price: line.price
+    };
+  });
+  const vatRate = invoice2.vatRate === void 0 ? 0 : invoice2.vatRate;
+  if (typeof vatRate !== "number" || !Number.isFinite(vatRate) || vatRate < 0 || vatRate > 100) {
+    return invalid("VAT rate is outside supported limits");
+  }
+  const totals = computeInvoiceTotals(lines, vatRate);
+  const maxPoisha = toPoisha(2e9);
+  if (!Number.isSafeInteger(totals.subtotalPoisha) || !Number.isSafeInteger(totals.vatPoisha) || !Number.isSafeInteger(totals.totalPoisha) || totals.totalPoisha <= 0 || totals.totalPoisha > maxPoisha) {
+    return invalid("computed invoice total is outside supported limits");
+  }
+  for (const [field, expected] of [
+    ["subtotal", totals.subtotalPoisha],
+    ["vat", totals.vatPoisha],
+    ["total", totals.totalPoisha]
+  ]) {
+    const value = invoice2[field];
+    if (typeof value !== "number" || !Number.isFinite(value) || !Number.isSafeInteger(toPoisha(value)) || toPoisha(value) !== expected) {
+      return invalid(`${field} does not match the immutable line snapshot`);
+    }
+  }
+  if (typeof invoice2.paid !== "boolean") return invalid("paid status is not boolean");
+  const paymentSnap = await tx.get(
+    db.collection("payments").where("invoiceId", "==", invoiceId)
+  );
+  let recordedCompletedPoisha = 0;
+  for (const paymentDoc of paymentSnap.docs) {
+    const payment2 = paymentDoc.data();
+    if (payment2.ownerId !== ownerId || payment2.invoiceId !== invoiceId || payment2.invoiceNumber !== invoice2.invoiceNumber || payment2.customerName !== invoice2.customerName) {
+      return invalid("a payment record does not match its invoice");
+    }
+    if (!["completed", "pending", "failed"].includes(String(payment2.status))) {
+      return invalid("a payment record has an unsupported status");
+    }
+    if (payment2.status === "completed") {
+      if (!["bkash", "nagad", "cash"].includes(String(payment2.method)) || typeof payment2.amount !== "number" || !Number.isFinite(payment2.amount) || payment2.amount <= 0 || payment2.amount > 2e9 || !Number.isSafeInteger(toPoisha(payment2.amount))) {
+        return invalid("a completed payment has an invalid amount or method");
+      }
+      recordedCompletedPoisha += toPoisha(payment2.amount);
+      if (!Number.isSafeInteger(recordedCompletedPoisha)) {
+        return invalid("completed payment total exceeds safe arithmetic limits");
+      }
+    }
+  }
+  let collectedPoisha;
+  if (invoice2.amountPaid !== void 0) {
+    if (typeof invoice2.amountPaid !== "number" || !Number.isFinite(invoice2.amountPaid) || invoice2.amountPaid < 0 || invoice2.amountPaid > 2e9 || !Number.isSafeInteger(toPoisha(invoice2.amountPaid))) {
+      return invalid("amountPaid is outside supported financial limits");
+    }
+    collectedPoisha = toPoisha(invoice2.amountPaid);
+  } else {
+    collectedPoisha = invoice2.paid ? totals.totalPoisha : 0;
+  }
+  if (collectedPoisha > totals.totalPoisha || recordedCompletedPoisha > collectedPoisha) {
+    return invalid("completed payments exceed the invoice collected amount");
+  }
+  if (invoice2.paid !== (collectedPoisha === totals.totalPoisha)) {
+    return invalid("paid status does not match the recorded collected amount");
+  }
+  return {
+    lines,
+    totalPoisha: totals.totalPoisha,
+    collectedPoisha
+  };
+}
 function writeMovement(tx, db, input) {
   const id3 = makeId("mov");
   tx.set(db.collection("stockMovements").doc(id3), {
@@ -1174,7 +1262,7 @@ async function createSale(db, uid, input) {
     customerAddress: (input.customerAddress || "").trim().slice(0, 300),
     items: input.items.map((line) => ({
       itemId: line.itemId,
-      quantity: Math.trunc(line.quantity)
+      quantity: line.quantity
     })),
     // VAT is server-owned (launch: always 0; body vatRate is ignored).
     vatRate: 0,
@@ -1185,15 +1273,30 @@ async function createSale(db, uid, input) {
   });
   const requestedTotals = /* @__PURE__ */ new Map();
   for (const line of input.items) {
-    const qty = Math.trunc(Number(line.quantity));
-    if (!Number.isFinite(qty) || qty <= 0) {
+    const qty = line.quantity;
+    if (typeof line.itemId !== "string" || !line.itemId.trim()) {
       throw new LedgerError(
         "shonchoy/invalid-request",
-        "Each line item requires a valid item and positive integer quantity.",
+        "Each sale line requires a valid inventory item id.",
         400
       );
     }
-    requestedTotals.set(line.itemId, (requestedTotals.get(line.itemId) || 0) + qty);
+    if (!Number.isSafeInteger(qty) || qty <= 0 || qty > 1e7) {
+      throw new LedgerError(
+        "shonchoy/invalid-request",
+        "Each line item requires a valid item and supported positive integer quantity.",
+        400
+      );
+    }
+    const combined = (requestedTotals.get(line.itemId) || 0) + qty;
+    if (!Number.isSafeInteger(combined) || combined > 1e7) {
+      throw new LedgerError(
+        "shonchoy/invalid-request",
+        "The combined quantity for an item exceeds the supported limit.",
+        400
+      );
+    }
+    requestedTotals.set(line.itemId, combined);
   }
   return db.runTransaction(async (tx) => {
     const marker = await tx.get(keyRef);
@@ -1227,7 +1330,16 @@ async function createSale(db, uid, input) {
           409
         );
       }
-      const quantity = Math.trunc(Number(data.quantity));
+      const quantity = data.quantity;
+      const price = data.price;
+      if (typeof quantity !== "number" || !Number.isSafeInteger(quantity) || quantity < 0 || quantity > 1e7 || typeof price !== "number" || !Number.isFinite(price) || price <= 0 || price > 2e9 || !Number.isSafeInteger(toPoisha(price)) || typeof data.name !== "string" || !data.name.trim() || data.sku !== void 0 && typeof data.sku !== "string") {
+        throw new LedgerError(
+          "shonchoy/invalid-inventory-state",
+          "This inventory item has an invalid quantity, name, SKU, or price. Correct it before selling.",
+          409,
+          { itemId }
+        );
+      }
       if (quantity < requested) {
         throw new LedgerError(
           "shonchoy/insufficient-stock",
@@ -1239,9 +1351,9 @@ async function createSale(db, uid, input) {
       inventory.set(itemId, {
         id: itemId,
         quantity,
-        name: String(data.name || ""),
-        sku: String(data.sku || ""),
-        price: Number(data.price || 0)
+        name: data.name,
+        sku: typeof data.sku === "string" ? data.sku : "",
+        price
       });
     }
     const customersSnap = await tx.get(
@@ -1275,11 +1387,18 @@ async function createSale(db, uid, input) {
         itemId: invItem.id,
         name: invItem.name,
         sku: invItem.sku,
-        quantity: Math.trunc(Number(line.quantity)),
+        quantity: line.quantity,
         price: invItem.price
       };
     });
     const totals = computeInvoiceTotals(resolvedLines, 0);
+    if (!Number.isSafeInteger(totals.subtotalPoisha) || !Number.isSafeInteger(totals.vatPoisha) || !Number.isSafeInteger(totals.totalPoisha) || totals.totalPoisha <= 0 || totals.totalPoisha > toPoisha(2e9)) {
+      throw new LedgerError(
+        "shonchoy/sale-total-limit",
+        "The calculated sale total is outside supported financial limits.",
+        400
+      );
+    }
     if (input.expectedTotal !== void 0) {
       if (!Number.isFinite(input.expectedTotal) || input.expectedTotal <= 0 || input.expectedTotal > 2e9 || toPoisha(input.expectedTotal) !== totals.totalPoisha) {
         throw new LedgerError(
@@ -1485,8 +1604,15 @@ async function recordPayment(db, uid, input) {
   if (!cleanTxn) {
     throw new LedgerError("shonchoy/invalid-request", "Transaction ID is required.", 400);
   }
+  if (typeof input.amount !== "number" || !Number.isFinite(input.amount) || !["bkash", "nagad", "cash"].includes(input.method)) {
+    throw new LedgerError(
+      "shonchoy/invalid-request",
+      "A valid positive payment amount and method are required.",
+      400
+    );
+  }
   const amountPoisha = toPoisha(input.amount);
-  if (amountPoisha <= 0) {
+  if (!Number.isSafeInteger(amountPoisha) || amountPoisha <= 0 || amountPoisha > toPoisha(2e9)) {
     throw new LedgerError(
       "shonchoy/invalid-request",
       "Enter a positive payment amount.",
@@ -1542,7 +1668,8 @@ async function recordPayment(db, uid, input) {
         409
       );
     }
-    const remaining = duePoisha(Number(invoice2.total || 0), collectedTaka(invoice2));
+    const financial = await validatePersistedInvoiceState(tx, db, uid, input.invoiceId, invoice2);
+    const remaining = financial.totalPoisha - financial.collectedPoisha;
     if (amountPoisha > remaining) {
       throw new LedgerError(
         "shonchoy/payment-exceeds-due",
@@ -1551,9 +1678,9 @@ async function recordPayment(db, uid, input) {
         { due: fromPoisha(remaining) }
       );
     }
-    const amountPaidPoisha = toPoisha(collectedTaka(invoice2)) + amountPoisha;
+    const amountPaidPoisha = financial.collectedPoisha + amountPoisha;
     const amountPaid = fromPoisha(amountPaidPoisha);
-    const paid = amountPaidPoisha >= toPoisha(Number(invoice2.total || 0));
+    const paid = amountPaidPoisha === financial.totalPoisha;
     tx.update(invoiceRef, {
       amountPaid,
       paid,
@@ -1632,8 +1759,9 @@ async function cancelInvoice(db, uid, input) {
         409
       );
     }
-    const collected = collectedTaka(invoice2);
-    const collectedPoisha = toPoisha(collected);
+    const financial = await validatePersistedInvoiceState(tx, db, uid, input.invoiceId, invoice2);
+    const collectedPoisha = financial.collectedPoisha;
+    const collected = fromPoisha(collectedPoisha);
     if (collectedPoisha > 0 && !input.refundMethod) {
       throw new LedgerError(
         "shonchoy/refund-method-required",
@@ -1661,18 +1789,19 @@ async function cancelInvoice(db, uid, input) {
     const creditNoteNumber = `CN-${CREDIT_NOTE_SEQUENCE_BASE + sequence}`;
     const creditNoteId = makeId("cn");
     const restoreByItem = /* @__PURE__ */ new Map();
-    const lines = Array.isArray(invoice2.items) ? invoice2.items : [];
+    const lines = financial.lines;
     for (const line of lines) {
-      const itemId = String(line?.itemId || "");
-      const qty = Math.trunc(Number(line?.quantity));
-      if (!itemId || !Number.isFinite(qty) || qty <= 0) {
+      const itemId = line.itemId;
+      const qty = line.quantity;
+      const restored = (restoreByItem.get(itemId) || 0) + qty;
+      if (!Number.isSafeInteger(restored) || restored > 1e7) {
         throw new LedgerError(
-          "shonchoy/invalid-request",
-          "This invoice has an incomplete line, so stock cannot be restored safely.",
+          "shonchoy/invalid-invoice-state",
+          "This invoice would restore an unsupported stock quantity.",
           409
         );
       }
-      restoreByItem.set(itemId, (restoreByItem.get(itemId) || 0) + qty);
+      restoreByItem.set(itemId, restored);
     }
     const inventory = /* @__PURE__ */ new Map();
     const movementSeeded = /* @__PURE__ */ new Map();
@@ -1683,11 +1812,11 @@ async function cancelInvoice(db, uid, input) {
         uid,
         "An inventory item from this invoice is missing, so stock cannot be restored."
       );
-      const current = Math.trunc(Number(item2.quantity));
-      if (!Number.isFinite(current) || current < 0) {
+      const current = item2.quantity;
+      if (typeof current !== "number" || !Number.isSafeInteger(current) || current < 0 || current > 1e7 || current + restoreByItem.get(itemId) > 1e7) {
         throw new LedgerError(
-          "shonchoy/invalid-request",
-          "Stock for a restored item is not a valid quantity.",
+          "shonchoy/invalid-invoice-state",
+          "Stock for a restored item is outside supported quantity limits.",
           409
         );
       }
@@ -1724,7 +1853,7 @@ async function cancelInvoice(db, uid, input) {
       invoiceId: input.invoiceId,
       invoiceNumber: invoice2.invoiceNumber,
       customerName: invoice2.customerName,
-      total: Number(invoice2.total || 0),
+      total: fromPoisha(financial.totalPoisha),
       collected,
       refundMethod: collectedPoisha > 0 ? input.refundMethod : null,
       reason: (input.reason || "").trim().slice(0, 300),
@@ -1735,6 +1864,7 @@ async function cancelInvoice(db, uid, input) {
       cancelled: true,
       cancelledAt: FieldValue4.serverTimestamp(),
       creditNoteNumber,
+      amountPaid: collected,
       updatedAt: FieldValue4.serverTimestamp()
     });
     tx.set(keyRef, {
