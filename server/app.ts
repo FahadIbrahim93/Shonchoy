@@ -42,6 +42,8 @@ export type CreateAppOptions = {
   adminAuth?: Auth;
   database?: Firestore;
   rateLimitStore?: RateLimitStore;
+  /** Deterministic clock injection for rate-limit integration tests. */
+  rateLimitNow?: () => number;
   serveSpa?: boolean;
 };
 
@@ -224,6 +226,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Express
       max,
       scope,
       store: rateLimits,
+      now: options.rateLimitNow,
       onStoreError,
       localStore: localRateLimits,
       key: (req) => (req as AuthRequest).user?.uid,

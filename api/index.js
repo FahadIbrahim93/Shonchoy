@@ -2542,6 +2542,7 @@ async function createApp(options = {}) {
     max,
     scope,
     store: rateLimits,
+    now: options.rateLimitNow,
     onStoreError,
     localStore: localRateLimits,
     key: (req) => req.user?.uid
