@@ -267,12 +267,65 @@ function resolveStagingRuntime(target, env, readBuildMarker) {
 // server/restoreLedger.ts
 import { createHash } from "node:crypto";
 import { Timestamp } from "firebase-admin/firestore";
+
+// domain/money.ts
+function toPoisha(taka) {
+  return Math.round(Number(taka) * 100);
+}
+function fromPoisha(poisha) {
+  return Number(poisha) / 100;
+}
+
+// domain/invoiceMath.ts
+function normalizeVatRate(vatRate) {
+  const num = Number(vatRate);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round(Math.min(100, Math.max(0, num)) * 100) / 100;
+}
+function lineTotalPoisha(quantity, unitPriceTaka) {
+  const qty = Math.trunc(quantity);
+  if (!Number.isFinite(qty) || qty <= 0) return 0;
+  return qty * toPoisha(unitPriceTaka);
+}
+function computeInvoiceTotals(lines, vatRatePercent = 0) {
+  const subtotalPoisha = lines.reduce(
+    (sum2, line) => sum2 + lineTotalPoisha(line.quantity, line.price),
+    0
+  );
+  const vatRate = normalizeVatRate(vatRatePercent);
+  const subtotal = fromPoisha(subtotalPoisha);
+  const vat = Math.round(subtotal * (vatRate / 100) * 100) / 100;
+  const vatPoisha = toPoisha(vat);
+  const totalPoisha = subtotalPoisha + vatPoisha;
+  return {
+    subtotalPoisha,
+    vatPoisha,
+    totalPoisha,
+    subtotal,
+    vat,
+    vatRate,
+    total: fromPoisha(totalPoisha)
+  };
+}
+function collectedTaka(invoice2) {
+  if (typeof invoice2.amountPaid === "number") return invoice2.amountPaid;
+  return invoice2.paid ? Number(invoice2.total || 0) : 0;
+}
+
+// server/restoreLedger.ts
 import { z } from "zod";
 var id = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 var text = (max) => z.string().min(1).max(max);
 var date = z.iso.datetime({ offset: true }).transform((value) => Timestamp.fromDate(new Date(value)));
 var method = z.enum(["cash", "bkash", "nagad"]);
 var amount = z.number().min(0).max(2e9);
+var invoiceLine = z.object({
+  itemId: id,
+  name: text(160),
+  sku: text(64),
+  quantity: z.int().positive().max(1e7),
+  price: amount.positive()
+});
 var item = z.object({
   id,
   name: text(160),
@@ -306,7 +359,7 @@ var invoice = z.object({
   customerName: text(160),
   customerPhone: z.string().max(40).default(""),
   customerAddress: z.string().max(300).default(""),
-  items: z.array(z.object({ itemId: id, name: text(160), sku: text(64), quantity: z.int().positive(), price: amount })).min(1).max(50),
+  items: z.array(invoiceLine).min(1).max(50),
   subtotal: amount,
   vatRate: z.number().min(0).max(100),
   vat: amount,
@@ -343,6 +396,7 @@ var creditNote = z.object({
   collected: amount,
   refundMethod: z.union([method, z.null()]).optional(),
   reason: z.string().max(300).optional(),
+  lines: z.array(invoiceLine).min(1).max(50).optional(),
   createdAt: date
 });
 var backup = z.object({
@@ -358,6 +412,107 @@ var backup = z.object({
 });
 var RestoreConflict = class extends Error {
 };
+function assertUnique(values, label) {
+  const seen = /* @__PURE__ */ new Set();
+  for (const value of values) {
+    const key = value.trim().toUpperCase();
+    if (!key || seen.has(key)) {
+      throw new RestoreConflict(`The backup contains a duplicate or empty ${label}.`);
+    }
+    seen.add(key);
+  }
+}
+function sameLines(left, right) {
+  return left.length === right.length && left.every((line, index) => {
+    const other = right[index];
+    return line.itemId === other.itemId && line.name === other.name && line.sku === other.sku && line.quantity === other.quantity && toPoisha(line.price) === toPoisha(other.price);
+  });
+}
+function validateBackupIntegrity(data) {
+  assertUnique(data.items.map((row) => row.id), "item ids");
+  assertUnique(data.customers.map((row) => row.id), "customer ids");
+  assertUnique(data.invoices.map((row) => row.id), "invoice ids");
+  assertUnique(data.invoices.map((row) => row.invoiceNumber), "invoice numbers");
+  assertUnique(data.payments.map((row) => row.id), "payment ids");
+  assertUnique(data.creditNotes.map((row) => row.id), "credit-note ids");
+  assertUnique(data.creditNotes.map((row) => row.number), "credit-note numbers");
+  const itemIds = new Set(data.items.map((row) => row.id));
+  const customerIds = new Set(data.customers.map((row) => row.id));
+  const invoiceById = new Map(data.invoices.map((row) => [row.id, row]));
+  const completedByInvoice = /* @__PURE__ */ new Map();
+  const paymentHistoryByInvoice = /* @__PURE__ */ new Set();
+  for (const payment2 of data.payments) {
+    const invoice2 = invoiceById.get(payment2.invoiceId);
+    if (!invoice2) throw new RestoreConflict("A receipt refers to a missing invoice.");
+    if (payment2.invoiceNumber !== invoice2.invoiceNumber || payment2.customerName !== invoice2.customerName) {
+      throw new RestoreConflict(`A receipt does not match invoice ${invoice2.invoiceNumber}.`);
+    }
+    paymentHistoryByInvoice.add(payment2.invoiceId);
+    if (payment2.status === "completed") {
+      completedByInvoice.set(
+        payment2.invoiceId,
+        (completedByInvoice.get(payment2.invoiceId) || 0) + toPoisha(payment2.amount)
+      );
+    }
+  }
+  const collectedByInvoice = /* @__PURE__ */ new Map();
+  for (const invoice2 of data.invoices) {
+    if (!customerIds.has(invoice2.customerId)) {
+      throw new RestoreConflict(`Invoice ${invoice2.invoiceNumber} refers to a missing customer.`);
+    }
+    for (const line of invoice2.items) {
+      if (!itemIds.has(line.itemId)) {
+        throw new RestoreConflict(`Invoice ${invoice2.invoiceNumber} refers to a missing inventory item.`);
+      }
+    }
+    const totals = computeInvoiceTotals(invoice2.items, invoice2.vatRate);
+    if (toPoisha(invoice2.subtotal) !== totals.subtotalPoisha || toPoisha(invoice2.vat) !== totals.vatPoisha || toPoisha(invoice2.total) !== totals.totalPoisha) {
+      throw new RestoreConflict(`Invoice ${invoice2.invoiceNumber} totals do not match its line items.`);
+    }
+    const receiptSum = completedByInvoice.get(invoice2.id) || 0;
+    const hasPaymentHistory = paymentHistoryByInvoice.has(invoice2.id);
+    const collected = invoice2.amountPaid === void 0 ? hasPaymentHistory ? receiptSum : invoice2.paid ? totals.totalPoisha : 0 : toPoisha(invoice2.amountPaid);
+    if (receiptSum > collected) {
+      throw new RestoreConflict(`Invoice ${invoice2.invoiceNumber} completed receipts exceed its recorded collected amount.`);
+    }
+    if (collected < 0 || collected > totals.totalPoisha) {
+      throw new RestoreConflict(`Invoice ${invoice2.invoiceNumber} has an invalid collected amount.`);
+    }
+    if (invoice2.paid !== (collected === totals.totalPoisha)) {
+      throw new RestoreConflict(`Invoice ${invoice2.invoiceNumber} paid status does not match its receipts.`);
+    }
+    invoice2.amountPaid = fromPoisha(collected);
+    collectedByInvoice.set(invoice2.id, collected);
+  }
+  const creditNoteByInvoice = /* @__PURE__ */ new Map();
+  for (const note of data.creditNotes) {
+    const invoice2 = invoiceById.get(note.invoiceId);
+    if (!invoice2) throw new RestoreConflict("A credit note refers to a missing invoice.");
+    if (invoice2.cancelled !== true || invoice2.creditNoteNumber !== note.number || note.invoiceNumber !== invoice2.invoiceNumber || note.customerName !== invoice2.customerName) {
+      throw new RestoreConflict(`Credit note ${note.number} does not match its cancelled invoice.`);
+    }
+    if (creditNoteByInvoice.has(note.invoiceId)) {
+      throw new RestoreConflict(`Invoice ${invoice2.invoiceNumber} has multiple credit notes.`);
+    }
+    const collected = collectedByInvoice.get(invoice2.id) || 0;
+    if (toPoisha(note.total) !== toPoisha(invoice2.total) || toPoisha(note.collected) !== collected) {
+      throw new RestoreConflict(`Credit note ${note.number} amounts do not match its invoice.`);
+    }
+    if (collected > 0 && !note.refundMethod) {
+      throw new RestoreConflict(`Credit note ${note.number} is missing its refund method.`);
+    }
+    if (note.lines && !sameLines(note.lines, invoice2.items)) {
+      throw new RestoreConflict(`Credit note ${note.number} lines do not match its invoice.`);
+    }
+    note.lines = invoice2.items.map((line) => ({ ...line }));
+    creditNoteByInvoice.set(note.invoiceId, note);
+  }
+  for (const invoice2 of data.invoices) {
+    if ((invoice2.cancelled === true || invoice2.creditNoteNumber) && !creditNoteByInvoice.has(invoice2.id)) {
+      throw new RestoreConflict(`Cancelled invoice ${invoice2.invoiceNumber} is missing its credit note.`);
+    }
+  }
+}
 async function restoreLedger(db, uid, raw) {
   const parsed = backup.safeParse(raw);
   if (!parsed.success) {
@@ -368,6 +523,7 @@ async function restoreLedger(db, uid, raw) {
   }
   const data = parsed.data;
   if (data.businessProfile.uid !== uid) throw new RestoreConflict("Choose a backup belonging to this shop.");
+  validateBackupIntegrity(data);
   const writes = [];
   const add = (collection, row, extra = {}) => {
     const { id: id3, ...fields } = row;
@@ -633,14 +789,6 @@ import {
   Timestamp as Timestamp2
 } from "firebase-admin/firestore";
 
-// domain/money.ts
-function toPoisha(taka) {
-  return Math.round(Number(taka) * 100);
-}
-function fromPoisha(poisha) {
-  return Number(poisha) / 100;
-}
-
 // domain/ledgerKeys.ts
 import { createHash as createHash2 } from "node:crypto";
 function sha256Hex(value) {
@@ -721,42 +869,6 @@ function collectionSummaryFromCents(collected, refunded) {
     refundedTotal: total(refunded),
     netTotal: total(net)
   };
-}
-
-// domain/invoiceMath.ts
-function normalizeVatRate(vatRate) {
-  const num = Number(vatRate);
-  if (!Number.isFinite(num)) return 0;
-  return Math.round(Math.min(100, Math.max(0, num)) * 100) / 100;
-}
-function lineTotalPoisha(quantity, unitPriceTaka) {
-  const qty = Math.trunc(quantity);
-  if (!Number.isFinite(qty) || qty <= 0) return 0;
-  return qty * toPoisha(unitPriceTaka);
-}
-function computeInvoiceTotals(lines, vatRatePercent = 0) {
-  const subtotalPoisha = lines.reduce(
-    (sum2, line) => sum2 + lineTotalPoisha(line.quantity, line.price),
-    0
-  );
-  const vatRate = normalizeVatRate(vatRatePercent);
-  const subtotal = fromPoisha(subtotalPoisha);
-  const vat = Math.round(subtotal * (vatRate / 100) * 100) / 100;
-  const vatPoisha = toPoisha(vat);
-  const totalPoisha = subtotalPoisha + vatPoisha;
-  return {
-    subtotalPoisha,
-    vatPoisha,
-    totalPoisha,
-    subtotal,
-    vat,
-    vatRate,
-    total: fromPoisha(totalPoisha)
-  };
-}
-function collectedTaka(invoice2) {
-  if (typeof invoice2.amountPaid === "number") return invoice2.amountPaid;
-  return invoice2.paid ? Number(invoice2.total || 0) : 0;
 }
 
 // services/invoiceBalance.ts
@@ -893,6 +1005,13 @@ function creditNoteFromRecord(id3, data) {
     customerName: String(data.customerName || ""),
     total: Number(data.total || 0),
     collected: Number(data.collected || 0),
+    lines: Array.isArray(data.lines) ? data.lines.map((line) => ({
+      itemId: String(line.itemId || ""),
+      name: String(line.name || ""),
+      sku: String(line.sku || ""),
+      quantity: Number(line.quantity || 0),
+      price: Number(line.price || 0)
+    })) : void 0,
     refundMethod: method2 === "bkash" || method2 === "nagad" || method2 === "cash" ? method2 : null,
     reason: data.reason ? String(data.reason) : void 0,
     createdAt: toIsoString(data.createdAt)

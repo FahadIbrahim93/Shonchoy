@@ -99,6 +99,8 @@ export interface CreditNote {
   customerName: string;
   total: number;
   collected: number;
+  /** Immutable line snapshot from the cancelled invoice. */
+  lines?: InvoiceLineItem[];
   refundMethod?: PaymentMethod | null;
   reason?: string;
   createdAt: string;
