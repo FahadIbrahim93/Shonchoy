@@ -127,3 +127,33 @@ test('security headers: CSP is report-only unless enforcement is switched on', a
   const enforced = (await run(securityHeaders({ production: true, enforceCsp: true }), {})).res.headers;
   assert.match(enforced['Content-Security-Policy'], /frame-ancestors 'none'/);
 });
+
+
+test('fail-open remains bounded by the per-instance counter when the shared store fails', async () => {
+  const failures = [];
+  const localStore = createMemoryRateLimitStore();
+  const brokenSharedStore = {
+    async consume() {
+      throw new Error('firestore unavailable');
+    },
+  };
+  const limit = createRateLimiter({
+    windowMs: 1000,
+    max: 2,
+    scope: 'sale',
+    now: () => 0,
+    store: brokenSharedStore,
+    localStore,
+    onStoreError: 'fail-open',
+    onStoreFailure: (_error, meta) => failures.push(meta.scope),
+    key: () => 'owner-1',
+  });
+
+  assert.equal((await run(limit, {})).passed, true);
+  assert.equal((await run(limit, {})).passed, true);
+  const third = await run(limit, {});
+  assert.equal(third.passed, false);
+  assert.equal(third.res.statusCode, 429);
+  assert.equal(third.res.headers['Retry-After'], '1');
+  assert.deepEqual(failures, ['sale', 'sale']);
+});
