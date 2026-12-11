@@ -92,7 +92,7 @@ This plan connects Claude's original recovery phases to the later canonical work
 | PR #75 / #77 / #76 | Merged individually after review; main post-merge CI passed on `a448e3d` | Scheduled Dependabot behavior, physical printer output, hosted staging, or production readiness |
 | PR #86 | Counter-reconciliation changes; Ubuntu/Windows, emulator, E2E, secret scan, and aggregate CI passed on `6304df5` | Separate merge approval and post-merge main verification |
 | PR #88 | Restore-integrity changes; Ubuntu/Windows, emulator, E2E, secret scan, and aggregate CI passed on `02f43e4` | Separate merge approval and post-merge main verification |
-| PR #89 | Independent-client Firestore test for the shared rate limiter | Emulator/E2E CI and merge approval; keep issue #29 open until integrated |
+| PR #89 | Independent-client Firestore test; Ubuntu/Windows, emulator, E2E, secret scan, and aggregate CI passed on `b2e5f98` | Separate merge approval and post-merge verification; keep issue #29 open until integrated |
 | PR #86 | Counter-reconciliation changes on an isolated branch | Merge approval and final post-rebase CI still required |
 | PR #88 | Restore-integrity changes on an isolated branch | Merge approval and final post-rebase CI still required |
 
