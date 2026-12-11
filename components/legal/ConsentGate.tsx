@@ -148,7 +148,7 @@ export const ConsentGate: React.FC<ConsentGateProps> = ({ user, locale, onChange
               lang={option}
               onClick={() => onChangeLocale(option)}
               aria-pressed={locale === option}
-              className={`min-h-11 px-2.5 text-sm font-medium rounded-md transition-colors ${
+              className={`min-h-11 px-2.5 text-sm font-medium rounded-md ${
                 locale === option ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
