@@ -346,5 +346,10 @@ service cloud.firestore {
     match /users/{userId}/rateLimits/{key} {
       allow read, write: if false;
     }
+    // Terms/privacy acceptances are written once by the server (Admin SDK) as
+    // evidence; clients read status through /api/v1/legal/consent only.
+    match /users/{userId}/legalConsents/{version} {
+      allow read, write: if false;
+    }
   }
 }

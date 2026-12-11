@@ -65,6 +65,7 @@ import {
 import { AuthGate } from './components/AuthGate';
 import { PrivacyPolicyPage } from './components/legal/PrivacyPolicyPage';
 import { TermsOfServicePage } from './components/legal/TermsOfServicePage';
+import { ConsentGate } from './components/legal/ConsentGate';
 import { OverviewView } from './components/OverviewView';
 import { QuickSaleDialog } from './components/QuickSaleDialog';
 import { InvoicesView } from './components/InvoicesView';
@@ -151,7 +152,11 @@ const App: React.FC = () => {
 
   if (!authReady) return <div aria-busy="true" />;
   if (!user) return <AuthGate locale={locale} onChangeLocale={handleToggleLocale} />;
-  return <OwnerStore key={user.uid} user={user} locale={locale} handleToggleLocale={handleToggleLocale} />;
+  return (
+    <ConsentGate key={user.uid} user={user} locale={locale} onChangeLocale={handleToggleLocale}>
+      <OwnerStore user={user} locale={locale} handleToggleLocale={handleToggleLocale} />
+    </ConsentGate>
+  );
 };
 
 function OwnerStore({ user, locale, handleToggleLocale }: {

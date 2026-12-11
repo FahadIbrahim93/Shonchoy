@@ -1,29 +1,50 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
+import { LEGAL_TEXT_IS_DRAFT, LEGAL_VERSION, initialLegalLocale, type LegalLocale } from '../../domain/legal';
+import type { LegalDocument } from './legalContent';
 
-export interface LegalSection {
-  heading: string;
-  paragraphs: string[];
-}
 
-interface LegalDocumentPageProps {
-  title: string;
-  lastUpdatedLabel: string;
-  sections: LegalSection[];
-}
+const CHROME = {
+  en: {
+    back: 'Back to Shonchoy',
+    draftTitle: 'Draft for legal review',
+    draftBody:
+      'This text is awaiting final legal approval and may change before launch. You will be asked to accept the final version.',
+    version: 'Version',
+    privacy: 'Privacy Policy',
+    terms: 'Terms of Service',
+    other: 'বাংলা',
+    footer: 'Shonchoy by Hope Theory Labs',
+  },
+  bn: {
+    back: 'সঞ্চয়ে ফিরে যান',
+    draftTitle: 'আইনি পর্যালোচনার খসড়া',
+    draftBody:
+      'এই লেখা চূড়ান্ত আইনি অনুমোদনের অপেক্ষায় আছে এবং চালুর আগে বদলাতে পারে। চূড়ান্ত সংস্করণ আপনাকে মেনে নিতে বলা হবে।',
+    version: 'সংস্করণ',
+    privacy: 'গোপনীয়তা নীতি',
+    terms: 'ব্যবহারের শর্তাবলী',
+    other: 'English',
+    footer: 'সঞ্চয় · Hope Theory Labs',
+  },
+} as const;
 
-/**
- * Shared shell for public legal drafts. Copy is English-only here so Bangla
- * ownership stays with the separate E1 track; do not treat these pages as
- * published final legal text until Fahad approves.
- */
-export const LegalDocumentPage: React.FC<LegalDocumentPageProps> = ({
-  title,
-  lastUpdatedLabel,
-  sections,
+/** Shared shell for the public /privacy and /terms pages, in Bangla and English. */
+export const LegalDocumentPage: React.FC<{ document: (locale: LegalLocale) => LegalDocument }> = ({
+  document: build,
 }) => {
+  const [locale, setLocale] = useState<LegalLocale>(() =>
+    initialLegalLocale(window.location.search, localStorage.getItem('shonchoy_locale'))
+  );
+  useEffect(() => {
+    window.document.documentElement.lang = locale;
+  }, [locale]);
+  const doc = build(locale);
+  const ui = CHROME[locale];
+  const switchTo: LegalLocale = locale === 'bn' ? 'en' : 'bn';
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900" lang="en">
+    <div className="min-h-screen bg-slate-50 text-slate-900" lang={locale}>
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
           <a
@@ -31,46 +52,41 @@ export const LegalDocumentPage: React.FC<LegalDocumentPageProps> = ({
             className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-slate-700 hover:text-slate-900"
           >
             <ArrowLeft size={16} aria-hidden="true" />
-            Back to Shonchoy
+            {ui.back}
           </a>
-          <span className="text-sm font-bold tracking-tight text-slate-900">
-            Shonchoy
-          </span>
+          <button
+            type="button"
+            onClick={() => setLocale(switchTo)}
+            lang={switchTo}
+            className="min-h-11 rounded-md border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-100"
+          >
+            {ui.other}
+          </button>
         </div>
       </header>
 
       <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-10">
-        <div
-          role="status"
-          className="mb-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
-        >
-          <p className="font-semibold">
-            DRAFT — pending Fahad final legal OK (not published legal finality)
-          </p>
-          <p className="mt-1 leading-relaxed">
-            This page reflects Hope Theory launch decisions for review. It is
-            not final legal advice, does not bind Hope Theory Labs or shop
-            owners yet, and must not be presented as an approved privacy policy
-            or terms of service until Fahad gives final legal OK.
-          </p>
-        </div>
+        {LEGAL_TEXT_IS_DRAFT && (
+          <div
+            role="note"
+            className="mb-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+          >
+            <p className="font-semibold">{ui.draftTitle}</p>
+            <p className="mt-1 leading-relaxed">{ui.draftBody}</p>
+          </div>
+        )}
 
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-          {title}
-        </h1>
-        <p className="mt-2 text-sm text-slate-600">{lastUpdatedLabel}</p>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{doc.title}</h1>
+        <p className="mt-2 text-sm text-slate-600">
+          {ui.version}: {LEGAL_VERSION}
+        </p>
 
         <div className="mt-8 space-y-8">
-          {sections.map((section) => (
+          {doc.sections.map((section) => (
             <section key={section.heading} className="space-y-3">
-              <h2 className="text-lg font-semibold text-slate-900">
-                {section.heading}
-              </h2>
+              <h2 className="text-lg font-semibold text-slate-900">{section.heading}</h2>
               {section.paragraphs.map((paragraph, index) => (
-                <p
-                  key={`${section.heading}-${index}`}
-                  className="text-sm leading-relaxed text-slate-700"
-                >
+                <p key={`${section.heading}-${index}`} className="text-sm leading-relaxed text-slate-700">
                   {paragraph}
                 </p>
               ))}
@@ -78,28 +94,17 @@ export const LegalDocumentPage: React.FC<LegalDocumentPageProps> = ({
           ))}
         </div>
 
-        <nav
-          aria-label="Legal pages"
-          className="mt-10 flex flex-wrap gap-4 border-t border-slate-200 pt-6 text-sm"
-        >
-          <a
-            href="/privacy"
-            className="font-medium text-emerald-800 underline-offset-2 hover:underline"
-          >
-            Privacy Policy (draft)
+        <nav aria-label={ui.footer} className="mt-10 flex flex-wrap gap-4 border-t border-slate-200 pt-6 text-sm">
+          <a href={`/privacy?lang=${locale}`} className="font-medium text-emerald-800 underline-offset-2 hover:underline">
+            {ui.privacy}
           </a>
-          <a
-            href="/terms"
-            className="font-medium text-emerald-800 underline-offset-2 hover:underline"
-          >
-            Terms of Service (draft)
+          <a href={`/terms?lang=${locale}`} className="font-medium text-emerald-800 underline-offset-2 hover:underline">
+            {ui.terms}
           </a>
         </nav>
       </main>
 
-      <footer className="border-t border-slate-200 py-6 text-center text-sm text-slate-600">
-        by Hope Theory Labs · legal drafts await Fahad approval
-      </footer>
+      <footer className="border-t border-slate-200 py-6 text-center text-sm text-slate-600">{ui.footer}</footer>
     </div>
   );
 };

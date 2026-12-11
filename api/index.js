@@ -2380,82 +2380,11 @@ function outcomeForStatus(status, replayed = false) {
   return "error";
 }
 
-// server/ledger/routes.ts
-import { ZodError } from "zod";
-
-// server/ledger/schemas.ts
-import { z as z2 } from "zod";
-var id2 = z2.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
-var requestId = z2.string().trim().min(1).max(256);
-var paymentMethod = z2.enum(["cash", "bkash", "nagad"]);
-var money = z2.number().finite().gt(0).max(2e9);
-var nonNegInt = z2.number().int().min(0).max(1e7);
-var positiveInt = z2.number().int().positive().max(1e7);
-var saleBodySchema = z2.object({
-  requestId,
-  customerId: id2.optional(),
-  customerName: z2.string().trim().min(1).max(160),
-  customerPhone: z2.string().max(40).optional(),
-  customerEmail: z2.string().max(254).optional(),
-  customerAddress: z2.string().max(300).optional(),
-  items: z2.array(
-    z2.object({
-      itemId: id2,
-      quantity: positiveInt
-    })
-  ).min(1).max(50),
-  // Client vatRate is ignored; the server owns VAT (launch: always 0).
-  paid: z2.boolean(),
-  paymentMethod: paymentMethod.optional(),
-  transactionId: z2.string().max(64).optional(),
-  expectedTotal: money.optional()
-});
-var paymentBodySchema = z2.object({
-  invoiceId: id2,
-  method: paymentMethod,
-  transactionId: z2.string().trim().min(1).max(64),
-  amount: money
-});
-var cancelBodySchema = z2.object({
-  requestId,
-  reason: z2.string().trim().max(300).optional(),
-  refundMethod: paymentMethod.optional()
-});
-var stockCountSchema = z2.object({
-  requestId,
-  itemId: id2,
-  reason: z2.enum(["count", "opening"]),
-  expectedFrom: nonNegInt,
-  quantity: nonNegInt
-});
-var stockDeltaSchema = z2.object({
-  requestId,
-  itemId: id2,
-  reason: z2.enum(["damage", "received"]),
-  delta: z2.number().int().min(-1e7).max(1e7).refine((n) => n !== 0, {
-    message: "delta must be non-zero"
-  })
-});
-var stockAdjustBodySchema = z2.union([stockCountSchema, stockDeltaSchema]);
-var createItemBodySchema = z2.object({
-  requestId,
-  name: z2.string().trim().min(1).max(160),
-  sku: z2.string().trim().min(1).max(64),
-  category: z2.string().trim().max(80).optional(),
-  quantity: nonNegInt,
-  price: money,
-  lowStockThreshold: z2.number().int().min(1).max(1e6).optional().default(5)
-});
-var archiveBodySchema = z2.object({
-  requestId
-});
-var calendarDay = z2.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(
-  (value) => !Number.isNaN((/* @__PURE__ */ new Date(`${value}T00:00:00Z`)).getTime()) && (/* @__PURE__ */ new Date(`${value}T00:00:00Z`)).toISOString().slice(0, 10) === value,
-  "day must be a real calendar date"
-);
-var dayEndQuerySchema = z2.object({
-  day: calendarDay
-});
+// domain/legal.ts
+var LEGAL_VERSION = "2026-12-11-draft";
+function isLegalLocale(value) {
+  return value === "en" || value === "bn";
+}
 
 // server/observability.ts
 import { randomUUID as randomUUID3 } from "node:crypto";
@@ -2802,8 +2731,168 @@ function cspReportIntake(options = {}) {
   };
 }
 
-// server/ledger/routes.ts
+// server/legal.ts
+function toIso(value) {
+  if (value && typeof value.toDate === "function") {
+    return value.toDate().toISOString();
+  }
+  if (value instanceof Date) return value.toISOString();
+  return String(value ?? "");
+}
+function createFirestoreConsentStore(db) {
+  const ref = (uid, version) => db.collection("users").doc(uid).collection("legalConsents").doc(version);
+  const read = (data) => ({
+    version: String(data.version),
+    locale: isLegalLocale(data.locale) ? data.locale : "en",
+    acceptedAt: toIso(data.acceptedAt)
+  });
+  return {
+    async get(uid, version) {
+      const snap = await ref(uid, version).get();
+      return snap.exists ? read(snap.data()) : null;
+    },
+    async accept(uid, version, locale, now) {
+      const doc = ref(uid, version);
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(doc);
+        if (snap.exists) return read(snap.data());
+        tx.create(doc, { version, locale, acceptedAt: now, uid });
+        return { version, locale, acceptedAt: now.toISOString() };
+      });
+    }
+  };
+}
 function requireVerifiedOwner(req, res, next) {
+  if (!req.user?.uid) {
+    return res.status(401).json({ error: "Unauthorized: Missing authentication token.", code: "shonchoy/unauthorized" });
+  }
+  if (!req.user.email_verified) {
+    return res.status(403).json({ error: "A verified owner account is required.", code: "shonchoy/forbidden" });
+  }
+  return next();
+}
+function mountLegalRoutes(deps) {
+  const { app: app2, requireAuth, limiter, store } = deps;
+  const version = deps.version ?? LEGAL_VERSION;
+  const now = deps.now ?? (() => /* @__PURE__ */ new Date());
+  const failed = (res, error, req) => {
+    captureServerError(error, {
+      route: "/api/v1/legal/consent",
+      status: 503,
+      requestId: req.requestId,
+      uid: req.user?.uid
+    });
+    return res.status(503).json({ error: "Could not reach the account service. Please try again.", code: "shonchoy/unavailable" });
+  };
+  app2.get("/api/v1/legal/consent", requireAuth, requireVerifiedOwner, limiter, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const record = await store.get(req.user.uid, version);
+      return res.json({ version, accepted: Boolean(record), acceptedAt: record?.acceptedAt ?? null });
+    } catch (error) {
+      return failed(res, error, req);
+    }
+  });
+  app2.post("/api/v1/legal/consent", requireAuth, requireVerifiedOwner, limiter, async (req, res) => {
+    const body = req.body ?? {};
+    if (typeof body.version !== "string" || !isLegalLocale(body.locale)) {
+      return res.status(400).json({ error: "Invalid request.", code: "shonchoy/invalid-request" });
+    }
+    if (body.version !== version) {
+      return res.status(409).json({
+        error: "The terms have changed. Please read the new version.",
+        code: "shonchoy/legal-version-changed",
+        version
+      });
+    }
+    try {
+      const record = await store.accept(req.user.uid, version, body.locale, now());
+      return res.json({ version, accepted: true, acceptedAt: record.acceptedAt });
+    } catch (error) {
+      return failed(res, error, req);
+    }
+  });
+}
+
+// server/ledger/routes.ts
+import { ZodError } from "zod";
+
+// server/ledger/schemas.ts
+import { z as z2 } from "zod";
+var id2 = z2.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
+var requestId = z2.string().trim().min(1).max(256);
+var paymentMethod = z2.enum(["cash", "bkash", "nagad"]);
+var money = z2.number().finite().gt(0).max(2e9);
+var nonNegInt = z2.number().int().min(0).max(1e7);
+var positiveInt = z2.number().int().positive().max(1e7);
+var saleBodySchema = z2.object({
+  requestId,
+  customerId: id2.optional(),
+  customerName: z2.string().trim().min(1).max(160),
+  customerPhone: z2.string().max(40).optional(),
+  customerEmail: z2.string().max(254).optional(),
+  customerAddress: z2.string().max(300).optional(),
+  items: z2.array(
+    z2.object({
+      itemId: id2,
+      quantity: positiveInt
+    })
+  ).min(1).max(50),
+  // Client vatRate is ignored; the server owns VAT (launch: always 0).
+  paid: z2.boolean(),
+  paymentMethod: paymentMethod.optional(),
+  transactionId: z2.string().max(64).optional(),
+  expectedTotal: money.optional()
+});
+var paymentBodySchema = z2.object({
+  invoiceId: id2,
+  method: paymentMethod,
+  transactionId: z2.string().trim().min(1).max(64),
+  amount: money
+});
+var cancelBodySchema = z2.object({
+  requestId,
+  reason: z2.string().trim().max(300).optional(),
+  refundMethod: paymentMethod.optional()
+});
+var stockCountSchema = z2.object({
+  requestId,
+  itemId: id2,
+  reason: z2.enum(["count", "opening"]),
+  expectedFrom: nonNegInt,
+  quantity: nonNegInt
+});
+var stockDeltaSchema = z2.object({
+  requestId,
+  itemId: id2,
+  reason: z2.enum(["damage", "received"]),
+  delta: z2.number().int().min(-1e7).max(1e7).refine((n) => n !== 0, {
+    message: "delta must be non-zero"
+  })
+});
+var stockAdjustBodySchema = z2.union([stockCountSchema, stockDeltaSchema]);
+var createItemBodySchema = z2.object({
+  requestId,
+  name: z2.string().trim().min(1).max(160),
+  sku: z2.string().trim().min(1).max(64),
+  category: z2.string().trim().max(80).optional(),
+  quantity: nonNegInt,
+  price: money,
+  lowStockThreshold: z2.number().int().min(1).max(1e6).optional().default(5)
+});
+var archiveBodySchema = z2.object({
+  requestId
+});
+var calendarDay = z2.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(
+  (value) => !Number.isNaN((/* @__PURE__ */ new Date(`${value}T00:00:00Z`)).getTime()) && (/* @__PURE__ */ new Date(`${value}T00:00:00Z`)).toISOString().slice(0, 10) === value,
+  "day must be a real calendar date"
+);
+var dayEndQuerySchema = z2.object({
+  day: calendarDay
+});
+
+// server/ledger/routes.ts
+function requireVerifiedOwner2(req, res, next) {
   if (!req.user?.uid) {
     return res.status(401).json({
       error: "Unauthorized: Missing authentication token.",
@@ -2885,7 +2974,7 @@ function mountLedgerRoutes(deps) {
       });
     }
   };
-  const gate = (limiter) => [requireAuth, requireVerifiedOwner, limiter];
+  const gate = (limiter) => [requireAuth, requireVerifiedOwner2, limiter];
   app2.post(
     "/api/v1/ledger/sales",
     ...gate(limiters.sale),
@@ -3212,6 +3301,12 @@ async function createApp(options = {}) {
     }
   );
   app2.use(express.json({ limit: "100kb" }));
+  mountLegalRoutes({
+    app: app2,
+    requireAuth,
+    limiter: perOwner(6e4, 30, "legal", "fail-closed"),
+    store: options.consentStore ?? createFirestoreConsentStore(boot.database)
+  });
   mountLedgerRoutes({
     app: app2,
     requireAuth,

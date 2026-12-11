@@ -21,42 +21,21 @@ test('resolvePublicPath maps privacy and terms, else app', () => {
   assert.equal(resolvePublicPath('/privacy-policy'), 'app');
 });
 
-test('App mounts draft legal pages for public routes without touching i18n', () => {
+test('App mounts the legal pages for public routes and gates the store on consent', () => {
   const app = readFileSync(join(root, 'App.tsx'), 'utf8');
   assert.match(app, /PrivacyPolicyPage/);
   assert.match(app, /TermsOfServicePage/);
   assert.match(app, /resolvePublicPath/);
 
-  const privacy = readFileSync(
-    join(root, 'components/legal/PrivacyPolicyPage.tsx'),
-    'utf8'
-  );
-  const terms = readFileSync(
-    join(root, 'components/legal/TermsOfServicePage.tsx'),
-    'utf8'
-  );
-  const shell = readFileSync(
-    join(root, 'components/legal/LegalDocumentPage.tsx'),
-    'utf8'
-  );
-  for (const source of [privacy, terms, shell]) {
-    assert.match(source, /Fahad (approval|final legal OK)/);
-    assert.match(source, /not published legal finality|DRAFT/i);
-    assert.doesNotMatch(source, /TRANSLATIONS|i18n/);
+  // Text and facts are tested in legal-consent.test.mjs; here only the wiring.
+  const shell = readFileSync(join(root, 'components/legal/LegalDocumentPage.tsx'), 'utf8');
+  assert.match(shell, /LEGAL_TEXT_IS_DRAFT/);
+  assert.doesNotMatch(shell, /TRANSLATIONS|i18n/);
+  for (const page of ['PrivacyPolicyPage', 'TermsOfServicePage']) {
+    const source = readFileSync(join(root, `components/legal/${page}.tsx`), 'utf8');
+    assert.match(source, /legalContent/);
   }
-
-  assert.match(privacy, /hopetheorylabs@gmail\.com/);
-  assert.match(privacy, /01718463471/);
-  assert.match(terms, /hopetheorylabs@gmail\.com/);
-  assert.match(terms, /01718463471/);
-  assert.match(terms, /7 days/);
-  assert.match(terms, /view-only/i);
-  assert.match(terms, /cannot sell or add/i);
-  assert.match(terms, /Grace after payment fail: 7 days/);
-  assert.match(terms, /not an open-source product/i);
-  assert.doesNotMatch(terms, /open-source license to the public/i);
-  assert.match(terms, /SHONCHOY_SUBSCRIPTION_RECEIVE_NUMBER/);
-  assert.match(terms, /Interim subscription receive number/);
+  assert.match(app, /<ConsentGate/);
 
   assert.equal(SHONCHOY_SUBSCRIPTION_RECEIVE_NUMBER, '01670944800');
   assert.match(subscriptionPayInstructions(), /01670944800/);

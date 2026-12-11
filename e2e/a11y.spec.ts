@@ -8,6 +8,32 @@ test('the sign-in gate has no WCAG A/AA violations', async ({ page }) => {
   expect(await scan(page)).toEqual([]);
 });
 
+test('the terms screen has no WCAG A/AA violations and records acceptance', async ({ page }) => {
+  // A fresh owner per run, so the screen is always shown.
+  await signIn(page, { email: `e2e-terms-${Date.now()}@shonchoy.test`, acceptTerms: false });
+  const agree = page.getByRole('checkbox', { name: /I have read and agree/i });
+  await expect(agree).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Agree and continue' })).toBeDisabled();
+  expect(await scan(page), 'terms en').toEqual([]);
+  await page.getByRole('button', { name: 'বাংলা', exact: true }).click();
+  expect(await scan(page), 'terms bn').toEqual([]);
+  await page.getByRole('button', { name: 'English', exact: true }).click();
+  await agree.check();
+  await page.getByRole('button', { name: 'Agree and continue' }).click();
+  await expect(page.getByRole('button', { name: 'Payments', exact: true })).toBeVisible({ timeout: 15_000 });
+  await page.reload();
+  await expect(agree).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Payments', exact: true })).toBeVisible({ timeout: 15_000 });
+});
+
+test('the legal pages have no WCAG A/AA violations in either language', async ({ page }) => {
+  for (const path of ['/privacy?lang=en', '/privacy?lang=bn', '/terms?lang=en', '/terms?lang=bn']) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    expect(await scan(page), path).toEqual([]);
+  }
+});
+
 test('the onboarding dialog has no WCAG A/AA violations', async ({ page }) => {
   await signIn(page);
   await expect(

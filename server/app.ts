@@ -30,6 +30,7 @@ import {
 } from './httpGuards.ts';
 import { createAdminLedgerStore } from './ledger/adminStore.ts';
 import { createLedgerLogger } from './ledger/log.ts';
+import { createFirestoreConsentStore, mountLegalRoutes, type ConsentStore } from './legal.ts';
 import { mountLedgerRoutes } from './ledger/routes.ts';
 import {
   captureServerError,
@@ -59,6 +60,8 @@ export type CreateAppOptions = {
   serveSpa?: boolean;
   /** Override error tracking (tests). Defaults to stdout logs plus Sentry when SENTRY_DSN is set. */
   errorReporter?: ErrorReporter;
+  /** Override where legal acceptances are kept (tests). Defaults to Firestore. */
+  consentStore?: ConsentStore;
 };
 
 function sanitizeText(value: unknown, maxLen = 200): string {
@@ -326,6 +329,13 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Express
   );
 
   app.use(express.json({ limit: '100kb' }));
+
+  mountLegalRoutes({
+    app,
+    requireAuth,
+    limiter: perOwner(60_000, 30, 'legal', 'fail-closed'),
+    store: options.consentStore ?? createFirestoreConsentStore(boot.database),
+  });
 
   mountLedgerRoutes({
     app,

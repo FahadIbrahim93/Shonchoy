@@ -88,21 +88,21 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         />
       </div>
 
-      <footer className="text-center text-sm text-slate-600 space-y-2" lang="en">
-        <p>by Hope Theory Labs</p>
+      <footer className="text-center text-sm text-slate-600 space-y-2">
+        <p lang="en">by Hope Theory Labs</p>
         <p className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
           <a
             href="/privacy"
             className="font-medium text-slate-700 underline-offset-2 hover:underline"
           >
-            Privacy (draft)
+            {locale === 'bn' ? 'গোপনীয়তা নীতি' : 'Privacy Policy'}
           </a>
           <span aria-hidden="true">·</span>
           <a
             href="/terms"
             className="font-medium text-slate-700 underline-offset-2 hover:underline"
           >
-            Terms (draft)
+            {locale === 'bn' ? 'ব্যবহারের শর্তাবলী' : 'Terms of Service'}
           </a>
         </p>
       </footer>
