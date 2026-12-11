@@ -6,6 +6,7 @@ import { getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDoc
 import { restoreLedger } from '../server/restoreLedger.ts';
 import { createAdminLedger } from './admin-ledger-harness.mjs';
 import { isLedgerError } from '../server/ledger/errors.ts';
+import { creditNoteFromRecord } from '../services/ledgerRecords.ts';
 
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 assert.match(host ?? '', /^127\.0\.0\.1:\d+$/, 'A disposable loopback emulator is required.');
@@ -114,6 +115,112 @@ test('shop isolation, ledger recovery and concurrent payment retries', async () 
     assert.deepEqual(await receipts(),[400,600]);
   } finally {
     for (const client of clients) { await terminate(client.db); await deleteApp(client.app); }
+    await admin.dispose();
+  }
+});
+
+
+test('restore preserves credit-note line snapshots and derives legacy amountPaid from receipts', async () => {
+  const admin = createAdminLedger('restore-credit-note');
+  const uid = `credit-restore-${crypto.randomUUID()}`;
+  const date = new Date().toISOString();
+  const itemId = `itm-${crypto.randomUUID()}`;
+  const customerId = `cus-${crypto.randomUUID()}`;
+  const invoiceId = `inv-${crypto.randomUUID()}`;
+  const paymentId = `pay-${crypto.randomUUID()}`;
+  const creditNoteId = `cn-${crypto.randomUUID()}`;
+  const lines = [{ itemId, name: 'Rice', sku: 'RICE', quantity: 4, price: 250 }];
+  const raw = {
+    version: 2,
+    businessProfile: { uid },
+    exportedAt: date,
+    items: [{
+      id: itemId, name: 'Rice', sku: 'RICE', category: 'Grocery',
+      quantity: 1, price: 250, lowStockThreshold: 1, updatedAt: date,
+    }],
+    customers: [{
+      id: customerId, name: 'Restore buyer', phone: '', currentAddress: '',
+      addressHistory: [], createdAt: date, updatedAt: date,
+    }],
+    invoices: [{
+      id: invoiceId, invoiceNumber: 'INV-2026-1001', customerId,
+      customerName: 'Restore buyer', customerPhone: '', customerAddress: '',
+      items: lines, subtotal: 1000, vatRate: 0, vat: 0, total: 1000,
+      paid: false, paymentMethod: '', cancelled: true, cancelledAt: date,
+      creditNoteNumber: 'CN-1001', createdAt: date,
+      // amountPaid intentionally omitted: validated completed receipts are authoritative.
+    }],
+    payments: [{
+      id: paymentId, invoiceId, invoiceNumber: 'INV-2026-1001',
+      customerName: 'Restore buyer', method: 'cash', transactionId: 'RESTORE-400',
+      amount: 400, status: 'completed', createdAt: date,
+    }],
+    creditNotes: [{
+      id: creditNoteId, number: 'CN-1001', invoiceId,
+      invoiceNumber: 'INV-2026-1001', customerName: 'Restore buyer',
+      total: 1000, collected: 400, refundMethod: 'cash',
+      reason: 'Restore fixture', createdAt: date,
+      // Older exports may omit lines; restore reconstructs from the invoice snapshot.
+    }],
+  };
+
+  try {
+    assert.deepEqual(await restoreLedger(admin.db, uid, raw), { restored: true });
+    const invoice = await admin.db.doc(`invoices/${invoiceId}`).get();
+    const note = await admin.db.doc(`creditNotes/${creditNoteId}`).get();
+    assert.equal(invoice.get('amountPaid'), 400);
+    assert.deepEqual(note.get('lines'), lines);
+    const exported = creditNoteFromRecord(note.id, note.data());
+    assert.deepEqual(exported.lines, lines);
+  } finally {
+    await admin.dispose();
+  }
+});
+
+
+test('restore preserves legacy paid and unpaid balances when no payment documents exist', async () => {
+  const admin = createAdminLedger('restore-legacy-no-payments');
+  const date = new Date().toISOString();
+  try {
+    const cases = [
+      { key: 'paid', label: 'paid', paid: true, expected: 200 },
+      { key: 'unpaid', label: 'unpaid', paid: false, expected: 0 },
+      { key: 'partial-legacy-amount-paid', label: 'partial legacy amountPaid', paid: false, amountPaid: 50, expected: 50 },
+    ];
+    for (const fixture of cases) {
+      const uid = `legacy-${fixture.key}-${crypto.randomUUID()}`;
+      const itemId = `itm-${crypto.randomUUID()}`;
+      const customerId = `cus-${crypto.randomUUID()}`;
+      const invoiceId = `inv-${crypto.randomUUID()}`;
+      const raw = {
+        version: 2,
+        businessProfile: { uid },
+        exportedAt: date,
+        items: [{
+          id: itemId, name: 'Legacy item', sku: 'LEGACY', category: 'Test',
+          quantity: 5, price: 100, lowStockThreshold: 1, updatedAt: date,
+        }],
+        customers: [{
+          id: customerId, name: 'Legacy buyer', phone: '', currentAddress: '',
+          addressHistory: [], createdAt: date, updatedAt: date,
+        }],
+        invoices: [{
+          id: invoiceId, invoiceNumber: 'INV-2026-1001', customerId,
+          customerName: 'Legacy buyer', customerPhone: '', customerAddress: '',
+          items: [{ itemId, name: 'Legacy item', sku: 'LEGACY', quantity: 2, price: 100 }],
+          subtotal: 200, vatRate: 0, vat: 0, total: 200,
+          paid: fixture.paid, paymentMethod: '', createdAt: date,
+          ...(fixture.amountPaid === undefined ? {} : { amountPaid: fixture.amountPaid }),
+        }],
+        payments: [],
+        creditNotes: [],
+      };
+      assert.deepEqual(await restoreLedger(admin.db, uid, raw), { restored: true });
+      const restored = await admin.db.doc(`invoices/${invoiceId}`).get();
+      assert.equal(restored.get('amountPaid'), fixture.expected, fixture.label);
+      assert.equal(restored.get('paid'), fixture.paid, fixture.label);
+    }
+  } finally {
     await admin.dispose();
   }
 });

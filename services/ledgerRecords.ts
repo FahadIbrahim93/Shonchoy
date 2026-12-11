@@ -103,6 +103,15 @@ export function creditNoteFromRecord(
     customerName: String(data.customerName || ''),
     total: Number(data.total || 0),
     collected: Number(data.collected || 0),
+    lines: Array.isArray(data.lines)
+      ? (data.lines as Record<string, unknown>[]).map((line) => ({
+          itemId: String(line.itemId || ''),
+          name: String(line.name || ''),
+          sku: String(line.sku || ''),
+          quantity: Number(line.quantity || 0),
+          price: Number(line.price || 0),
+        }))
+      : undefined,
     refundMethod:
       method === 'bkash' || method === 'nagad' || method === 'cash' ? method : null,
     reason: data.reason ? String(data.reason) : undefined,
