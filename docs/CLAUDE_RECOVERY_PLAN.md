@@ -50,7 +50,7 @@ This plan connects Claude's original recovery phases to the later canonical work
 
 **Current work:**
 - [PR #75](https://github.com/FahadIbrahim93/Shonchoy/pull/75): **merged** as `fc0aa64719a6a9c724d9ad45bdce4648918538e5`; weekly Dependabot configuration. Actual scheduled Dependabot PR generation remains unverified.
-- [PR #76](https://github.com/FahadIbrahim93/Shonchoy/pull/76): **merged** as `a448e3d548de082b2922cb5844a41ccafcb958d1`; Firestore remains the shared limiter, with a bounded per-instance fallback that fails closed if unavailable. The fallback is not a global quota.
+- [PR #76](https://github.com/FahadIbrahim93/Shonchoy/pull/76): **merged** as `a448e3d548de082b2922cb5844a41ccafcb958d1`; Firestore remains the shared limiter, with a bounded per-instance fallback that fails closed if unavailable. The fallback is not a global quota. All main post-merge checks passed; [PR #89](https://github.com/FahadIbrahim93/Shonchoy/pull/89) strengthens the cross-instance proof with independent Firestore clients before issue #29 is closed.
 - [PR #77](https://github.com/FahadIbrahim93/Shonchoy/pull/77): **merged** as `fe3f5e63332d49ade5d0b7b0aeabb6f8dd0b7bca`; Bangla thermal receipts and WhatsApp share. Physical printer and Bangla glyph acceptance remains outstanding.
 - [PR #86](https://github.com/FahadIbrahim93/Shonchoy/pull/86): invoice and credit-note sequence reconciliation; draft, rebased on current main, CI in progress. Merge requires separate approval because it is a newly created PR.
 - [PR #88](https://github.com/FahadIbrahim93/Shonchoy/pull/88): backup financial-integrity validation and credit-note line preservation; draft, CI in progress. Merge requires separate approval.
@@ -74,7 +74,7 @@ This plan connects Claude's original recovery phases to the later canonical work
 | P0 | Backup restore financial integrity | In progress | PR #88; validate totals, receipts, references, unique numbers, cancellation links, and credit-note lines before writes. |
 | P0 | Protected staging Gate 5 | Blocked / owner action | Current preview is stale and SSO protected; align Node version and complete [GATE5_FAHAD_CHECKLIST.md](GATE5_FAHAD_CHECKLIST.md). |
 | P1 | PR #75 Dependabot | Completed — code/CI | Observe actual scheduled Dependabot update PR generation; no auto-merge. |
-| P1 | PR #76 rate-limit fallback | Completed — code/CI | Shared Firestore authority; bounded local fallback; document per-instance limitation. |
+| P1 | PR #76 rate-limit fallback | Completed — code/CI | Shared Firestore authority; bounded local fallback; independent-client integration test in PR #89 before closing issue #29. |
 | P1 | PR #77 thermal receipts | Completed — code/CI | Physical 58mm/80mm printer and Bangla rendering acceptance remains open. |
 | P1 | Fork capability integration | In progress | Follow issue #74; port only after migration, privacy, and authorization gates. |
 | P2 | Billing subsystem | Blocked / not approved | Fix exact amount and fail-closed entitlement issues before design or implementation. |
