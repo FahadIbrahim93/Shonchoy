@@ -10,6 +10,19 @@ Related reading: [pilot readiness](PILOT_READINESS.md), [hosted release runbook]
 
 ---
 
+## Current execution status (11 December 2026)
+
+- **Canonical `main`:** `a448e3d548de082b2922cb5844a41ccafcb958d1`. PR #75 Dependabot, #77 receipts, and #76 rate-limit fallback are merged after individual review. PR #76 keeps Firestore as the cross-instance authority and adds a bounded per-instance fallback; the fallback is not a global quota.
+- **Open P0 engineering:** PR [#86](https://github.com/FahadIbrahim93/Shonchoy/pull/86) reconciles invoice and credit-note counters with persisted ledger maxima; PR [#88](https://github.com/FahadIbrahim93/Shonchoy/pull/88) validates backup financial relationships and preserves credit-note line snapshots. Both are draft, isolated, and require separate merge approval after exact-head CI.
+- **Receipts:** PR #77 is merged and repository checks passed. Physical 58mm/80mm printer output, Bangla glyph rendering, paper feed/cutting, and device-specific browser settings remain unverified.
+- **Issues:** #28 is closed as not planned because destructive invoice deletion is superseded by auditable credit-note cancellation. #29 awaits post-merge verification of the shared limiter/fallback. #30 remains open for the real shop-owner acceptance session; agents must not fabricate that sign-off. #74 remains the fork-integration tracker. #87 tracks restore-integrity work in PR #88.
+- **Hosted staging:** the Vercel `shonchoy-staging` project exists and is SSO protected. Its configured Node.js version is 26.x while `package.json` declares 24.x. The latest observed preview on `main` is still at `2d57ec1`, not the current candidate. Environment variable names exist, but secret values were not read. No current-candidate smoke or Gate 5 rehearsal was run. Align runtime, deploy a fresh Preview only, and arrange authorized access before C3.
+- **Release posture:** pre-pilot, synthetic data only. No production deployment, production Firebase rules/index/TTL change, production secret change, or real-merchant onboarding has occurred or is authorized by this roadmap.
+
+The detailed exact-SHA evidence and current owner actions are in [PILOT_READINESS.md](PILOT_READINESS.md) and [EXECUTION_LEDGER_2026-12-11.md](EXECUTION_LEDGER_2026-12-11.md). The 7 December section below is retained as a dated historical snapshot, not current status.
+
+---
+
 ## Current status (7 December 2026, evening)
 
 - **`main` tip** is [`cd1bbef`](https://github.com/FahadIbrahim93/Shonchoy/commit/cd1bbef) after docs [#33](https://github.com/FahadIbrahim93/Shonchoy/pull/33), ledger B-1 [#34](https://github.com/FahadIbrahim93/Shonchoy/pull/34), B-2 cutover + B5 + N2 [#37](https://github.com/FahadIbrahim93/Shonchoy/pull/37), scorecard polish N1/N3/B10 [#41](https://github.com/FahadIbrahim93/Shonchoy/pull/41) (stack merge commit [`0da96a2`](https://github.com/FahadIbrahim93/Shonchoy/commit/0da96a2)), and B-2 follow-ups [#42](https://github.com/FahadIbrahim93/Shonchoy/pull/42). Post-merge CI on tip: [47876190223](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/47876190223) green. Local `npm test` on tip: **76/76**. **Gate 5 remains unverified. No rules/index/production deploy from these merges.**
