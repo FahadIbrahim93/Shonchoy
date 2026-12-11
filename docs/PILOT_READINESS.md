@@ -2,6 +2,24 @@
 
 **Decision: synthetic records only.** One owner, one shop, one stock pool. Verified source and test results are not deployment approval.
 
+## Current environment audit — 11 December 2026
+
+**Candidate repository SHA:** `a448e3d548de082b2922cb5844a41ccafcb958d1` (main after PRs #75, #77, and #76). This is not a hosted deployment SHA.
+
+**Vercel staging project inspection (read-only):**
+
+- Project: `shonchoy-staging`; project is not marked live; Vercel Authentication / SSO protection is enabled for preview and production targets of this staging project.
+- Project Node.js version: **26.x**. Repository `package.json` engine: **24.x**. This mismatch must be resolved before a reproducible staging rehearsal; no Vercel setting was changed.
+- Latest observed Preview deployment associated with `main`: commit `2d57ec1`, which is behind the current candidate. The staging project's latest production-target deployment is on branch `cursor/gate5-checklist-evidence-16fd` at `920621a`; “production” here is the target inside the separate `shonchoy-staging` project, not the Shonchoy production project.
+- Environment variable records exist for `SHONCHOY_FIREBASE_TARGET`, `SHONCHOY_STAGING_PROJECT_ID`, `SHONCHOY_STAGING_DATABASE_ID`, `SHONCHOY_STAGING_CLIENT_CONFIG`, and `SHONCHOY_STAGING_ADMIN_CREDENTIALS_JSON` on the staging project's Preview/Production targets. Secret values were not decrypted or inspected; record presence does not prove values are correct.
+- The smoke script requires `STAGING_BASE_URL` and, because SSO is enabled, an authorized Vercel session, share token, or approved bypass header/value. No share token or bypass was available in this run, so **no current staging smoke was attempted**. No deployment, environment variable, secret, Firebase rule, index, TTL, or hosted data was changed.
+
+**Current Gate 5 status: BLOCKED / owner action.** Before C3, the owner must: (1) align Vercel Node to 24.x or explicitly approve changing the repository engine after compatibility review; (2) create a fresh Preview from the exact approved candidate SHA; (3) arrange protected-preview access without putting tokens in git/chat; (4) deploy rules/indexes/TTL to the isolated staging Firebase project only; and (5) run the two-owner, Quick Sale, installment, cancellation, restore, and server-down rehearsal with synthetic accounts. Production remains untouched.
+
+Do not reuse the 7 December C0 URL or claim its health result validates the current candidate. The dated evidence below is retained as historical evidence only.
+
+---
+
 ## Evidence snapshot
 
 8 December 2026, Asia/Dhaka (early morning) / 7 December 2026 UTC evening.
