@@ -28,8 +28,13 @@ export function createMemoryRateLimitStore(): RateLimitStore {
     async consume({ uid, scope, windowMs, max, now }) {
       const bucket = Math.floor(now / windowMs);
       const id = bucketId(uid, scope, bucket);
-      if (hits.size > 10_000) {
+      if (hits.size >= 10_000) {
         for (const [key, value] of hits) if (value.expiresAt <= now) hits.delete(key);
+      }
+      // A per-instance fallback must also have a hard memory ceiling. When
+      // every slot is active, refuse new keys rather than growing without bound.
+      if (!hits.has(id) && hits.size >= 10_000) {
+        throw new Error('Rate limit memory store capacity exceeded');
       }
       const entry = hits.get(id);
       const count = entry && entry.expiresAt > now ? entry.count : 0;
@@ -83,21 +88,51 @@ export function createRateLimiter(options: {
   store?: RateLimitStore;
   onStoreError?: RateLimitStoreErrorPolicy;
   onStoreFailure?: (error: unknown, meta: { uid: string; scope: string }) => void;
+  /** Per-instance fallback counter, especially important for fail-open money routes. */
+  localStore?: RateLimitStore;
 }) {
   const store = options.store ?? createMemoryRateLimitStore();
   const now = options.now ?? Date.now;
+  const localStore = options.localStore;
   const onStoreError = options.onStoreError ?? 'fail-closed';
-  return (req: Request, res: Response, next: NextFunction) => {
+  return async (req: Request, res: Response, next: NextFunction) => {
     const uid = options.key(req);
     if (!uid) return next();
+    const input = {
+      uid,
+      scope: options.scope,
+      windowMs: options.windowMs,
+      max: options.max,
+      now: now(),
+    };
+    // The local counter protects this instance if the shared Firestore store
+    // fails open. It is not a replacement for the shared cross-instance limit.
+    if (localStore) {
+      let localDecision: RateLimitDecision;
+      try {
+        localDecision = await localStore.consume(input);
+      } catch (error) {
+        // The fallback is the only remaining abuse-control boundary when the
+        // shared store fails open. If it is unavailable too, fail closed.
+        (options.onStoreFailure ?? defaultRateLimitFailureLog)(error, {
+          uid,
+          scope: options.scope,
+        });
+        return res.status(503).json({
+          error: 'Rate limit service unavailable. Please try again.',
+          code: 'shonchoy/rate-limit-unavailable',
+        });
+      }
+      if (localDecision.ok === false) {
+        res.setHeader('Retry-After', String(localDecision.retryAfterSec));
+        return res.status(429).json({
+          error: 'Too many requests. Please wait and try again.',
+          code: 'shonchoy/rate-limited',
+        });
+      }
+    }
     store
-      .consume({
-        uid,
-        scope: options.scope,
-        windowMs: options.windowMs,
-        max: options.max,
-        now: now(),
-      })
+      .consume(input)
       .then((decision) => {
         if (decision.ok === false) {
           res.setHeader('Retry-After', String(decision.retryAfterSec));

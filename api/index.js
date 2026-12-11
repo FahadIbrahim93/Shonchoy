@@ -483,8 +483,11 @@ function createMemoryRateLimitStore() {
     async consume({ uid, scope, windowMs, max, now }) {
       const bucket = Math.floor(now / windowMs);
       const id3 = bucketId(uid, scope, bucket);
-      if (hits.size > 1e4) {
+      if (hits.size >= 1e4) {
         for (const [key, value] of hits) if (value.expiresAt <= now) hits.delete(key);
+      }
+      if (!hits.has(id3) && hits.size >= 1e4) {
+        throw new Error("Rate limit memory store capacity exceeded");
       }
       const entry = hits.get(id3);
       const count = entry && entry.expiresAt > now ? entry.count : 0;
@@ -520,17 +523,41 @@ function createFirestoreRateLimitStore(db) {
 function createRateLimiter(options) {
   const store = options.store ?? createMemoryRateLimitStore();
   const now = options.now ?? Date.now;
+  const localStore = options.localStore;
   const onStoreError = options.onStoreError ?? "fail-closed";
-  return (req, res, next) => {
+  return async (req, res, next) => {
     const uid = options.key(req);
     if (!uid) return next();
-    store.consume({
+    const input = {
       uid,
       scope: options.scope,
       windowMs: options.windowMs,
       max: options.max,
       now: now()
-    }).then((decision) => {
+    };
+    if (localStore) {
+      let localDecision;
+      try {
+        localDecision = await localStore.consume(input);
+      } catch (error) {
+        (options.onStoreFailure ?? defaultRateLimitFailureLog)(error, {
+          uid,
+          scope: options.scope
+        });
+        return res.status(503).json({
+          error: "Rate limit service unavailable. Please try again.",
+          code: "shonchoy/rate-limit-unavailable"
+        });
+      }
+      if (localDecision.ok === false) {
+        res.setHeader("Retry-After", String(localDecision.retryAfterSec));
+        return res.status(429).json({
+          error: "Too many requests. Please wait and try again.",
+          code: "shonchoy/rate-limited"
+        });
+      }
+    }
+    store.consume(input).then((decision) => {
       if (decision.ok === false) {
         res.setHeader("Retry-After", String(decision.retryAfterSec));
         return res.status(429).json({
@@ -2509,12 +2536,14 @@ async function createApp(options = {}) {
     }
   };
   const rateLimits = options.rateLimitStore ?? createFirestoreRateLimitStore(boot.database);
+  const localRateLimits = createMemoryRateLimitStore();
   const perOwner = (windowMs, max, scope, onStoreError) => createRateLimiter({
     windowMs,
     max,
     scope,
     store: rateLimits,
     onStoreError,
+    localStore: localRateLimits,
     key: (req) => req.user?.uid
   });
   app2.get("/api/health", (_req, res) => {

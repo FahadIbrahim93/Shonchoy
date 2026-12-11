@@ -127,3 +127,89 @@ test('security headers: CSP is report-only unless enforcement is switched on', a
   const enforced = (await run(securityHeaders({ production: true, enforceCsp: true }), {})).res.headers;
   assert.match(enforced['Content-Security-Policy'], /frame-ancestors 'none'/);
 });
+
+
+test('fail-open remains bounded by the per-instance counter when the shared store fails', async () => {
+  const failures = [];
+  const localStore = createMemoryRateLimitStore();
+  const brokenSharedStore = {
+    async consume() {
+      throw new Error('firestore unavailable');
+    },
+  };
+  const limit = createRateLimiter({
+    windowMs: 1000,
+    max: 2,
+    scope: 'sale',
+    now: () => 0,
+    store: brokenSharedStore,
+    localStore,
+    onStoreError: 'fail-open',
+    onStoreFailure: (_error, meta) => failures.push(meta.scope),
+    key: () => 'owner-1',
+  });
+
+  assert.equal((await run(limit, {})).passed, true);
+  assert.equal((await run(limit, {})).passed, true);
+  const third = await run(limit, {});
+  assert.equal(third.passed, false);
+  assert.equal(third.res.statusCode, 429);
+  assert.equal(third.res.headers['Retry-After'], '1');
+  assert.deepEqual(failures, ['sale', 'sale']);
+});
+
+
+test('fallback store failure fails closed even when the shared-store policy is fail-open', async () => {
+  let sharedCalls = 0;
+  const failures = [];
+  const brokenLocalStore = {
+    async consume() {
+      throw new Error('local fallback unavailable');
+    },
+  };
+  const sharedStore = {
+    async consume() {
+      sharedCalls += 1;
+      throw new Error('firestore unavailable');
+    },
+  };
+  const limit = createRateLimiter({
+    windowMs: 1000,
+    max: 1,
+    scope: 'sale',
+    now: () => 0,
+    store: sharedStore,
+    localStore: brokenLocalStore,
+    onStoreError: 'fail-open',
+    onStoreFailure: (_error, meta) => failures.push(meta.scope),
+    key: () => 'owner-1',
+  });
+
+  const result = await run(limit, {});
+  assert.equal(result.passed, false);
+  assert.equal(result.res.statusCode, 503);
+  assert.equal(result.res.body.code, 'shonchoy/rate-limit-unavailable');
+  assert.equal(sharedCalls, 0, 'the shared fail-open path must not bypass a failed fallback');
+  assert.deepEqual(failures, ['sale']);
+});
+
+
+test('the in-memory rate-limit store has a hard cap for active keys', async () => {
+  const store = createMemoryRateLimitStore();
+  const input = (uid) => ({
+    uid,
+    scope: 'sale',
+    windowMs: 60_000,
+    max: 5,
+    now: 0,
+  });
+  for (let i = 0; i < 10_000; i += 1) {
+    assert.deepEqual(await store.consume(input(`owner-${i}`)), { ok: true });
+  }
+  await assert.rejects(
+    store.consume(input('owner-over-capacity')),
+    /Rate limit memory store capacity exceeded/
+  );
+  const afterWindow = { ...input('owner-after-expiry'), now: 60_000 };
+  assert.deepEqual(await store.consume(afterWindow), { ok: true }, 'expired keys free capacity');
+});
