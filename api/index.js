@@ -483,7 +483,7 @@ function createMemoryRateLimitStore() {
     async consume({ uid, scope, windowMs, max, now }) {
       const bucket = Math.floor(now / windowMs);
       const id3 = bucketId(uid, scope, bucket);
-      if (hits.size > 1e4) {
+      if (hits.size >= 1e4) {
         for (const [key, value] of hits) if (value.expiresAt <= now) hits.delete(key);
       }
       if (!hits.has(id3) && hits.size >= 1e4) {
