@@ -28,6 +28,35 @@ test('a quick sale created through the UI shows a WCAG-clean invoice sheet', asy
     timeout: 15_000,
   });
   expect(await scan(page), 'invoice sheet').toEqual([]);
+
+  // Receipts: an 80 mm roll prints only the receipt; WhatsApp opens with it typed in.
+  await page.evaluate(() => {
+    const w = window as unknown as { __opened: string[] };
+    w.__opened = [];
+    window.print = () => undefined;
+    window.open = ((url: string) => {
+      w.__opened.push(String(url));
+      return null;
+    }) as typeof window.open;
+  });
+  await page.getByLabel('Paper size').selectOption('80');
+  await page.getByRole('button', { name: 'Print', exact: true }).click();
+  await expect(page.locator('html')).toHaveClass(/printing-receipt/);
+  await page.emulateMedia({ media: 'print' });
+  const receipt = page.locator('.receipt-print-root');
+  await expect(receipt).toBeVisible();
+  await expect(receipt).toContainText('Property widget');
+  await expect(receipt).toContainText('Thank you for shopping with us.');
+  await expect(page.getByRole('heading', { name: /^INV-2026-\\d+$/ })).toBeHidden();
+  await page.emulateMedia({ media: 'screen' });
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await expect(page.locator('html')).not.toHaveClass(/printing-receipt/);
+  await expect(receipt).toBeHidden();
+  await page.getByRole('button', { name: 'WhatsApp', exact: true }).click();
+  const opened = await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened);
+  expect(opened).toHaveLength(1);
+  expect(opened[0]).toMatch(/^https:\\/\\/wa\\.me\\/\\?text=/);
+  expect(decodeURIComponent(opened[0].split('?text=')[1])).toContain('Property widget');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByRole('heading', { name: /^INV-2026-\d+$/ })).toBeHidden();
 
