@@ -58,6 +58,6 @@ The canonical repository later accumulated a separate, evidence-backed engineeri
 
 ## How to use this audit
 
-Use this document as the historical risk baseline when reviewing financial correctness. For current release status, use [PILOT_READINESS.md](PILOT_READINESS.md), [ROADmap](ROADMAP.md), and the exact-SHA CI evidence linked there. For current work on the fork integration, use [issue #74](https://github.com/FahadIbrahim93/Shonchoy/issues/74).
+Use this document as the historical risk baseline when reviewing financial correctness. For current release status, use [PILOT_READINESS.md](PILOT_READINESS.md), [roadmap](ROADMAP.md), and the exact-SHA CI evidence linked there. For current work on the fork integration, use [issue #74](https://github.com/FahadIbrahim93/Shonchoy/issues/74).
 
 **No merge, deployment, Firebase rules change, production-data operation, or real-shop pilot is authorized by this document.**
