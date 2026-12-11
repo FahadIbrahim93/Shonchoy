@@ -83,21 +83,34 @@ export function createRateLimiter(options: {
   store?: RateLimitStore;
   onStoreError?: RateLimitStoreErrorPolicy;
   onStoreFailure?: (error: unknown, meta: { uid: string; scope: string }) => void;
+  /** Per-instance fallback counter, especially important for fail-open money routes. */
+  localStore?: RateLimitStore;
 }) {
   const store = options.store ?? createMemoryRateLimitStore();
   const now = options.now ?? Date.now;
+  const localStore = options.localStore;
   const onStoreError = options.onStoreError ?? 'fail-closed';
   return (req: Request, res: Response, next: NextFunction) => {
     const uid = options.key(req);
     if (!uid) return next();
+    const input = {
+      uid,
+      scope: options.scope,
+      windowMs: options.windowMs,
+      max: options.max,
+      now: now(),
+    };
+    // The local counter protects this instance if the shared Firestore store
+    // fails open. It is not a replacement for the shared cross-instance limit.
+    if (localStore) {
+      void localStore.consume(input).then((decision) => {
+        if (decision.ok === false) {
+          res.setHeader('Retry-After', String(decision.retryAfterSec));
+        }
+      }).catch(() => undefined);
+    }
     store
-      .consume({
-        uid,
-        scope: options.scope,
-        windowMs: options.windowMs,
-        max: options.max,
-        now: now(),
-      })
+      .consume(input)
       .then((decision) => {
         if (decision.ok === false) {
           res.setHeader('Retry-After', String(decision.retryAfterSec));
