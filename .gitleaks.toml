@@ -35,3 +35,15 @@ paths = [
 ]
 regexTarget = "line"
 regexes = ['''^GEMINI_API_KEY=$''']
+
+# A made-up JWT (payload {"sub":"1234567890"}, no real signature) that the log
+# scrubbing test feeds in to prove tokens are removed. Only this exact value in
+# this test file is allowed.
+[[allowlists]]
+description = "Synthetic JWT in the log scrubbing test"
+targetRules = ["jwt"]
+paths = [
+  '''(^|/)tests/observability\.test\.mjs$''',
+]
+regexTarget = "secret"
+regexes = ['''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.abcdefghij$''']
