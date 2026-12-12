@@ -6,3 +6,4 @@ declare const __SHONCHOY_AUTH_EMULATOR_HOST__: string | undefined;
 declare const __SHONCHOY_STAGE_PROJECT_ID__: string | undefined;
 declare const __SHONCHOY_STAGE_DATABASE_ID__: string | undefined;
 declare const __SHONCHOY_STAGE_CLIENT_CONFIG__: string | undefined;
+declare const __SHONCHOY_RELEASE__: string | undefined;

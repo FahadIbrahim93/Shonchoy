@@ -44,7 +44,21 @@ try {
 
   const health = await fetch('http://127.0.0.1:' + port + '/api/health');
   assert.equal(health.status, 200);
-  assert.deepEqual(await health.json(), { ok: true });
+  const healthBody = await health.json();
+  assert.equal(healthBody.ok, true);
+  assert.equal(typeof healthBody.release, 'string');
+  assert.match(health.headers.get('x-request-id') ?? '', /^[A-Za-z0-9._:-]{8,128}$/);
+
+  const unknownApi = await fetch('http://127.0.0.1:' + port + '/api/v1/does-not-exist');
+  assert.equal(unknownApi.status, 404);
+  assert.match(unknownApi.headers.get('content-type') ?? '', /application\/json/);
+
+  const clientError = await fetch('http://127.0.0.1:' + port + '/api/v1/client-errors', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ kind: 'error', name: 'Error', message: 'smoke test error', url: '/' }),
+  });
+  assert.equal(clientError.status, 202);
 
   for (const route of ['/', '/invoices']) {
     const response = await fetch('http://127.0.0.1:' + port + route);
@@ -70,7 +84,7 @@ try {
   assert.equal(deniedLedger.status, 401);
 
   console.log(
-    'Production home, deep link, /api/health, security headers, restore auth and ledger auth passed.'
+    'Production home, deep link, /api/health, API 404, client error intake, security headers, restore auth and ledger auth passed.'
   );
 } finally {
   child.kill();

@@ -1,0 +1,89 @@
+name: Uptime check
+
+# Checks the live app every 10 minutes. When a check fails twice in a row it
+# opens a GitHub issue labelled "outage" (which notifies repo watchers by email
+# and on the GitHub app), and closes that issue once the app answers again.
+#
+# Turn it on by setting the repository variable SHONCHOY_UPTIME_BASE_URL
+# (Settings > Secrets and variables > Actions > Variables), for example
+# https://shonchoy.example.com. With the variable unset the job does nothing.
+# GitHub runs scheduled workflows only from the default branch.
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE_URL: ${{ vars.SHONCHOY_UPTIME_BASE_URL }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Skip when no URL is configured
+        if: ${{ env.BASE_URL == '' }}
+        run: echo "SHONCHOY_UPTIME_BASE_URL is not set; nothing to check."
+
+      - name: Check liveness, readiness and the app shell
+        id: probe
+        if: ${{ env.BASE_URL != '' }}
+        run: |
+          set -u
+          base="${BASE_URL%/}"
+          failures=()
+          check() {
+            local path="$1" expect="$2"
+            local status
+            for attempt in 1 2; do
+              status=$(curl -sS -o /tmp/body -w '%{http_code}' --max-time 15 "$base$path" || echo 000)
+              if [[ "$status" == "200" ]] && grep -q -- "$expect" /tmp/body; then
+                echo "ok   $path ($status)"
+                return 0
+              fi
+              sleep 20
+            done
+            echo "FAIL $path (HTTP $status)"
+            failures+=("$path returned HTTP $status")
+          }
+          check /api/health '"ok":true'
+          check /api/health/ready '"firestore":"ok"'
+          check / 'id="root"'
+          if (( ${#failures[@]} )); then
+            printf '%s\n' "${failures[@]}" > /tmp/failures
+            echo "down=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "down=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open or update the outage issue
+        if: ${{ steps.probe.outputs.down == 'true' }}
+        run: |
+          gh label create outage --color B60205 --description "Live app failed an uptime check" 2>/dev/null || true
+          existing=$(gh issue list --label outage --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)
+          details=$(cat /tmp/failures)
+          when=$(date -u +'%Y-%m-%d %H:%M UTC')
+          if [[ -n "$existing" ]]; then
+            gh issue comment "$existing" --body "Still failing at $when:"$'\n\n'"$details"
+          else
+            gh issue create --label outage --title "Shonchoy is down" \
+              --body "The uptime check failed twice in a row at $when."$'\n\n'"$details"$'\n\n'"Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"$'\n\n'"See docs/OBSERVABILITY.md for the response steps."
+          fi
+          exit 1
+
+      - name: Close the outage issue after recovery
+        if: ${{ steps.probe.outputs.down == 'false' }}
+        run: |
+          for n in $(gh issue list --label outage --state open --json number --jq '.[].number' 2>/dev/null || true); do
+            gh issue close "$n" --comment "Recovered: all uptime checks passed at $(date -u +'%Y-%m-%d %H:%M UTC')."
+          done
