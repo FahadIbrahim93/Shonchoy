@@ -2771,6 +2771,28 @@ function requireVerifiedOwner(req, res, next) {
   }
   return next();
 }
+function requireLegalConsent(store, version = LEGAL_VERSION) {
+  return async (req, res, next) => {
+    const uid = req.user?.uid;
+    try {
+      const record = await store.get(uid, version);
+      if (record) return next();
+      return res.status(403).json({
+        error: "Please read and accept the Terms of Service and Privacy Policy before continuing.",
+        code: "shonchoy/consent-required",
+        version
+      });
+    } catch (error) {
+      captureServerError(error, {
+        route: req.path,
+        status: 503,
+        requestId: req.requestId,
+        uid
+      });
+      return res.status(503).json({ error: "Could not reach the account service. Please try again.", code: "shonchoy/unavailable" });
+    }
+  };
+}
 function mountLegalRoutes(deps) {
   const { app: app2, requireAuth, limiter, store } = deps;
   const version = deps.version ?? LEGAL_VERSION;
@@ -2935,7 +2957,7 @@ function sendError(res, error) {
   });
 }
 function mountLedgerRoutes(deps) {
-  const { app: app2, requireAuth, store, limiters } = deps;
+  const { app: app2, requireAuth, store, limiters, requireConsent } = deps;
   const log = deps.log ?? createLedgerLogger();
   const wrap = (route, requestIdOf, handler) => async (req, res) => {
     const started = Date.now();
@@ -2975,9 +2997,10 @@ function mountLedgerRoutes(deps) {
     }
   };
   const gate = (limiter) => [requireAuth, requireVerifiedOwner2, limiter];
+  const writeGate = (limiter) => [...gate(limiter), requireConsent];
   app2.post(
     "/api/v1/ledger/sales",
-    ...gate(limiters.sale),
+    ...writeGate(limiters.sale),
     wrap(
       "/api/v1/ledger/sales",
       (req) => req.body?.requestId,
@@ -2989,7 +3012,7 @@ function mountLedgerRoutes(deps) {
   );
   app2.post(
     "/api/v1/ledger/payments",
-    ...gate(limiters.payment),
+    ...writeGate(limiters.payment),
     wrap(
       "/api/v1/ledger/payments",
       (req) => req.body?.transactionId,
@@ -3001,7 +3024,7 @@ function mountLedgerRoutes(deps) {
   );
   app2.post(
     "/api/v1/ledger/invoices/:id/cancel",
-    ...gate(limiters.correction),
+    ...writeGate(limiters.correction),
     wrap(
       "/api/v1/ledger/invoices/:id/cancel",
       (req) => req.body?.requestId,
@@ -3014,7 +3037,7 @@ function mountLedgerRoutes(deps) {
   );
   app2.post(
     "/api/v1/ledger/stock-adjustments",
-    ...gate(limiters.correction),
+    ...writeGate(limiters.correction),
     wrap(
       "/api/v1/ledger/stock-adjustments",
       (req) => req.body?.requestId,
@@ -3026,7 +3049,7 @@ function mountLedgerRoutes(deps) {
   );
   app2.post(
     "/api/v1/ledger/items",
-    ...gate(limiters.itemCreate),
+    ...writeGate(limiters.itemCreate),
     wrap(
       "/api/v1/ledger/items",
       (req) => req.body?.requestId,
@@ -3038,7 +3061,7 @@ function mountLedgerRoutes(deps) {
   );
   app2.post(
     "/api/v1/ledger/items/:id/archive",
-    ...gate(limiters.correction),
+    ...writeGate(limiters.correction),
     wrap(
       "/api/v1/ledger/items/:id/archive",
       (req) => req.body?.requestId,
@@ -3053,7 +3076,7 @@ function mountLedgerRoutes(deps) {
   );
   app2.post(
     "/api/v1/ledger/customers/:id/archive",
-    ...gate(limiters.correction),
+    ...writeGate(limiters.correction),
     wrap(
       "/api/v1/ledger/customers/:id/archive",
       (req) => req.body?.requestId,
@@ -3277,10 +3300,12 @@ async function createApp(options = {}) {
     express.json({ limit: "16kb", type: ["application/csp-report", "application/reports+json", "application/json"] }),
     cspReportIntake()
   );
+  const consentStore = options.consentStore ?? createFirestoreConsentStore(boot.database);
   app2.post(
     "/api/v1/restore",
     requireAuth,
     perOwner(10 * 6e4, 5, "restore", "fail-closed"),
+    requireLegalConsent(consentStore),
     express.json({ limit: "4mb" }),
     async (req, res) => {
       if (!req.user?.email_verified) {
@@ -3305,11 +3330,12 @@ async function createApp(options = {}) {
     app: app2,
     requireAuth,
     limiter: perOwner(6e4, 30, "legal", "fail-closed"),
-    store: options.consentStore ?? createFirestoreConsentStore(boot.database)
+    store: consentStore
   });
   mountLedgerRoutes({
     app: app2,
     requireAuth,
+    requireConsent: requireLegalConsent(consentStore),
     store: createAdminLedgerStore(boot.database),
     log: createLedgerLogger(),
     limiters: {

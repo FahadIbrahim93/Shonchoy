@@ -30,7 +30,12 @@ import {
 } from './httpGuards.ts';
 import { createAdminLedgerStore } from './ledger/adminStore.ts';
 import { createLedgerLogger } from './ledger/log.ts';
-import { createFirestoreConsentStore, mountLegalRoutes, type ConsentStore } from './legal.ts';
+import {
+  createFirestoreConsentStore,
+  mountLegalRoutes,
+  requireLegalConsent,
+  type ConsentStore,
+} from './legal.ts';
 import { mountLedgerRoutes } from './ledger/routes.ts';
 import {
   captureServerError,
@@ -302,10 +307,13 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Express
     cspReportIntake()
   );
 
+  const consentStore = options.consentStore ?? createFirestoreConsentStore(boot.database);
+
   app.post(
     '/api/v1/restore',
     requireAuth,
     perOwner(10 * 60_000, 5, 'restore', 'fail-closed'),
+    requireLegalConsent(consentStore),
     express.json({ limit: '4mb' }),
     async (req: AuthRequest, res) => {
       if (!req.user?.email_verified) {
@@ -334,12 +342,13 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Express
     app,
     requireAuth,
     limiter: perOwner(60_000, 30, 'legal', 'fail-closed'),
-    store: options.consentStore ?? createFirestoreConsentStore(boot.database),
+    store: consentStore,
   });
 
   mountLedgerRoutes({
     app,
     requireAuth,
+    requireConsent: requireLegalConsent(consentStore),
     store: createAdminLedgerStore(boot.database),
     log: createLedgerLogger(),
     limiters: {

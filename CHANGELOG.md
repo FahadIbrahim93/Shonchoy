@@ -5,7 +5,7 @@ All notable changes to Shonchoy are listed here, newest first, in the style of [
 ## [Unreleased]
 
 ### Added
-- Terms, privacy and consent (ported from the fork): `/privacy` and `/terms` in Bangla and English; a consent screen before the shop opens; each acceptance recorded once by the server per document version. Text stays marked as a draft until legal approval. See [legal](docs/LEGAL.md).
+- Terms, privacy and consent (ported from the fork): `/privacy` and `/terms` in Bangla and English; a consent screen before the shop opens; each acceptance recorded once by the server per document version. Every server write (ledger sales, payments, corrections, item writes and backup restore) is refused with `403 shonchoy/consent-required` until that record exists. Text stays marked as a draft until legal approval. See [legal](docs/LEGAL.md).
 - Security hardening (ported from the fork): CSP violation reports to `/api/v1/csp-reports`; platform-set client IP for the per-IP limits on the unauthenticated report endpoints; API region pinned to `bom1`. The per-instance rate-limit counter was already on `main` from #76 and is kept in its stricter form. CSP stays report-only until hosted sign-in is checked.
 - Observability (ported from the fork): server and browser error reporting with optional Sentry, request ids, readiness check and a scheduled uptime check. See [observability](docs/OBSERVABILITY.md).
 - Gate 5 Fahad-only copy-paste checklist ([GATE5_FAHAD_CHECKLIST.md](docs/GATE5_FAHAD_CHECKLIST.md)); tip-lag redeploy recipe on checklist (Preview `dbc71e3`, no `--prod`); `smoke:staging` accepts `STAGING_VERCEL_SHARE` for share-link sessions. C0 still green on deploy `c7cda17` / `dpl_44giZSih…`; **not** a Gate 5 pass.

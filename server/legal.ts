@@ -84,6 +84,37 @@ function requireVerifiedOwner(req: AuthRequest, res: Response, next: NextFunctio
 }
 
 /**
+ * Gate for the server write routes: the owner must have a record for the current
+ * legal version. A missing record answers 403 shonchoy/consent-required; a
+ * store that cannot answer fails closed with 503, because an unreadable record
+ * must not count as consent.
+ */
+export function requireLegalConsent(store: ConsentStore, version: string = LEGAL_VERSION): RequestHandler {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    const uid = (req as AuthRequest).user?.uid;
+    try {
+      const record = await store.get(uid!, version);
+      if (record) return next();
+      return res.status(403).json({
+        error: 'Please read and accept the Terms of Service and Privacy Policy before continuing.',
+        code: 'shonchoy/consent-required',
+        version,
+      });
+    } catch (error) {
+      captureServerError(error, {
+        route: req.path,
+        status: 503,
+        requestId: (req as Request & { requestId?: string }).requestId,
+        uid,
+      });
+      return res
+        .status(503)
+        .json({ error: 'Could not reach the account service. Please try again.', code: 'shonchoy/unavailable' });
+    }
+  };
+}
+
+/**
  * GET  /api/v1/legal/consent  → { version, accepted, acceptedAt }
  * POST /api/v1/legal/consent  { version, locale } → { version, accepted: true, acceptedAt }
  *

@@ -2,7 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { LEGAL_VERSION, initialLegalLocale, isLegalLocale } from '../domain/legal.ts';
-import { createMemoryConsentStore, mountLegalRoutes } from '../server/legal.ts';
+import {
+  createMemoryConsentStore,
+  mountLegalRoutes,
+  requireLegalConsent,
+} from '../server/legal.ts';
 import { createErrorReporter, resolveObservabilityConfig, setErrorReporter } from '../server/observability.ts';
 import { createConsentClient, consentCacheKey, gateStateAfterCheck } from '../services/legalConsent.ts';
 import { consentSummary, privacyPolicy, termsOfService } from '../components/legal/legalContent.ts';
@@ -16,7 +20,7 @@ async function listen(app) {
   return { base: `http://127.0.0.1:${port}`, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-function appWith(store, now = () => new Date('2026-12-11T06:00:00Z')) {
+function appWith(store, now = () => new Date('2026-12-11T06:00:00Z'), withWrite = false) {
   const app = express();
   app.use(express.json());
   // Synthetic auth: the bearer token is "<uid>" or "<uid>:unverified".
@@ -28,8 +32,60 @@ function appWith(store, now = () => new Date('2026-12-11T06:00:00Z')) {
     return next();
   };
   mountLegalRoutes({ app, requireAuth, limiter: (_req, _res, next) => next(), store, now });
+  if (withWrite) {
+    // Stands in for a ledger write route: auth, then consent, then the handler.
+    app.post('/write', requireAuth, requireLegalConsent(store), (_req, res) => res.json({ ok: true }));
+    app.get('/read', requireAuth, (_req, res) => res.json({ ok: true }));
+  }
   return app;
 }
+
+test('a write is refused until the owner accepted the current legal version', async () => {
+  const store = createMemoryConsentStore();
+  const srv = await listen(appWith(store, undefined, true));
+  const write = (token) =>
+    fetch(`${srv.base}/write`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: '{}',
+    });
+  try {
+    const refused = await write('owner-a');
+    assert.equal(refused.status, 403);
+    assert.deepEqual(await refused.json(), {
+      error: 'Please read and accept the Terms of Service and Privacy Policy before continuing.',
+      code: 'shonchoy/consent-required',
+      version: LEGAL_VERSION,
+    });
+    assert.equal((await fetch(`${srv.base}/read`, { headers: { authorization: 'Bearer owner-a' } })).status, 200);
+
+    await store.accept('owner-a', LEGAL_VERSION, 'en', new Date('2026-12-11T06:00:00Z'));
+    assert.equal((await write('owner-a')).status, 200);
+    assert.equal((await write('owner-b')).status, 403, 'acceptance is per owner');
+    // A record for an older version does not count once the documents change.
+    await store.accept('owner-b', 'older-version', 'en', new Date('2026-12-11T06:00:00Z'));
+    assert.equal((await write('owner-b')).status, 403);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('a write fails closed with 503 when the consent store cannot answer', async () => {
+  const srv = await listen(
+    appWith({ get: async () => { throw new Error('firestore down'); }, accept: async () => { throw new Error('firestore down'); } }, undefined, true)
+  );
+  try {
+    const res = await fetch(`${srv.base}/write`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer owner-a', 'content-type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(res.status, 503);
+    assert.equal((await res.json()).code, 'shonchoy/unavailable');
+  } finally {
+    await srv.close();
+  }
+});
 
 test('the API reports, records and repeats an acceptance for the current version only', async () => {
   const store = createMemoryConsentStore();
