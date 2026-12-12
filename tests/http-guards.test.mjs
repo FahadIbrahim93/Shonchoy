@@ -128,7 +128,6 @@ test('security headers: CSP is report-only unless enforcement is switched on', a
   assert.match(enforced['Content-Security-Policy'], /frame-ancestors 'none'/);
 });
 
-
 test('fail-open remains bounded by the per-instance counter when the shared store fails', async () => {
   const failures = [];
   const localStore = createMemoryRateLimitStore();
@@ -158,6 +157,40 @@ test('fail-open remains bounded by the per-instance counter when the shared stor
   assert.deepEqual(failures, ['sale', 'sale']);
 });
 
+test('a local store turns away a flood before the shared store is asked', async () => {
+  let sharedCalls = 0;
+  const shared = createMemoryRateLimitStore();
+  const counted = { consume: (input) => { sharedCalls += 1; return shared.consume(input); } };
+  const limit = createRateLimiter({
+    windowMs: 1000,
+    max: 2,
+    scope: 'sale',
+    now: () => 0,
+    store: counted,
+    localStore: createMemoryRateLimitStore(),
+    key: () => 'owner-1',
+  });
+  assert.equal((await run(limit, {})).passed, true);
+  assert.equal((await run(limit, {})).passed, true);
+  const third = await run(limit, {});
+  assert.equal(third.res.statusCode, 429);
+  assert.equal(third.res.headers['Retry-After'], '1');
+  assert.equal(sharedCalls, 2, 'the third request never reached the shared store');
+});
+
+test('fail-closed answers 503 when the shared store is down, even under the local limit', async () => {
+  const limit = createRateLimiter({
+    windowMs: 1000,
+    max: 3,
+    scope: 'export',
+    now: () => 0,
+    store: { consume: async () => { throw new Error('down'); } },
+    localStore: createMemoryRateLimitStore(),
+    key: () => 'owner-1',
+  });
+  const { res } = await run(limit, {});
+  assert.equal(res.statusCode, 503);
+});
 
 test('fallback store failure fails closed even when the shared-store policy is fail-open', async () => {
   let sharedCalls = 0;
@@ -193,7 +226,6 @@ test('fallback store failure fails closed even when the shared-store policy is f
   assert.deepEqual(failures, ['sale']);
 });
 
-
 test('the in-memory rate-limit store has a hard cap for active keys', async () => {
   const store = createMemoryRateLimitStore();
   const input = (uid) => ({
@@ -212,4 +244,14 @@ test('the in-memory rate-limit store has a hard cap for active keys', async () =
   );
   const afterWindow = { ...input('owner-after-expiry'), now: 60_000 };
   assert.deepEqual(await store.consume(afterWindow), { ok: true }, 'expired keys free capacity');
+});
+
+test('the content policy sends violation reports to the API', () => {
+  const headers = {};
+  securityHeaders({ production: true, enforceCsp: false })(
+    {},
+    { setHeader: (k, v) => { headers[k] = v; } },
+    () => {}
+  );
+  assert.match(headers['Content-Security-Policy-Report-Only'], /report-uri \/api\/v1\/csp-reports/);
 });

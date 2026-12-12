@@ -407,6 +407,25 @@ export function createIntakeLimiter(options: { windowMs: number; max: number; no
   };
 }
 
+/**
+ * Best-effort client address for per-IP limits. Vercel sets x-vercel-forwarded-for
+ * and x-real-ip itself; a caller-supplied x-forwarded-for is only used last
+ * because anyone can send one.
+ */
+export function clientIp(req: Request): string {
+  const header = (name: string) => {
+    const value = req.headers[name];
+    return (Array.isArray(value) ? value[0] : value)?.split(',')[0]?.trim();
+  };
+  return (
+    header('x-vercel-forwarded-for') ||
+    header('x-real-ip') ||
+    req.socket?.remoteAddress ||
+    header('x-forwarded-for') ||
+    'unknown'
+  ).slice(0, 64);
+}
+
 export function clientErrorIntake(options: {
   reporter?: () => ErrorReporter;
   allow?: (key: string) => boolean;
@@ -414,10 +433,7 @@ export function clientErrorIntake(options: {
   const reporter = options.reporter ?? getErrorReporter;
   const allow = options.allow ?? createIntakeLimiter({ windowMs: 60_000, max: 20 });
   return (req: Request, res: Response) => {
-    const key = String(req.headers['x-forwarded-for'] ?? req.socket?.remoteAddress ?? 'unknown')
-      .split(',')[0]
-      .trim();
-    if (!allow(key)) {
+    if (!allow(clientIp(req))) {
       return res.status(429).json({ error: 'Too many error reports.' });
     }
     const payload = parseClientErrorPayload(req.body);
@@ -458,4 +474,70 @@ export function installProcessHandlers(proc: NodeJS.Process = process): void {
       .captureException(error, { source: 'server', route: 'process:uncaughtException' })
       .finally(() => proc.exit(1));
   });
+}
+
+// ---------------------------------------------------------------------------
+// Content-Security-Policy violation reports
+// ---------------------------------------------------------------------------
+
+export type CspViolation = {
+  directive: string;
+  blocked: string;
+  page: string;
+  disposition: string;
+};
+
+function originOnly(value: unknown): string {
+  const text = String(value ?? '').slice(0, 300);
+  if (!text) return '';
+  if (/^(inline|eval|data|blob|self|wasm-eval|trusted-types-sink)$/i.test(text)) return text.toLowerCase();
+  try {
+    return new URL(text).origin;
+  } catch {
+    return scrubUrl(text).slice(0, 100);
+  }
+}
+
+/**
+ * Accept both report formats: the legacy `{ "csp-report": {...} }` body
+ * (report-uri) and the Reporting API array of `{ type: "csp-violation", body }`.
+ * Only the directive, the blocked origin and the page path are kept.
+ */
+export function parseCspReports(body: unknown): CspViolation[] {
+  const raw: Array<Record<string, unknown>> = [];
+  if (Array.isArray(body)) {
+    for (const entry of body.slice(0, 20)) {
+      if (entry && typeof entry === 'object' && (entry as { type?: unknown }).type === 'csp-violation') {
+        const b = (entry as { body?: unknown }).body;
+        if (b && typeof b === 'object') raw.push(b as Record<string, unknown>);
+      }
+    }
+  } else if (body && typeof body === 'object') {
+    const legacy = (body as Record<string, unknown>)['csp-report'];
+    if (legacy && typeof legacy === 'object') raw.push(legacy as Record<string, unknown>);
+  }
+  return raw
+    .map((r) => ({
+      directive: scrubText(r['effective-directive'] ?? r.effectiveDirective ?? r['violated-directive'] ?? '', 60),
+      blocked: originOnly(r['blocked-uri'] ?? r.blockedURL ?? ''),
+      page: scrubUrl(String(r['document-uri'] ?? r.documentURL ?? '').replace(/^https?:\/\/[^/]+/, '')),
+      disposition: scrubText(r.disposition ?? 'report', 10),
+    }))
+    .filter((v) => v.directive);
+}
+
+export function cspReportIntake(options: {
+  write?: (line: string) => void;
+  allow?: (key: string) => boolean;
+} = {}): RequestHandler {
+  const write = options.write ?? ((line: string) => console.warn(line));
+  const allow = options.allow ?? createIntakeLimiter({ windowMs: 60_000, max: 30 });
+  return (req: Request, res: Response) => {
+    if (allow(clientIp(req))) {
+      for (const violation of parseCspReports(req.body)) {
+        write(JSON.stringify({ type: 'shonchoy.csp', ...violation }));
+      }
+    }
+    return res.status(204).end();
+  };
 }

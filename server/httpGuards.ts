@@ -77,7 +77,8 @@ export type RateLimitStoreErrorPolicy = 'fail-open' | 'fail-closed';
 // used for local/unit paths only.
 //
 // onStoreError (default fail-closed): when the shared store throws, fail-closed
-// answers 503; fail-open logs and lets the request through (sale/payment/
+// answers 503; fail-open logs and lets the request through, still bounded by
+// localStore when one is given (sale/payment/
 // correction/item-create must not block the till on a limiter outage).
 export function createRateLimiter(options: {
   windowMs: number;
@@ -88,13 +89,25 @@ export function createRateLimiter(options: {
   store?: RateLimitStore;
   onStoreError?: RateLimitStoreErrorPolicy;
   onStoreFailure?: (error: unknown, meta: { uid: string; scope: string }) => void;
-  /** Per-instance fallback counter, especially important for fail-open money routes. */
+  /**
+   * Per-instance counter checked before the shared store. It turns away a flood
+   * on this instance without a database transaction, and on a fail-open route it
+   * is the limit that still applies while the shared store is down, so an outage
+   * never leaves money routes unlimited.
+   */
   localStore?: RateLimitStore;
 }) {
   const store = options.store ?? createMemoryRateLimitStore();
   const now = options.now ?? Date.now;
   const localStore = options.localStore;
   const onStoreError = options.onStoreError ?? 'fail-closed';
+  const reject = (res: Response, retryAfterSec: number) => {
+    res.setHeader('Retry-After', String(retryAfterSec));
+    return res.status(429).json({
+      error: 'Too many requests. Please wait and try again.',
+      code: 'shonchoy/rate-limited',
+    });
+  };
   return async (req: Request, res: Response, next: NextFunction) => {
     const uid = options.key(req);
     if (!uid) return next();
@@ -123,24 +136,12 @@ export function createRateLimiter(options: {
           code: 'shonchoy/rate-limit-unavailable',
         });
       }
-      if (localDecision.ok === false) {
-        res.setHeader('Retry-After', String(localDecision.retryAfterSec));
-        return res.status(429).json({
-          error: 'Too many requests. Please wait and try again.',
-          code: 'shonchoy/rate-limited',
-        });
-      }
+      if (localDecision.ok === false) return reject(res, localDecision.retryAfterSec);
     }
     store
       .consume(input)
       .then((decision) => {
-        if (decision.ok === false) {
-          res.setHeader('Retry-After', String(decision.retryAfterSec));
-          return res.status(429).json({
-            error: 'Too many requests. Please wait and try again.',
-            code: 'shonchoy/rate-limited',
-          });
-        }
+        if (decision.ok === false) return reject(res, decision.retryAfterSec);
         return next();
       })
       .catch((error: unknown) => {
@@ -149,6 +150,8 @@ export function createRateLimiter(options: {
             uid,
             scope: options.scope,
           });
+          // The local pre-check above already counted this request, so with a
+          // localStore the route stays limited per instance during the outage.
           return next();
         }
         if (onStoreError === 'fail-closed') {
@@ -193,6 +196,9 @@ const contentSecurityPolicy = [
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
+  // Violations are posted to the API and logged, so the report-only period
+  // produces evidence before enforcement is switched on.
+  'report-uri /api/v1/csp-reports',
 ].join('; ');
 
 // The policy ships in report-only mode: browsers log violations to the

@@ -681,6 +681,13 @@ function createRateLimiter(options) {
   const now = options.now ?? Date.now;
   const localStore = options.localStore;
   const onStoreError = options.onStoreError ?? "fail-closed";
+  const reject = (res, retryAfterSec) => {
+    res.setHeader("Retry-After", String(retryAfterSec));
+    return res.status(429).json({
+      error: "Too many requests. Please wait and try again.",
+      code: "shonchoy/rate-limited"
+    });
+  };
   return async (req, res, next) => {
     const uid = options.key(req);
     if (!uid) return next();
@@ -705,22 +712,10 @@ function createRateLimiter(options) {
           code: "shonchoy/rate-limit-unavailable"
         });
       }
-      if (localDecision.ok === false) {
-        res.setHeader("Retry-After", String(localDecision.retryAfterSec));
-        return res.status(429).json({
-          error: "Too many requests. Please wait and try again.",
-          code: "shonchoy/rate-limited"
-        });
-      }
+      if (localDecision.ok === false) return reject(res, localDecision.retryAfterSec);
     }
     store.consume(input).then((decision) => {
-      if (decision.ok === false) {
-        res.setHeader("Retry-After", String(decision.retryAfterSec));
-        return res.status(429).json({
-          error: "Too many requests. Please wait and try again.",
-          code: "shonchoy/rate-limited"
-        });
-      }
+      if (decision.ok === false) return reject(res, decision.retryAfterSec);
       return next();
     }).catch((error) => {
       if (onStoreError === "fail-open") {
@@ -763,7 +758,10 @@ var contentSecurityPolicy = [
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
-  "frame-ancestors 'none'"
+  "frame-ancestors 'none'",
+  // Violations are posted to the API and logged, so the report-only period
+  // produces evidence before enforcement is switched on.
+  "report-uri /api/v1/csp-reports"
 ].join("; ");
 function securityHeaders(options) {
   return (_req, res, next) => {
@@ -2720,12 +2718,18 @@ function createIntakeLimiter(options) {
     return true;
   };
 }
+function clientIp(req) {
+  const header = (name) => {
+    const value = req.headers[name];
+    return (Array.isArray(value) ? value[0] : value)?.split(",")[0]?.trim();
+  };
+  return (header("x-vercel-forwarded-for") || header("x-real-ip") || req.socket?.remoteAddress || header("x-forwarded-for") || "unknown").slice(0, 64);
+}
 function clientErrorIntake(options = {}) {
   const reporter = options.reporter ?? getErrorReporter;
   const allow = options.allow ?? createIntakeLimiter({ windowMs: 6e4, max: 20 });
   return (req, res) => {
-    const key = String(req.headers["x-forwarded-for"] ?? req.socket?.remoteAddress ?? "unknown").split(",")[0].trim();
-    if (!allow(key)) {
+    if (!allow(clientIp(req))) {
       return res.status(429).json({ error: "Too many error reports." });
     }
     const payload = parseClientErrorPayload(req.body);
@@ -2754,6 +2758,48 @@ function installProcessHandlers(proc = process) {
   proc.on("uncaughtException", (error) => {
     void getErrorReporter().captureException(error, { source: "server", route: "process:uncaughtException" }).finally(() => proc.exit(1));
   });
+}
+function originOnly(value) {
+  const text2 = String(value ?? "").slice(0, 300);
+  if (!text2) return "";
+  if (/^(inline|eval|data|blob|self|wasm-eval|trusted-types-sink)$/i.test(text2)) return text2.toLowerCase();
+  try {
+    return new URL(text2).origin;
+  } catch {
+    return scrubUrl(text2).slice(0, 100);
+  }
+}
+function parseCspReports(body) {
+  const raw = [];
+  if (Array.isArray(body)) {
+    for (const entry of body.slice(0, 20)) {
+      if (entry && typeof entry === "object" && entry.type === "csp-violation") {
+        const b = entry.body;
+        if (b && typeof b === "object") raw.push(b);
+      }
+    }
+  } else if (body && typeof body === "object") {
+    const legacy = body["csp-report"];
+    if (legacy && typeof legacy === "object") raw.push(legacy);
+  }
+  return raw.map((r) => ({
+    directive: scrubText(r["effective-directive"] ?? r.effectiveDirective ?? r["violated-directive"] ?? "", 60),
+    blocked: originOnly(r["blocked-uri"] ?? r.blockedURL ?? ""),
+    page: scrubUrl(String(r["document-uri"] ?? r.documentURL ?? "").replace(/^https?:\/\/[^/]+/, "")),
+    disposition: scrubText(r.disposition ?? "report", 10)
+  })).filter((v) => v.directive);
+}
+function cspReportIntake(options = {}) {
+  const write = options.write ?? ((line) => console.warn(line));
+  const allow = options.allow ?? createIntakeLimiter({ windowMs: 6e4, max: 30 });
+  return (req, res) => {
+    if (allow(clientIp(req))) {
+      for (const violation of parseCspReports(req.body)) {
+        write(JSON.stringify({ type: "shonchoy.csp", ...violation }));
+      }
+    }
+    return res.status(204).end();
+  };
 }
 
 // server/ledger/routes.ts
@@ -3137,6 +3183,11 @@ async function createApp(options = {}) {
     }
   });
   app2.post("/api/v1/client-errors", express.json({ limit: "16kb" }), clientErrorIntake());
+  app2.post(
+    "/api/v1/csp-reports",
+    express.json({ limit: "16kb", type: ["application/csp-report", "application/reports+json", "application/json"] }),
+    cspReportIntake()
+  );
   app2.post(
     "/api/v1/restore",
     requireAuth,
