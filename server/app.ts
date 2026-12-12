@@ -30,6 +30,12 @@ import {
 } from './httpGuards.ts';
 import { createAdminLedgerStore } from './ledger/adminStore.ts';
 import { createLedgerLogger } from './ledger/log.ts';
+import {
+  createFirestoreConsentStore,
+  mountLegalRoutes,
+  requireLegalConsent,
+  type ConsentStore,
+} from './legal.ts';
 import { mountLedgerRoutes } from './ledger/routes.ts';
 import {
   captureServerError,
@@ -59,6 +65,8 @@ export type CreateAppOptions = {
   serveSpa?: boolean;
   /** Override error tracking (tests). Defaults to stdout logs plus Sentry when SENTRY_DSN is set. */
   errorReporter?: ErrorReporter;
+  /** Override where legal acceptances are kept (tests). Defaults to Firestore. */
+  consentStore?: ConsentStore;
 };
 
 function sanitizeText(value: unknown, maxLen = 200): string {
@@ -299,10 +307,13 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Express
     cspReportIntake()
   );
 
+  const consentStore = options.consentStore ?? createFirestoreConsentStore(boot.database);
+
   app.post(
     '/api/v1/restore',
     requireAuth,
     perOwner(10 * 60_000, 5, 'restore', 'fail-closed'),
+    requireLegalConsent(consentStore),
     express.json({ limit: '4mb' }),
     async (req: AuthRequest, res) => {
       if (!req.user?.email_verified) {
@@ -327,9 +338,17 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Express
 
   app.use(express.json({ limit: '100kb' }));
 
+  mountLegalRoutes({
+    app,
+    requireAuth,
+    limiter: perOwner(60_000, 30, 'legal', 'fail-closed'),
+    store: consentStore,
+  });
+
   mountLedgerRoutes({
     app,
     requireAuth,
+    requireConsent: requireLegalConsent(consentStore),
     store: createAdminLedgerStore(boot.database),
     log: createLedgerLogger(),
     limiters: {

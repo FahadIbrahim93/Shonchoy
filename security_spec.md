@@ -27,4 +27,8 @@ This is a repository behavior summary, not a hosted security attestation. The [r
 - API functions run in Vercel's `bom1` (Mumbai) region to sit next to a Firestore database in `asia-south1`. If the production database is created elsewhere, change `regions` in `vercel.json` to match.
 - Dependabot opens grouped weekly update pull requests for npm packages and GitHub Actions (`.github/dependabot.yml`); each still has to pass the full CI before it is merged.
 
+## Terms acceptance
+
+- Owners must accept the current terms and privacy policy before the shop opens. The server records each acceptance once in `users/{uid}/legalConsents/{version}` with server time; clients can neither read nor write these records. See [legal](docs/LEGAL.md).
+
 Use the [hosted release runbook](docs/HOSTED_RELEASE.md) to verify staging identities, database targeting, enabled scopes, exact release artifacts and rollback. Report suspected exposures privately; do not publish data or reproduction material in an open issue.

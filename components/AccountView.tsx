@@ -1,3 +1,4 @@
+import { LEGAL_TEXT_IS_DRAFT } from '../domain/legal';
 import React, { useEffect, useState } from 'react';
 import {
   Building2,
@@ -947,26 +948,29 @@ export const AccountView: React.FC<AccountViewProps> = ({
         </div>
 
         <nav
-          aria-label="Legal drafts"
+          aria-label={locale === 'bn' ? 'আইনি কাগজ' : 'Legal'}
           className="mt-5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600"
-          lang="en"
         >
           <a
             href="/privacy"
             className="font-medium text-slate-700 underline-offset-2 hover:underline"
           >
-            Privacy Policy (draft)
+            {locale === 'bn' ? 'গোপনীয়তা নীতি' : 'Privacy Policy'}
           </a>
           <span aria-hidden="true">·</span>
           <a
             href="/terms"
             className="font-medium text-slate-700 underline-offset-2 hover:underline"
           >
-            Terms of Service (draft)
+            {locale === 'bn' ? 'ব্যবহারের শর্তাবলী' : 'Terms of Service'}
           </a>
-          <span className="basis-full text-slate-500">
-            Draft pages pending Fahad approval — not published legal finality.
-          </span>
+          {LEGAL_TEXT_IS_DRAFT && (
+            <span className="basis-full text-slate-500">
+              {locale === 'bn'
+                ? 'খসড়া, চূড়ান্ত আইনি অনুমোদনের অপেক্ষায়।'
+                : 'Drafts awaiting final legal approval.'}
+            </span>
+          )}
         </nav>
       </section>
     </div>

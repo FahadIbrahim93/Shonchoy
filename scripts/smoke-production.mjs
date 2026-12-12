@@ -90,8 +90,15 @@ try {
   });
   assert.equal(deniedLedger.status, 401);
 
+  const deniedConsent = await fetch('http://127.0.0.1:' + port + '/api/v1/legal/consent');
+  assert.equal(deniedConsent.status, 401);
+  for (const route of ['/privacy', '/terms']) {
+    const page = await fetch('http://127.0.0.1:' + port + route);
+    assert.equal(page.status, 200);
+  }
+
   console.log(
-    'Production home, deep link, /api/health, API 404, client error intake, security headers, restore auth and ledger auth passed.'
+    'Production home, deep link, /api/health, API 404, client error intake, security headers, restore, ledger and consent auth, and legal pages passed.'
   );
 } finally {
   child.kill();

@@ -9,6 +9,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { createApp } from '../server/app.ts';
 import { createMemoryRateLimitStore } from '../server/httpGuards.ts';
 import { dhakaDay } from '../services/dayEndReport.ts';
+import { LEGAL_VERSION } from '../domain/legal.ts';
 
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
@@ -150,6 +151,39 @@ test('Auth emulator tokens: valid sale, 401/403 cases, and cross-owner not-found
     body: JSON.stringify(saleBody),
   });
   assert.equal(unverifiedRes.status, 403);
+
+  // A verified owner who has not accepted the current legal version cannot write,
+  // and cannot restore a backup, but can still read reports.
+  const json = (token) => ({ 'content-type': 'application/json', authorization: `Bearer ${token}` });
+  const refused = await fetch(`${http.url}/api/v1/ledger/sales`, {
+    method: 'POST',
+    headers: json(ownerA.idToken),
+    body: JSON.stringify(saleBody),
+  });
+  assert.equal(refused.status, 403);
+  const refusedBody = await refused.json();
+  assert.equal(refusedBody.code, 'shonchoy/consent-required');
+  assert.equal(refusedBody.version, LEGAL_VERSION);
+  const refusedRestore = await fetch(`${http.url}/api/v1/restore`, {
+    method: 'POST',
+    headers: json(ownerA.idToken),
+    body: '{}',
+  });
+  assert.equal((await refusedRestore.json()).code, 'shonchoy/consent-required');
+  assert.equal(refusedRestore.status, 403);
+  const openRead = await fetch(`${http.url}/api/v1/ledger/reports/collections`, {
+    headers: { authorization: `Bearer ${ownerA.idToken}` },
+  });
+  assert.equal(openRead.status, 200);
+
+  for (const owner of [ownerA, ownerB]) {
+    const accepted = await fetch(`${http.url}/api/v1/legal/consent`, {
+      method: 'POST',
+      headers: json(owner.idToken),
+      body: JSON.stringify({ version: LEGAL_VERSION, locale: 'en' }),
+    });
+    assert.equal(accepted.status, 200, await accepted.text());
+  }
 
   const ok = await fetch(`${http.url}/api/v1/ledger/sales`, {
     method: 'POST',
