@@ -207,3 +207,68 @@ test('clients cannot create or mutate money docs; item quantity is immutable', a
     await admin.dispose();
   }
 });
+
+// B6: a client may create a live customer, but cannot create one already archived.
+test('customer create with archived or archivedAt is denied; normal create succeeds', async () => {
+  const uid = 'arch' + crypto.randomUUID().replace(/-/g, '');
+  const app = initializeApp({ projectId, apiKey: 'demo', appId: 'demo' }, uid);
+  const db = getFirestore(app);
+  connectFirestoreEmulator(db, '127.0.0.1', Number(host.split(':')[1]), {
+    mockUserToken: { sub: uid, email_verified: true },
+  });
+  const customer = (name) => ({
+    ownerId: uid,
+    name,
+    phone: '01700000123',
+    email: '',
+    currentAddress: 'Synthetic address',
+    addressHistory: [],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  try {
+    await setDoc(doc(db, 'customers', 'cust-live'), customer('Live customer'));
+
+    await assert.rejects(
+      setDoc(doc(db, 'customers', 'cust-archived-true'), {
+        ...customer('Archived on create'),
+        archived: true,
+      }),
+      denied
+    );
+    await assert.rejects(
+      setDoc(doc(db, 'customers', 'cust-archived-false'), {
+        ...customer('Archived flag false on create'),
+        archived: false,
+      }),
+      denied
+    );
+    await assert.rejects(
+      setDoc(doc(db, 'customers', 'cust-archived-at'), {
+        ...customer('ArchivedAt on create'),
+        archivedAt: serverTimestamp(),
+      }),
+      denied
+    );
+    await assert.rejects(
+      setDoc(doc(db, 'customers', 'cust-archived-both'), {
+        ...customer('Archived and archivedAt on create'),
+        archived: true,
+        archivedAt: serverTimestamp(),
+      }),
+      denied
+    );
+
+    // Update-to-archive stays closed for clients, as before this change.
+    await assert.rejects(
+      updateDoc(doc(db, 'customers', 'cust-live'), {
+        archived: true,
+        updatedAt: serverTimestamp(),
+      }),
+      denied
+    );
+  } finally {
+    await terminate(db);
+    await deleteApp(app);
+  }
+});

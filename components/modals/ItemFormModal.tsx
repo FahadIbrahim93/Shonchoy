@@ -10,6 +10,7 @@ import type {
   Locale,
 } from '../../types';
 import { TRANSLATIONS } from '../../i18n';
+import { errorMessage } from '../../services/ledgerErrors';
 
 
 
@@ -30,6 +31,8 @@ interface ItemFormModalProps {
     quantity: number;
     price: number;
     lowStockThreshold: number;
+    /** Quantity shown when the edit form opened (stock-count compare-and-set). */
+    openedQuantity?: number;
   }) => Promise<void>;
 }
 
@@ -47,6 +50,12 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
   const [price, setPrice] = useState(editingItem?.price ?? 500);
   const [lowStockThreshold, setLowStockThreshold] = useState(
     editingItem?.lowStockThreshold ?? 10
+  );
+  // Captured once, when the form opens. The live items listener may update
+  // the stored quantity while the form is open; that must not become the
+  // expected value, or a count could silently overwrite a sale.
+  const [openedQuantity] = useState<number | undefined>(() =>
+    editingItem ? Number(editingItem.quantity) : undefined
   );
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -67,10 +76,11 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
         quantity: Math.max(0, Number(quantity)),
         price: Math.max(0.01, Number(price)),
         lowStockThreshold: Math.max(1, Number(lowStockThreshold)),
+        openedQuantity,
       });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.failedSaveItem);
+      setError(errorMessage(err, locale, t.failedSaveItem));
     } finally {
       setSubmitting(false);
     }
