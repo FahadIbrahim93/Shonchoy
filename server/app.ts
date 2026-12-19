@@ -30,6 +30,7 @@ import {
 } from './httpGuards.ts';
 import { createAdminLedgerStore } from './ledger/adminStore.ts';
 import { createLedgerLogger } from './ledger/log.ts';
+import { safeErrorLabel } from './safeLog.ts';
 import { mountLedgerRoutes } from './ledger/routes.ts';
 
 export type AuthRequest = Request & {
@@ -321,7 +322,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Express
         });
         return res.json({ answer: response.text ?? '' });
       } catch (err) {
-        console.error('Gemini assistant error:', err);
+        console.error(`Gemini assistant error (${safeErrorLabel(err)}).`);
         return res.status(502).json({
           error: 'Unable to generate AI insights right now. Please try again shortly.',
         });

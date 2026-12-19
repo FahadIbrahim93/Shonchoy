@@ -1,3 +1,4 @@
+import { hashOwnerId } from './safeLog.ts';
 import type { NextFunction, Request, Response } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
 
@@ -171,7 +172,7 @@ function defaultRateLimitFailureLog(
     JSON.stringify({
       type: 'ratelimit-unavailable',
       scope: meta.scope,
-      uid: meta.uid,
+      uidHash: hashOwnerId(meta.uid),
     })
   );
 }

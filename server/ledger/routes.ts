@@ -3,6 +3,7 @@ import { ZodError } from 'zod';
 import { CustomerMatchError } from '../../services/customerMatch.ts';
 import { buildDayEndReport } from '../../services/dayEndReport.ts';
 import { LedgerError, isLedgerError } from './errors.ts';
+import { safeErrorLabel } from '../safeLog.ts';
 import {
   createLedgerLogger,
   outcomeForStatus,
@@ -75,7 +76,7 @@ function sendError(res: Response, error: unknown): Response {
       details: error.details,
     });
   }
-  console.error('Ledger route failed:', error);
+  console.error(`Ledger route failed (${safeErrorLabel(error)}).`);
   return res.status(500).json({
     error: 'The ledger request could not be completed.',
     code: 'shonchoy/invalid-request',
