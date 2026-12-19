@@ -8,7 +8,8 @@ import { join, resolve } from 'node:path';
 // Offline --file mode of scripts/check-invariants. Synthetic backup only.
 const root = resolve(import.meta.dirname, '..');
 const script = join(root, 'scripts', 'check-invariants.ts');
-const tsx = join(root, 'node_modules', '.bin', 'tsx');
+// Run tsx through node so Windows works too (the .bin/tsx shim is a .cmd there).
+const tsxCli = join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs');
 const dir = mkdtempSync(join(tmpdir(), 'shonchoy-invariants-file-'));
 const date = '2026-12-01T04:00:00.000Z';
 
@@ -55,7 +56,7 @@ function runOffline(args) {
     'FIRESTORE_EMULATOR_HOST', 'FIREBASE_AUTH_EMULATOR_HOST', 'GCLOUD_PROJECT',
     'GOOGLE_CLOUD_PROJECT', 'GOOGLE_APPLICATION_CREDENTIALS', 'FIREBASE_CONFIG',
   ]) delete env[key];
-  return spawnSync(tsx, [script, ...args], { cwd: root, env, encoding: 'utf8', timeout: 60_000 });
+  return spawnSync(process.execPath, [tsxCli, script, ...args], { cwd: root, env, encoding: 'utf8', timeout: 60_000 });
 }
 
 test('--file passes a consistent synthetic backup with no emulator and no project', () => {
