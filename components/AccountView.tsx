@@ -24,6 +24,7 @@ import type {
   UserBusinessProfile,
 } from '../types';
 import { TRANSLATIONS } from '../i18n';
+import { DEFAULT_VAT_RATE } from '../domain/invoiceMath.ts';
 import { ACCENT_THEMES, getAccentTheme } from '../services/theme';
 import {
   SHONCHOY_SUBSCRIPTION_RECEIVE_NUMBER,
@@ -114,7 +115,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
     profile?.invoicePrefix || 'INV-2026'
   );
   const [defaultVatRate, setDefaultVatRate] = useState(
-    profile?.defaultVatRate ?? 5
+    profile?.defaultVatRate ?? DEFAULT_VAT_RATE
   );
   const [taxLabel, setTaxLabel] = useState(profile?.taxLabel || 'VAT');
   const [paymentTermsDays, setPaymentTermsDays] = useState(
