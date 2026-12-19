@@ -235,6 +235,14 @@ export function handleFirestoreError(
     operationType,
     path,
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  // Log only the operation and a safe code. errInfo carries the owner uid,
+  // email and document path, so it must not be written to the console.
+  const code =
+    error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string'
+      ? (error as { code: string }).code
+      : error instanceof Error
+        ? error.name
+        : 'unknown';
+  console.error('Firestore Error:', JSON.stringify({ operationType, code }));
   throw new Error(JSON.stringify(errInfo));
 }

@@ -1,3 +1,4 @@
+import { hashOwnerId } from '../safeLog.ts';
 export type LedgerLogOutcome =
   | 'ok'
   | 'replay'
@@ -19,7 +20,7 @@ export type LedgerLogEvent = {
 
 export type LedgerLogger = (event: LedgerLogEvent) => void;
 
-/** Structured ledger request log. Never include customer PII or tokens. */
+/** Structured ledger request log. Never include raw owner uids, customer PII or tokens. */
 export function createLedgerLogger(
   write: (line: string) => void = (line) => console.info(line)
 ): LedgerLogger {
@@ -28,7 +29,7 @@ export function createLedgerLogger(
       JSON.stringify({
         type: 'shonchoy.ledger',
         route: event.route,
-        uid: event.uid ?? null,
+        uidHash: hashOwnerId(event.uid),
         requestId: event.requestId ?? null,
         outcome: event.outcome,
         ms: Math.max(0, Math.round(event.ms)),

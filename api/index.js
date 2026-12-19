@@ -628,6 +628,25 @@ async function restoreLedger(db, uid, raw) {
   });
 }
 
+// server/safeLog.ts
+import { createHash as createHash2 } from "node:crypto";
+function hashOwnerId(uid) {
+  if (!uid) return null;
+  return createHash2("sha256").update(`shonchoy-log:${uid}`).digest("hex").slice(0, 16);
+}
+var SAFE_LABEL = /^[A-Za-z0-9][A-Za-z0-9/_.:-]{0,79}$/;
+function safeErrorLabel(error) {
+  if (error && typeof error === "object") {
+    const code = error.code;
+    if (typeof code === "string" && SAFE_LABEL.test(code)) return code;
+    if (typeof code === "number" && Number.isFinite(code)) return String(code);
+    const name = error.name;
+    if (typeof name === "string" && SAFE_LABEL.test(name)) return name;
+    return "unknown";
+  }
+  return typeof error;
+}
+
 // server/httpGuards.ts
 function bucketId(uid, scope, bucket) {
   const raw = `${uid}_${scope}_${bucket}`;
@@ -778,7 +797,7 @@ function defaultRateLimitFailureLog(_error, meta) {
     JSON.stringify({
       type: "ratelimit-unavailable",
       scope: meta.scope,
-      uid: meta.uid
+      uidHash: hashOwnerId(meta.uid)
     })
   );
 }
@@ -822,9 +841,9 @@ import {
 } from "firebase-admin/firestore";
 
 // domain/ledgerKeys.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 function sha256Hex(value) {
-  return createHash2("sha256").update(value, "utf8").digest("hex");
+  return createHash3("sha256").update(value, "utf8").digest("hex");
 }
 function invoiceRequestKey(requestId2) {
   return sha256Hex(requestId2.trim().slice(0, 128));
@@ -1073,7 +1092,7 @@ import {
 } from "firebase-admin/firestore";
 
 // server/ledger/recordHelpers.ts
-import { createHash as createHash3, randomUUID } from "node:crypto";
+import { createHash as createHash4, randomUUID } from "node:crypto";
 var INVOICE_SEQUENCE_BASE = 1e3;
 var INVOICE_SEQUENCE_MAX = 1e7;
 var CREDIT_NOTE_SEQUENCE_BASE = 1e3;
@@ -1081,7 +1100,7 @@ function makeId(prefix) {
   return `${prefix}-${randomUUID()}`;
 }
 function fingerprint(parts2) {
-  return createHash3("sha256").update(JSON.stringify(parts2)).digest("hex");
+  return createHash4("sha256").update(JSON.stringify(parts2)).digest("hex");
 }
 function sanitizeInvoicePrefix(value) {
   const cleaned = String(value || "").trim().replace(/\s+/g, "-").slice(0, 24);
@@ -2394,7 +2413,7 @@ function createLedgerLogger(write = (line) => console.info(line)) {
       JSON.stringify({
         type: "shonchoy.ledger",
         route: event.route,
-        uid: event.uid ?? null,
+        uidHash: hashOwnerId(event.uid),
         requestId: event.requestId ?? null,
         outcome: event.outcome,
         ms: Math.max(0, Math.round(event.ms)),
@@ -2529,7 +2548,7 @@ function sendError(res, error) {
       details: error.details
     });
   }
-  console.error("Ledger route failed:", error);
+  console.error(`Ledger route failed (${safeErrorLabel(error)}).`);
   return res.status(500).json({
     error: "The ledger request could not be completed.",
     code: "shonchoy/invalid-request"
@@ -2912,7 +2931,7 @@ ${cleanQuestion}`,
         });
         return res.json({ answer: response.text ?? "" });
       } catch (err) {
-        console.error("Gemini assistant error:", err);
+        console.error(`Gemini assistant error (${safeErrorLabel(err)}).`);
         return res.status(502).json({
           error: "Unable to generate AI insights right now. Please try again shortly."
         });
