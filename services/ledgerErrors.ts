@@ -34,8 +34,12 @@ const MESSAGES: Record<string, { en: Message; bn: Message }> = {
     bn: () => 'এই বিক্রির জন্য পর্যাপ্ত স্টক নেই।',
   },
   'shonchoy/stock-conflict': {
-    en: () => 'Stock changed since this count. Refresh and try again.',
-    bn: () => 'এই গণনার পর স্টক বদলে গেছে। রিফ্রেশ করে আবার চেষ্টা করুন।',
+    en: () => 'Stock changed since you opened this item (a sale or another change was saved). Nothing was changed. Close this form, check the current stock and count again.',
+    bn: () => 'আপনি এই পণ্যটি খোলার পর স্টক বদলে গেছে (একটি বিক্রি বা অন্য কোনো পরিবর্তন সেভ হয়েছে)। কিছুই বদলানো হয়নি। এই ফর্ম বন্ধ করে বর্তমান স্টক দেখুন এবং আবার গণনা করুন।',
+  },
+  'shonchoy/stock-count-missing-opened': {
+    en: () => 'The stock count is missing the quantity shown when this item was opened. Nothing was changed. Close and reopen the item, then count again.',
+    bn: () => 'এই পণ্যটি খোলার সময় দেখানো স্টকের পরিমাণ পাওয়া যায়নি। কিছুই বদলানো হয়নি। পণ্যটি বন্ধ করে আবার খুলুন, তারপর আবার গণনা করুন।',
   },
   'shonchoy/server-unavailable': {
     en: () => "Couldn't confirm the request. Retry is safe, or check the list first.",
