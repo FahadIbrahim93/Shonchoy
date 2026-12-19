@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { signIn, skipOnboarding } from './session';
 
-test('cancelling an invoice from the list reaches the cancelled state without an error', async ({
+// A2: cancelling an invoice opens a confirmation dialog. Nothing is cancelled
+// until the owner types a reason, chooses the refund method and confirms.
+test('cancelling an invoice asks for confirmation, a reason and the refund method', async ({
   page,
 }) => {
   await signIn(page);
@@ -32,10 +34,40 @@ test('cancelling an invoice from the list reaches the cancelled state without an
   await page.getByRole('button', { name: 'Invoices', exact: true }).click();
   const row = page.getByRole('row').filter({ hasText: '৳321' });
   await expect(row).toHaveCount(1);
-  await row.getByTitle('Cancel').click();
+  const cancelButton = row.getByRole('button', { name: /^Cancel invoice INV-/ });
+  const dialog = page.getByTestId('cancel-invoice-dialog');
+
+  // The click only opens the dialog; the invoice is still active.
+  await cancelButton.click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: /^Cancel invoice INV-/ })).toBeVisible();
+  await expect(dialog.getByRole('radio')).toHaveCount(3);
+  for (const radio of await dialog.getByRole('radio').all()) {
+    await expect(radio).not.toBeChecked();
+  }
+
+  // "Keep invoice" closes the dialog without cancelling.
+  await dialog.locator('button:not([aria-label])', { hasText: 'Keep invoice' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(cancelButton).toHaveCount(1);
+
+  // Confirm without a reason or refund method is blocked inside the dialog.
+  await cancelButton.click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel invoice', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('at least 3 characters');
+  await dialog.getByLabel('Reason (at least 3 characters)').fill('Customer returned the goods');
+  await dialog.getByRole('button', { name: 'Cancel invoice', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('refund method');
+  await expect(dialog).toBeVisible();
+
+  // Only the explicit confirm, with reason and chosen refund method, cancels.
+  await dialog.getByRole('radio', { name: 'Cash' }).check();
+  await dialog.getByRole('button', { name: 'Cancel invoice', exact: true }).click();
+  await expect(dialog).toHaveCount(0, { timeout: 15_000 });
 
   // The row moves to the cancelled status and the action disappears.
-  await expect(row.getByTitle('Cancel')).toHaveCount(0, { timeout: 15_000 });
+  await expect(cancelButton).toHaveCount(0, { timeout: 15_000 });
   await expect(row.getByText('Cancel', { exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
