@@ -30,6 +30,7 @@ import {
   subscriptionPayInstructions,
 } from '../services/subscriptionBilling';
 import { isWorkspaceScreensEnabled } from '../services/workspaceLaunch';
+import { buildFullBackup } from '../services/backupExport';
 
 const BUSINESS_TYPES: BusinessType[] = [
   'Retail',
@@ -85,11 +86,7 @@ interface AccountViewProps {
 export const AccountView: React.FC<AccountViewProps> = ({
   locale,
   profile,
-  items,
-  customers,
-  invoices,
   payments,
-  creditNotes = [],
   onUpdateProfile,
   onOpenWorkspace,
   onSignOut,
@@ -322,35 +319,36 @@ export const AccountView: React.FC<AccountViewProps> = ({
     }
   };
 
-  const handleExportBackup = () => {
-    const payload = {
-      version: 2 as const,
-      exportedAt: new Date().toISOString(),
-      businessProfile: profile,
-      summary: {
-        itemsCount: items.length,
-        customersCount: customers.length,
-        invoicesCount: invoices.length,
-        paymentsCount: payments.length,
-        creditNotesCount: creditNotes.length,
-      },
-      items,
-      customers,
-      invoices,
-      payments,
-      creditNotes,
-    };
+  const [exporting, setExporting] = useState(false);
 
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: 'application/json;charset=utf-8;',
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    const dateStamp = new Date().toISOString().slice(0, 10);
-    link.download = `shonchoy-backup-${dateStamp}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
+  // B1: read the whole ledger from the server. The props above are the live
+  // listener window (latest 400 invoices/payments/credit notes plus open
+  // invoices), so a backup built from them can silently miss older records.
+  const handleExportBackup = async () => {
+    if (!profile?.uid || exporting) return;
+    setError('');
+    setExporting(true);
+    try {
+      const payload = await buildFullBackup(profile.uid, profile);
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: 'application/json;charset=utf-8;',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      link.download = `shonchoy-backup-${dateStamp}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setError(
+        locale === 'bn'
+          ? 'সম্পূর্ণ ব্যাকআপ তৈরি করা যায়নি। কিছুই নামানো হয়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।'
+          : 'The full backup could not be read. Nothing was downloaded. Check your connection and try again.'
+      );
+    } finally {
+      setExporting(false);
+    }
   };
 
   return (
@@ -932,6 +930,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
           <button
             type="button"
             onClick={handleExportBackup}
+            disabled={exporting || !profile?.uid}
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50"
           >
             <Download size={14} /> {t.exportBackup}

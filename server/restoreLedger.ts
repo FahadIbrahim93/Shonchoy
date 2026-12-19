@@ -58,13 +58,82 @@ const creditNote = z.object({
 });
 const backup = z.object({
   // v1 backups omit version; v2 carries credit notes and opening movements.
-  version: z.union([z.literal(1), z.literal(2)]).optional().default(1),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional().default(1),
+  // Version 3 exports read the whole ledger from the server and say so.
+  complete: z.boolean().optional(),
+  // Optional so older backups still parse; checked against the rows when present.
+  summary: z.object({
+    itemsCount: z.int().min(0).optional(),
+    customersCount: z.int().min(0).optional(),
+    invoicesCount: z.int().min(0).optional(),
+    paymentsCount: z.int().min(0).optional(),
+    creditNotesCount: z.int().min(0).optional(),
+  }).optional(),
   businessProfile: z.object({ uid: id }), exportedAt: date, items: z.array(item),
   customers: z.array(customer), invoices: z.array(invoice), payments: z.array(payment),
   creditNotes: z.array(creditNote).optional().default([]),
 });
 
 export class RestoreConflict extends Error {}
+
+/**
+ * Live listener windows in services/firestoreStore.ts. Older Account-screen
+ * backups were built from that window, and their summary counted the same
+ * window, so a truncated file looks internally consistent. Without the
+ * version 3 complete marker, a windowed collection at or above its window
+ * size may be truncated and is refused.
+ */
+export const LEGACY_INVOICE_WINDOW = 400;
+export const LEGACY_HISTORY_WINDOW = 400;
+
+const SUMMARY_COLLECTIONS = [
+  ['itemsCount', 'items'],
+  ['customersCount', 'customers'],
+  ['invoicesCount', 'invoices'],
+  ['paymentsCount', 'payments'],
+  ['creditNotesCount', 'creditNotes'],
+] as const;
+
+function assertBackupComplete(data: ParsedBackup): void {
+  const marked = data.version === 3 && data.complete === true;
+  if (data.version === 3 && !marked) {
+    throw new RestoreConflict('This backup is not marked as a complete export. No records were restored. Download a new full backup from the Account screen.');
+  }
+  if (data.complete === true && data.version !== 3) {
+    throw new RestoreConflict('This backup claims to be complete but is not a full-export file. No records were restored.');
+  }
+  if (marked && !data.summary) {
+    throw new RestoreConflict('This full backup is missing its summary counts. No records were restored.');
+  }
+  if (data.summary) {
+    for (const [key, name] of SUMMARY_COLLECTIONS) {
+      const expected = data.summary[key];
+      if (expected !== undefined && expected !== data[name].length) {
+        throw new RestoreConflict(`This backup is incomplete: its summary lists ${expected} ${name} but the file contains ${data[name].length}. No records were restored.`);
+      }
+    }
+    if (marked) {
+      for (const [key, name] of SUMMARY_COLLECTIONS) {
+        if (data.summary[key] === undefined) {
+          throw new RestoreConflict(`This full backup is missing its ${name} count. No records were restored.`);
+        }
+      }
+    }
+  }
+  if (marked) return;
+  // Legacy backups (v1/v2) came from the listener window. The invoice list
+  // merged the latest 400 with up to 200 older open invoices.
+  const invoiceWindowReached = data.invoices.length >= LEGACY_INVOICE_WINDOW;
+  if (
+    invoiceWindowReached ||
+    data.payments.length >= LEGACY_HISTORY_WINDOW ||
+    data.creditNotes.length >= LEGACY_HISTORY_WINDOW
+  ) {
+    throw new RestoreConflict(
+      'This older backup may be missing older records, because it was made from the recent history shown on screen. No records were restored. Download a new full backup from the Account screen.'
+    );
+  }
+}
 
 type ParsedBackup = z.infer<typeof backup>;
 
@@ -212,6 +281,7 @@ export async function restoreLedger(db: Firestore, uid: string, raw: unknown) {
   }
   const data = parsed.data;
   if (data.businessProfile.uid !== uid) throw new RestoreConflict('Choose a backup belonging to this shop.');
+  assertBackupComplete(data);
   validateBackupIntegrity(data);
   const writes: { path: string; fields: Record<string, unknown> }[] = [];
   const add = (collection: string, row: {id: string}, extra: object = {}) => {
