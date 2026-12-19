@@ -41,6 +41,7 @@ regexes = ['''^GEMINI_API_KEY=$''']
 # this test file is allowed.
 [[allowlists]]
 description = "Synthetic JWT in the log scrubbing test"
+condition = "AND"
 targetRules = ["jwt"]
 paths = [
   '''(^|/)tests/observability\.test\.mjs$''',
