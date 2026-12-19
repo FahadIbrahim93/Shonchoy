@@ -25,8 +25,8 @@ const COPY = {
     bn: 'আপনার সেশনের মেয়াদ শেষ। আবার সাইন ইন করে ফেরানোর চেষ্টা করুন।',
   },
   network: {
-    en: 'Restore could not reach the server. Nothing was changed; try again.',
-    bn: 'সার্ভারে পৌঁছানো যায়নি। কিছুই বদলায়নি; আবার চেষ্টা করুন।',
+    en: 'Restore could not reach the server. Check the ledger before trying again.',
+    bn: 'সার্ভারে পৌঁছানো যায়নি। আবার চেষ্টা করার আগে হিসাব দেখে নিন।',
   },
   restored: {
     en: 'Ledger restored from backup.',
@@ -39,6 +39,50 @@ const COPY = {
   failed: {
     en: 'Restore failed.',
     bn: 'ফেরানো যায়নি।',
+  },
+  wrongShop: {
+    en: 'Choose a backup belonging to this shop.',
+    bn: 'এই দোকানের ব্যাকআপ বেছে নিন।',
+  },
+  notEmpty: {
+    en: 'Full restore requires an empty shop ledger.',
+    bn: 'সম্পূর্ণ ফেরানোর জন্য দোকানের হিসাব খালি থাকতে হবে।',
+  },
+  unverified: {
+    en: 'A verified owner account is required.',
+    bn: 'যাচাই করা মালিক অ্যাকাউন্ট লাগবে।',
+  },
+  invalidBackup: {
+    en: 'This backup is not valid. Choose a Shonchoy JSON backup.',
+    bn: 'এই ব্যাকআপটি বৈধ নয়। একটি সঞ্চয় JSON ব্যাকআপ বেছে নিন।',
+  },
+  needsReview: {
+    en: 'This backup contains payments that need review. No records were restored.',
+    bn: 'এই ব্যাকআপে এমন রসিদ আছে যেগুলো যাচাই করা দরকার। কোনো রেকর্ড ফেরানো হয়নি।',
+  },
+  duplicate: {
+    en: 'This backup contains duplicate or empty records.',
+    bn: 'এই ব্যাকআপে একই রেকর্ড একাধিকবার আছে, অথবা কোনো রেকর্ড খালি।',
+  },
+  invalidContents: {
+    en: 'This backup failed the server checks. No records were restored.',
+    bn: 'এই ব্যাকআপ সার্ভারের যাচাইয়ে উত্তীর্ণ হয়নি। কোনো রেকর্ড ফেরানো হয়নি।',
+  },
+  tooManyWrites: {
+    en: 'This backup is too large to restore in one step.',
+    bn: 'এই ব্যাকআপ এক ধাপে ফেরানোর জন্য খুব বড়।',
+  },
+  paymentKey: {
+    en: 'A payment retry key conflicts with this backup.',
+    bn: 'একটি রসিদের পুনরায় চেষ্টার তথ্য এই ব্যাকআপের সঙ্গে মেলে না।',
+  },
+  commitFailed: {
+    en: 'Restore could not commit. Check the ledger before trying again.',
+    bn: 'ফেরানো সম্পন্ন হয়নি। আবার চেষ্টা করার আগে হিসাব দেখে নিন।',
+  },
+  rateLimited: {
+    en: 'Too many restore attempts. Please wait and try again.',
+    bn: 'ফেরানোর চেষ্টা অনেকবার হয়েছে। কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।',
   },
 } as const;
 
@@ -88,6 +132,46 @@ export function restoreConfirmText(payload: Record<string, unknown>, locale: Res
     : `This backup contains ${c.items} items, ${c.customers} customers, ${c.invoices} invoices and ${c.payments} receipts. A full restore only works in the empty shop of the same account; the server checks this. Existing records are not deleted or overwritten. Continue?`;
 }
 
+
+/** Known server rejections, matched on the English text the restore route returns. */
+function rejectionKey(error: string, status: number): keyof typeof COPY | null {
+  if (status === 429 || error.startsWith('Too many requests')) return 'rateLimited';
+  if (error === 'Choose a backup belonging to this shop.') return 'wrongShop';
+  if (error === 'Full restore requires an empty shop ledger.') return 'notEmpty';
+  if (error === 'A verified owner account is required.') return 'unverified';
+  if (error.startsWith('Invalid backup')) return 'invalidBackup';
+  if (error.startsWith('This backup contains payments that need review')) return 'needsReview';
+  if (error.startsWith('This backup needs ') && error.includes('writes')) return 'tooManyWrites';
+  if (error === 'A payment retry key conflicts with this backup.') return 'paymentKey';
+  if (error.startsWith('Restore could not commit')) return 'commitFailed';
+  if (
+    error.startsWith('The backup contains a duplicate or empty ') ||
+    error === 'The backup contains duplicate record or payment identifiers.'
+  ) {
+    return 'duplicate';
+  }
+  if (
+    error.startsWith('A receipt ') ||
+    error.startsWith('A credit note ') ||
+    error.startsWith('Invoice ') ||
+    error.startsWith('Credit note ') ||
+    error.startsWith('Cancelled invoice ')
+  ) {
+    return 'invalidContents';
+  }
+  return null;
+}
+
+function rejectionMessage(error: unknown, status: number, locale: RestoreLocale): string {
+  if (typeof error === 'string' && error) {
+    const key = rejectionKey(error, status);
+    if (key) return restoreMessage(key, locale);
+    return error;
+  }
+  if (status === 429) return restoreMessage('rateLimited', locale);
+  return restoreMessage('failed', locale);
+}
+
 export type RestoreOutcome =
   | { ok: true; restored: boolean; message: string }
   | { ok: false; status: number; message: string };
@@ -132,7 +216,7 @@ export async function postRestore(
     return {
       ok: false,
       status: response.status,
-      message: typeof body.error === 'string' && body.error ? body.error : restoreMessage('failed', locale),
+      message: rejectionMessage(body.error, response.status, locale),
     };
   }
   const restored = body.restored !== false;
