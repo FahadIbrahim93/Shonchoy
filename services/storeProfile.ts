@@ -7,6 +7,7 @@ import type {
   UserBusinessProfile,
 } from '../types';
 import { toIsoString } from './ledgerRecords.ts';
+import { DEFAULT_VAT_RATE } from '../domain/invoiceMath.ts';
 
 export function customerFromRecord(
   id: string,
@@ -133,7 +134,7 @@ export function defaultUserProfileFields(userEmail: string) {
     businessAddress: '',
     binOrTin: '',
     invoicePrefix: 'INV-2026',
-    defaultVatRate: 5,
+    defaultVatRate: DEFAULT_VAT_RATE,
     bkashNumber: '',
     nagadNumber: '',
     invoiceFooterNote: 'Thank you for your business!',
