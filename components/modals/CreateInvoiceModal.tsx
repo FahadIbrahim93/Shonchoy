@@ -5,6 +5,7 @@ import {
   openInvoiceForm,
   type InvoiceFormSession,
 } from '../../services/invoiceRequestId';
+import { computeInvoiceTotals, SERVER_SALE_VAT_RATE } from '../../domain/invoiceMath.ts';
 import React, { useState } from 'react';
 import {
   Plus,
@@ -48,6 +49,7 @@ interface CreateInvoiceModalProps {
     paymentMethod?: PaymentMethod;
     transactionId?: string;
     requestId?: string;
+    expectedTotal?: number;
   }) => Promise<Invoice | void>;
   onCreatedAndOpen?: (invoice: Invoice) => void;
 }
@@ -56,7 +58,6 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
   locale,
   items,
   customers,
-  defaultVatRate,
   taxLabel,
   onClose,
   onSubmit,
@@ -72,7 +73,11 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
-  const [vatRate, setVatRate] = useState(defaultVatRate ?? 5);
+  // VAT is not editable per invoice: the server charges 0% VAT on every sale at
+  // launch (server/ledger/sale.ts) and ignores the body's rate, even when the
+  // shop saved a non-zero Default VAT Rate in Settings. The form only shows
+  // the rate the server will store, so the shown total is the charged total.
+  const vatRate = SERVER_SALE_VAT_RATE;
   const [paid, setPaid] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('bkash');
   const [transactionId, setTransactionId] = useState('');
@@ -97,9 +102,11 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const subtotal = lines.reduce((sum, l) => sum + l.quantity * l.price, 0);
-  const vat = Math.round(subtotal * (vatRate / 100) * 100) / 100;
-  const total = Math.round((subtotal + vat) * 100) / 100;
+  // Same shared math and same launch VAT (0%) the server charges.
+  const quote = computeInvoiceTotals(lines, vatRate);
+  const subtotal = quote.subtotal;
+  const vat = quote.vat;
+  const total = quote.total;
 
   const handleLineItemChange = (index: number, itemId: string) => {
     const selected = items.find((it) => it.id === itemId);
@@ -186,6 +193,9 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
         paymentMethod: paid ? paymentMethod : undefined,
         transactionId: paid ? transactionId.trim() || undefined : undefined,
         requestId: session.requestId,
+        // Total check, like Quick Sale: the server refuses (409) if its own
+        // total differs from the total shown on this form.
+        expectedTotal: total,
       });
       setSession(invoiceFormAfterCreate());
       onClose();
@@ -373,17 +383,12 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                 <label className="text-xs font-medium text-slate-600">
                   {resolvedTaxLabel} (%)
                 </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  step={0.5}
-                  value={vatRate}
-                  onChange={(e) =>
-                    setVatRate(Math.min(100, Math.max(0, Number(e.target.value))))
-                  }
-                  className="w-20 px-2.5 py-1 text-sm border border-slate-200 rounded-md font-mono tabular-nums text-right"
-                />
+                <output
+                  aria-label={resolvedTaxLabel + ' (%)'}
+                  className="w-20 px-2.5 py-1 text-sm border border-slate-200 rounded-md bg-slate-50 font-mono tabular-nums text-right text-slate-700"
+                >
+                  {vatRate}
+                </output>
               </div>
 
               <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">

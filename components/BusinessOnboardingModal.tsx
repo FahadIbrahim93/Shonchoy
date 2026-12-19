@@ -6,6 +6,7 @@ import type {
   UserBusinessProfile,
 } from '../types';
 import { TRANSLATIONS } from '../i18n';
+import { DEFAULT_VAT_RATE } from '../domain/invoiceMath.ts';
 
 const BUSINESS_TYPES: BusinessType[] = [
   'Retail',
@@ -54,7 +55,7 @@ export const BusinessOnboardingModal: React.FC<BusinessOnboardingModalProps> = (
     profile.invoicePrefix || 'INV-2026'
   );
   const [defaultVatRate, setDefaultVatRate] = useState(
-    profile.defaultVatRate ?? 5
+    profile.defaultVatRate ?? DEFAULT_VAT_RATE
   );
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
