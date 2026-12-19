@@ -1,7 +1,6 @@
 import {
   deleteDoc,
   doc,
-  getDocFromServer,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -17,6 +16,7 @@ import { db, handleFirestoreError, OperationType } from './firebase';
 import { ledgerApi } from './ledgerApi.ts';
 import { serverLedgerEnabled } from './ledgerMode.ts';
 import { normalizeCustomerEmail, safeInt, safeMoney } from './storeProfile.ts';
+import { planStockCount } from '../domain/stockCount.ts';
 
 function makeId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID()}`;
@@ -85,7 +85,16 @@ export async function updateInventoryItem(
     quantity?: number;
     price?: number;
     lowStockThreshold?: number;
-  }
+  },
+  options: {
+    /**
+     * Quantity shown when the edit form (or +/- / quick-restock control)
+     * opened. Sent to the server as `expectedFrom` for the count
+     * compare-and-set. Required on the server-ledger path when `quantity`
+     * is given; never re-read at save time.
+     */
+    openedQuantity?: number;
+  } = {}
 ): Promise<void> {
   const path = `items/${itemId}`;
   const ref = doc(db, 'items', itemId);
@@ -95,19 +104,20 @@ export async function updateInventoryItem(
   );
 
   if (serverLedgerEnabled() && body.quantity !== undefined) {
-    const snap = await getDocFromServer(ref);
-    if (!snap.exists()) {
-      throw new Error('Inventory item no longer exists.');
-    }
-    const current = safeInt(Number(snap.data().quantity), 0, 10_000_000);
-    const next = safeInt(body.quantity, 0, 10_000_000);
-    if (current !== next) {
+    // Compare-and-set against the quantity the owner saw when the form opened.
+    // Re-reading the stored quantity here would make the check always pass and
+    // let a stale count silently overwrite a sale made in between.
+    const plan = planStockCount({
+      openedQuantity: options.openedQuantity,
+      countedQuantity: body.quantity,
+    });
+    if (plan.send) {
       await ledgerApi.adjustStock({
         requestId: crypto.randomUUID(),
         itemId,
         reason: 'count',
-        expectedFrom: current,
-        quantity: next,
+        expectedFrom: plan.expectedFrom,
+        quantity: plan.quantity,
       });
     }
     // Non-quantity fields still update through the client until rules lock metadata.

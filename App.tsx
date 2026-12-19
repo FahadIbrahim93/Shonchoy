@@ -396,6 +396,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     quantity: number;
     price: number;
     lowStockThreshold: number;
+    openedQuantity?: number;
   }) => {
     if (editingItem) {
       await updateInventoryItem(editingItem.id, {
@@ -404,7 +405,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
         quantity: payload.quantity,
         price: payload.price,
         lowStockThreshold: payload.lowStockThreshold,
-      });
+      }, { openedQuantity: payload.openedQuantity });
     } else {
       await createInventoryItem(user.uid, items, payload);
     }
@@ -414,7 +415,12 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
   const handleAdjustQuantity = async (item: InventoryItem, delta: number) => {
     const nextQty = Math.max(0, item.quantity + delta);
     try {
-      await updateInventoryItem(item.id, { quantity: nextQty });
+      // The quantity rendered on the row the owner clicked is the expected value.
+      await updateInventoryItem(
+        item.id,
+        { quantity: nextQty },
+        { openedQuantity: item.quantity }
+      );
     } catch (err) {
       setBannerError(formatReadableError(err, t.failedUpdateStock, locale));
     }
