@@ -46,6 +46,9 @@ test('restore refuses a backup that would exceed the 500-write transaction limit
   assert.equal(touched, false);
 });
 
+// Each item costs two writes (the item and its opening movement) and the
+// counter one, plus the restore receipt and the restore audit event.
+// 248 items = 496 + 1 + 2 = 499 writes; 249 items = 498 + 1 + 2 = 501.
 test('restore at the limit still reaches the Firestore transaction', async () => {
   const db = {
     doc: () => ({}),
@@ -55,9 +58,31 @@ test('restore at the limit still reaches the Firestore transaction', async () =>
   };
 
   await assert.rejects(
-    restoreLedger(db, 'owner-a', backup(249)),
+    restoreLedger(db, 'owner-a', backup(248)),
     /REACHED_TRANSACTION/
   );
+});
+
+test('restore counts the audit event toward the 500-write transaction limit', async () => {
+  let touched = false;
+  const db = {
+    doc: () => {
+      touched = true;
+      throw new Error('db.doc must not be called for an oversized restore');
+    },
+    runTransaction: () => {
+      touched = true;
+      throw new Error('runTransaction must not be called for an oversized restore');
+    },
+  };
+
+  await assert.rejects(
+    restoreLedger(db, 'owner-a', backup(249)),
+    (error) =>
+      error instanceof RestoreConflict &&
+      /needs 501 writes, above Firestore's 500-write transaction limit/.test(error.message)
+  );
+  assert.equal(touched, false);
 });
 
 
