@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   createMemoryRateLimitStore,
   createRateLimiter,
+  RATE_LIMIT_STORE_TIMEOUT_MS,
   securityHeaders,
 } from '../server/httpGuards.ts';
 
@@ -212,4 +213,87 @@ test('the in-memory rate-limit store has a hard cap for active keys', async () =
   );
   const afterWindow = { ...input('owner-after-expiry'), now: 60_000 };
   assert.deepEqual(await store.consume(afterWindow), { ok: true }, 'expired keys free capacity');
+});
+
+
+test('a hanging shared limiter store times out after about 1.5 s and uses the existing #76 policy', { timeout: 10_000 }, async () => {
+  assert.equal(RATE_LIMIT_STORE_TIMEOUT_MS, 1500);
+  const hangingStore = { consume: () => new Promise(() => {}) };
+  const timed = async (limit) => {
+    const started = Date.now();
+    const result = await run(limit, { key: 'owner' });
+    return { ...result, elapsed: Date.now() - started };
+  };
+
+  // fail-closed (default; restore and advisor): 503, as for a rejected store.
+  const closed = await timed(createRateLimiter({
+    windowMs: 1000, max: 1, scope: 'restore', store: hangingStore, key: (req) => req.key,
+  }));
+  assert.equal(closed.passed, false);
+  assert.equal(closed.res.statusCode, 503);
+  assert.equal(closed.res.body.code, 'shonchoy/rate-limit-unavailable');
+  assert.ok(closed.elapsed >= 1400, 'waits for the timeout, got ' + closed.elapsed + ' ms');
+  assert.ok(closed.elapsed < 3500, 'does not stall past the timeout, got ' + closed.elapsed + ' ms');
+
+  // fail-open (sale/payment/correction/item-create/report): logged and allowed,
+  // still bounded by the per-instance fallback counter.
+  const failures = [];
+  const openLimit = createRateLimiter({
+    windowMs: 1000, max: 2, scope: 'sale', now: () => 0, store: hangingStore,
+    localStore: createMemoryRateLimitStore(), onStoreError: 'fail-open',
+    onStoreFailure: (error, meta) => failures.push([error.name, meta.scope]),
+    key: (req) => req.key,
+  });
+  const first = await timed(openLimit);
+  assert.equal(first.passed, true);
+  assert.ok(first.elapsed >= 1400 && first.elapsed < 3500, 'got ' + first.elapsed + ' ms');
+  assert.equal((await timed(openLimit)).passed, true);
+  const third = await timed(openLimit);
+  assert.equal(third.passed, false, 'the local fallback still caps fail-open routes');
+  assert.equal(third.res.statusCode, 429);
+  assert.deepEqual(failures, [['RateLimitStoreTimeoutError', 'sale'], ['RateLimitStoreTimeoutError', 'sale']]);
+
+  // fail-open, but the fallback itself fails: 503, as #76 requires.
+  const brokenFallback = await timed(createRateLimiter({
+    windowMs: 1000, max: 1, scope: 'sale', store: hangingStore, onStoreError: 'fail-open',
+    localStore: { async consume() { throw new Error('local fallback unavailable'); } },
+    onStoreFailure: () => {}, key: (req) => req.key,
+  }));
+  assert.equal(brokenFallback.res.statusCode, 503);
+});
+
+test('a shared store that answers late or rejects late after the timeout is ignored', { timeout: 10_000 }, async () => {
+  const unhandled = [];
+  const onUnhandled = (reason) => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    let calls = 0;
+    const lateStore = {
+      consume: () => new Promise((resolve, reject) => {
+        calls += 1;
+        if (calls === 1) setTimeout(() => resolve({ ok: false, retryAfterSec: 9 }), 1700);
+        else setTimeout(() => reject(new Error('late firestore failure')), 1700);
+      }),
+    };
+    for (let i = 0; i < 2; i += 1) {
+      const res = response();
+      const statuses = [];
+      res.status = (code) => { statuses.push(code); res.statusCode = code; return res; };
+      let nextCalls = 0;
+      await new Promise((resolve) => {
+        const json = res.json;
+        res.json = (body) => { json(body); resolve(); return res; };
+        createRateLimiter({
+          windowMs: 1000, max: 1, scope: 'restore', store: lateStore, storeTimeoutMs: 200,
+          key: (req) => req.key,
+        })({ key: 'owner' }, res, () => { nextCalls += 1; resolve(); });
+      });
+      await new Promise((resolve) => setTimeout(resolve, 1900));
+      assert.deepEqual(statuses, [503], 'late answer must not change the response');
+      assert.equal(nextCalls, 0, 'late answer must not continue the request');
+    }
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
 });

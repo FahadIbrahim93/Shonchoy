@@ -25,6 +25,7 @@ All notable changes to Shonchoy are listed here, newest first, in the style of [
 - Pilot stock-gate test isolates emulator transport failures ([#19](https://github.com/FahadIbrahim93/Shonchoy/pull/19), merged into the #13 branch, landed on `main` with #13).
 
 ### Fixed
+- VAT mismatch (A1): new shops now start at **0% VAT** in the profile defaults, onboarding and Business & Account settings (was 5%). Shops that already saved a Default VAT Rate keep it. The detailed invoice form no longer starts from the Settings rate (5% fallback) or lets a per-invoice VAT be typed: it shows the launch rate the server stores (0%, `server/ledger/sale.ts`) as a read-only value, quotes with the shared `domain/invoiceMath.ts`, and sends `expectedTotal` like Quick Sale, so a stale total is refused with 409 instead of saving a different total. Quick Sale's own fallback rate is 0% and it uses the same shared math. Not merged, not deployed.
 - `smoke:staging` no longer false-fails on SPA security headers: Express owns `/api/*` (`serveSpa:false`); headers asserted on `/api/health`. `vercel.json` also mirrors report-only SPA headers for static HTML.
 - Override `jose@4.15.9` so `jwks-rsa` (via `firebase-admin`) can `require()` it on Vercel Node 24 (`ERR_REQUIRE_ESM` crashed `/api/health` after the API bundle landed).
 - Commit bundled `api/index.js` so Vercel `functions` pattern matches (CLI deploy of #50 tip failed with `unused_function` when the file was gitignored).

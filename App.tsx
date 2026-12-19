@@ -67,6 +67,8 @@ import { PrivacyPolicyPage } from './components/legal/PrivacyPolicyPage';
 import { TermsOfServicePage } from './components/legal/TermsOfServicePage';
 import { OverviewView } from './components/OverviewView';
 import { QuickSaleDialog } from './components/QuickSaleDialog';
+import { CancelInvoiceDialog } from './components/CancelInvoiceDialog';
+import { collectedOnInvoice, type CancelConfirmBody } from './services/cancelInvoiceDialog';
 import { InvoicesView } from './components/InvoicesView';
 import { CustomersView } from './components/CustomersView';
 import { InventoryView } from './components/InventoryView';
@@ -201,6 +203,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [paymentInvoiceId, setPaymentInvoiceId] = useState<string | undefined>(undefined);
+  const [cancellingInvoice, setCancellingInvoice] = useState<Invoice | null>(null);
   const [appConfirmRequest, setAppConfirmRequest] =
     useState<WorkspaceConfirmRequest | null>(null);
   const [appConfirmBusy, setAppConfirmBusy] = useState(false);
@@ -366,27 +369,23 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     }
   };
 
-  const handleCancelInvoice = async (id: string) => {
+  // The cancel dialog confirmed: issue the numbered credit note with the reason
+  // and refund method the owner chose, reusing the dialog's request id on Retry.
+  // Errors propagate to the dialog, which shows them and keeps the same request id.
+  const handleCancelInvoice = async (body: CancelConfirmBody) => {
+    if (!cancellingInvoice) return;
+    const invoice =
+      invoices.find((inv) => inv.id === cancellingInvoice.id) ?? cancellingInvoice;
+    if (invoice.cancelled) return;
     try {
-      const invoice = invoices.find((inv) => inv.id === id);
-      if (!invoice || invoice.cancelled) return;
-      await cancelInvoiceAtomic(invoice, payments);
-      setBannerError('');
+      await cancelInvoiceAtomic(invoice, payments, body);
     } catch (err) {
       // A retry after a lost response reaches an invoice this shop already
-      // cancelled; the target state is already reached, so show no error.
-      if (isCancelEndState(err)) {
-        setBannerError('');
-        return;
-      }
-      setBannerError(
-        formatReadableError(
-          err,
-          locale === 'bn' ? 'ইনভয়েস বাতিল করা যায়নি।' : 'Failed to cancel invoice.',
-          locale
-        )
-      );
+      // cancelled; the target state is already reached, so treat it as done (#71).
+      if (isCancelEndState(err)) return;
+      throw err;
     }
+    setBannerError('');
   };
 
   const handleSaveItem = async (payload: {
@@ -396,6 +395,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
     quantity: number;
     price: number;
     lowStockThreshold: number;
+    openedQuantity?: number;
   }) => {
     if (editingItem) {
       await updateInventoryItem(editingItem.id, {
@@ -404,7 +404,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
         quantity: payload.quantity,
         price: payload.price,
         lowStockThreshold: payload.lowStockThreshold,
-      });
+      }, { openedQuantity: payload.openedQuantity });
     } else {
       await createInventoryItem(user.uid, items, payload);
     }
@@ -414,7 +414,12 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
   const handleAdjustQuantity = async (item: InventoryItem, delta: number) => {
     const nextQty = Math.max(0, item.quantity + delta);
     try {
-      await updateInventoryItem(item.id, { quantity: nextQty });
+      // The quantity rendered on the row the owner clicked is the expected value.
+      await updateInventoryItem(
+        item.id,
+        { quantity: nextQty },
+        { openedQuantity: item.quantity }
+      );
     } catch (err) {
       setBannerError(formatReadableError(err, t.failedUpdateStock, locale));
     }
@@ -701,7 +706,7 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
                   payments={payments}
                   onOpenCreate={() => setShowCreateInvoice(true)}
                   onSelectInvoice={setSelectedInvoice}
-                  onCancelInvoice={handleCancelInvoice}
+                  onCancelInvoice={setCancellingInvoice}
                 />
               )}
 
@@ -881,6 +886,19 @@ function OwnerStore({ user, locale, handleToggleLocale }: {
             setEditingItem(null);
           }}
           onSubmit={handleSaveItem}
+        />
+      )}
+
+      {cancellingInvoice && (
+        <CancelInvoiceDialog
+          locale={locale}
+          invoice={invoices.find((inv) => inv.id === cancellingInvoice.id) ?? cancellingInvoice}
+          collected={collectedOnInvoice(
+            invoices.find((inv) => inv.id === cancellingInvoice.id) ?? cancellingInvoice,
+            payments
+          )}
+          onClose={() => setCancellingInvoice(null)}
+          onConfirm={handleCancelInvoice}
         />
       )}
 
