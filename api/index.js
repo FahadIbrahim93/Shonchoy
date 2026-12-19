@@ -695,11 +695,43 @@ function createFirestoreRateLimitStore(db) {
     }
   };
 }
+var RATE_LIMIT_STORE_TIMEOUT_MS = 1500;
+var RateLimitStoreTimeoutError = class extends Error {
+  constructor(timeoutMs) {
+    super(`Rate limit store did not answer within ${timeoutMs} ms`);
+    this.name = "RateLimitStoreTimeoutError";
+  }
+};
+function consumeWithTimeout(store, input, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new RateLimitStoreTimeoutError(timeoutMs));
+    }, timeoutMs);
+    Promise.resolve().then(() => store.consume(input)).then(
+      (decision) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(decision);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
 function createRateLimiter(options) {
   const store = options.store ?? createMemoryRateLimitStore();
   const now = options.now ?? Date.now;
   const localStore = options.localStore;
   const onStoreError = options.onStoreError ?? "fail-closed";
+  const storeTimeoutMs = options.storeTimeoutMs ?? RATE_LIMIT_STORE_TIMEOUT_MS;
   return async (req, res, next) => {
     const uid = options.key(req);
     if (!uid) return next();
@@ -732,7 +764,7 @@ function createRateLimiter(options) {
         });
       }
     }
-    store.consume(input).then((decision) => {
+    consumeWithTimeout(store, input, storeTimeoutMs).then((decision) => {
       if (decision.ok === false) {
         res.setHeader("Retry-After", String(decision.retryAfterSec));
         return res.status(429).json({

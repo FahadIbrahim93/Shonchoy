@@ -48,6 +48,16 @@ echo "9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d  $jar" | 
 
 `npm run test:emulator` is the integration manifest with a caller-managed emulator, not the isolated CI launcher. Do not treat a shared-emulator rerun as a replacement for failed CI. Record the exact revision and distinguish local, CI, and hosted evidence.
 
+## Check ledger invariants offline
+
+`scripts/check-invariants.ts --file <backup.json>` checks an owner's backup export (Business & Account → Export Backup, v1 or v2) without an emulator, a Firebase project or credentials. It exits 0 when clean, 1 with findings, and 2 when the file is missing, unreadable or not a Shonchoy backup. A backup export carries no stock movements or invoice counter, so those two checks are listed under `notChecked` rather than reported as passed. Without `--file`, the script keeps its emulator mode and still refuses to run without a loopback `FIRESTORE_EMULATOR_HOST`.
+
+```bash
+npm run check:invariants -- --file path/to/shonchoy-backup.json
+```
+
+Use synthetic backups only.
+
 ## Run the browser suite
 
 ```bash
