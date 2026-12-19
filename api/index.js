@@ -265,8 +265,8 @@ function resolveStagingRuntime(target, env, readBuildMarker) {
 }
 
 // server/restoreLedger.ts
-import { createHash } from "node:crypto";
-import { Timestamp } from "firebase-admin/firestore";
+import { createHash, randomUUID } from "node:crypto";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
 
 // domain/money.ts
 function toPoisha(taka) {
@@ -584,9 +584,10 @@ async function restoreLedger(db, uid, raw) {
   if (new Set(writes.map((w) => w.path)).size !== writes.length)
     throw new RestoreConflict("The backup contains duplicate record or payment identifiers.");
   const MAX_TRANSACTION_WRITES = 500;
-  if (writes.length + 1 > MAX_TRANSACTION_WRITES) {
+  const TRANSACTION_OVERHEAD_WRITES = 2;
+  if (writes.length + TRANSACTION_OVERHEAD_WRITES > MAX_TRANSACTION_WRITES) {
     throw new RestoreConflict(
-      `This backup needs ${writes.length + 1} writes, above Firestore's ${MAX_TRANSACTION_WRITES}-write transaction limit. Split the export or contact support before restoring.`
+      `This backup needs ${writes.length + TRANSACTION_OVERHEAD_WRITES} writes, above Firestore's ${MAX_TRANSACTION_WRITES}-write transaction limit. Split the export or contact support before restoring.`
     );
   }
   const fingerprint2 = createHash("sha256").update(JSON.stringify(writes)).digest("hex");
@@ -624,6 +625,13 @@ async function restoreLedger(db, uid, raw) {
       tx.set(counterRef, counter);
     }
     tx.create(receipt, { restoredAt: Timestamp.now() });
+    tx.set(db.collection("auditEvents").doc(`aud-${randomUUID()}`), {
+      ownerId: uid,
+      action: "restore",
+      ref: fingerprint2,
+      summary: `Restore v${data.version}: ${data.items.length} items, ${data.customers.length} customers, ${data.invoices.length} invoices, ${data.payments.length} payments, ${data.creditNotes.length} credit notes`,
+      createdAt: FieldValue.serverTimestamp()
+    });
     return { restored: true };
   });
 }
@@ -785,7 +793,7 @@ function securityHeaders(options) {
 // server/ledger/adminStore.ts
 import {
   FieldPath,
-  FieldValue as FieldValue6,
+  FieldValue as FieldValue7,
   Timestamp as Timestamp2
 } from "firebase-admin/firestore";
 
@@ -1037,16 +1045,16 @@ function assertNever(value, message = "Unhandled union member") {
 
 // server/ledger/txHelpers.ts
 import {
-  FieldValue
+  FieldValue as FieldValue2
 } from "firebase-admin/firestore";
 
 // server/ledger/recordHelpers.ts
-import { createHash as createHash3, randomUUID } from "node:crypto";
+import { createHash as createHash3, randomUUID as randomUUID2 } from "node:crypto";
 var INVOICE_SEQUENCE_BASE = 1e3;
 var INVOICE_SEQUENCE_MAX = 1e7;
 var CREDIT_NOTE_SEQUENCE_BASE = 1e3;
 function makeId(prefix) {
-  return `${prefix}-${randomUUID()}`;
+  return `${prefix}-${randomUUID2()}`;
 }
 function fingerprint(parts2) {
   return createHash3("sha256").update(JSON.stringify(parts2)).digest("hex");
@@ -1231,7 +1239,7 @@ function writeMovement(tx, db, input) {
     delta: input.to - input.from,
     ref: input.ref,
     reason: input.reason ?? null,
-    createdAt: FieldValue.serverTimestamp()
+    createdAt: FieldValue2.serverTimestamp()
   });
 }
 function seedOpeningIfNeeded(tx, db, input) {
@@ -1259,7 +1267,7 @@ function writeAudit(tx, db, input) {
     action: input.action,
     ref: input.ref,
     summary: input.summary,
-    createdAt: FieldValue.serverTimestamp()
+    createdAt: FieldValue2.serverTimestamp()
   });
 }
 function requireOwnerDoc(snap, ownerId, missingMessage) {
@@ -1282,9 +1290,9 @@ function checkKeyReplay(marker, expectedFingerprint, conflictCode, conflictMessa
 }
 
 // server/ledger/sale.ts
-import { randomUUID as randomUUID2 } from "node:crypto";
+import { randomUUID as randomUUID3 } from "node:crypto";
 import {
-  FieldValue as FieldValue2
+  FieldValue as FieldValue3
 } from "firebase-admin/firestore";
 
 // domain/phone.ts
@@ -1557,7 +1565,7 @@ async function createSale(db, uid, input) {
     let paymentId = "";
     let payKeyRef = null;
     if (isPaid && paymentMethod2) {
-      txnId = input.transactionId?.trim() ? normalizeTransactionId(input.transactionId) : `${paymentMethod2.slice(0, 3).toUpperCase()}-${randomUUID2().slice(0, 8).toUpperCase()}`;
+      txnId = input.transactionId?.trim() ? normalizeTransactionId(input.transactionId) : `${paymentMethod2.slice(0, 3).toUpperCase()}-${randomUUID3().slice(0, 8).toUpperCase()}`;
       paymentId = makeId("pay");
       payKeyRef = db.doc(`users/${uid}/paymentKeys/${paymentTransactionKey(txnId)}`);
       const existingPayKey = await tx.get(payKeyRef);
@@ -1584,7 +1592,7 @@ async function createSale(db, uid, input) {
       });
       tx.update(db.collection("items").doc(itemId), {
         quantity: nextQty,
-        updatedAt: FieldValue2.serverTimestamp()
+        updatedAt: FieldValue3.serverTimestamp()
       });
       writeMovement(tx, db, {
         ownerId: uid,
@@ -1621,7 +1629,7 @@ async function createSale(db, uid, input) {
           email: resolvedEmail,
           currentAddress: resolvedAddress,
           addressHistory: nextHistory.slice(-50),
-          updatedAt: FieldValue2.serverTimestamp()
+          updatedAt: FieldValue3.serverTimestamp()
         });
       }
     } else {
@@ -1640,11 +1648,11 @@ async function createSale(db, uid, input) {
         email: cleanEmail,
         currentAddress: cleanAddress,
         addressHistory: history,
-        createdAt: FieldValue2.serverTimestamp(),
-        updatedAt: FieldValue2.serverTimestamp()
+        createdAt: FieldValue3.serverTimestamp(),
+        updatedAt: FieldValue3.serverTimestamp()
       });
     }
-    tx.set(counterRef, { value: sequence, updatedAt: FieldValue2.serverTimestamp() });
+    tx.set(counterRef, { value: sequence, updatedAt: FieldValue3.serverTimestamp() });
     const invoiceFields = {
       ownerId: uid,
       invoiceNumber,
@@ -1661,8 +1669,8 @@ async function createSale(db, uid, input) {
       amountPaid: isPaid ? totals.total : 0,
       paymentMethod: paymentMethod2,
       cancelled: false,
-      createdAt: FieldValue2.serverTimestamp(),
-      updatedAt: FieldValue2.serverTimestamp()
+      createdAt: FieldValue3.serverTimestamp(),
+      updatedAt: FieldValue3.serverTimestamp()
     };
     if (isPaid && paymentMethod2 && paymentId) {
       invoiceFields.lastPaymentId = paymentId;
@@ -1690,7 +1698,7 @@ async function createSale(db, uid, input) {
         transactionId: txnId,
         amount: totals.total,
         status: "completed",
-        createdAt: FieldValue2.serverTimestamp()
+        createdAt: FieldValue3.serverTimestamp()
       });
     }
     tx.set(keyRef, {
@@ -1717,7 +1725,7 @@ async function createSale(db, uid, input) {
 }
 
 // server/ledger/payment.ts
-import { FieldValue as FieldValue3 } from "firebase-admin/firestore";
+import { FieldValue as FieldValue4 } from "firebase-admin/firestore";
 async function recordPayment(db, uid, input) {
   const cleanTxn = normalizeTransactionId(input.transactionId);
   if (!cleanTxn) {
@@ -1805,7 +1813,7 @@ async function recordPayment(db, uid, input) {
       paid,
       lastPaymentId: paymentId,
       paymentMethod: paid ? input.method : "",
-      updatedAt: FieldValue3.serverTimestamp()
+      updatedAt: FieldValue4.serverTimestamp()
     });
     tx.set(marker, {
       invoiceId: input.invoiceId,
@@ -1823,7 +1831,7 @@ async function recordPayment(db, uid, input) {
       transactionId: cleanTxn,
       amount: amount2,
       status: "completed",
-      createdAt: FieldValue3.serverTimestamp()
+      createdAt: FieldValue4.serverTimestamp()
     });
     writeAudit(tx, db, {
       ownerId: uid,
@@ -1843,7 +1851,7 @@ async function recordPayment(db, uid, input) {
 }
 
 // server/ledger/cancel.ts
-import { FieldValue as FieldValue4 } from "firebase-admin/firestore";
+import { FieldValue as FieldValue5 } from "firebase-admin/firestore";
 async function cancelInvoice(db, uid, input) {
   const retryKey = invoiceRequestKey(input.requestId);
   const keyRef = db.doc(`users/${uid}/cancelKeys/${retryKey}`);
@@ -1953,7 +1961,7 @@ async function cancelInvoice(db, uid, input) {
       });
       tx.update(db.collection("items").doc(itemId), {
         quantity: to,
-        updatedAt: FieldValue4.serverTimestamp()
+        updatedAt: FieldValue5.serverTimestamp()
       });
       writeMovement(tx, db, {
         ownerId: uid,
@@ -1965,7 +1973,7 @@ async function cancelInvoice(db, uid, input) {
         reason: "cancel"
       });
     }
-    tx.set(counterRef, { value: sequence, updatedAt: FieldValue4.serverTimestamp() });
+    tx.set(counterRef, { value: sequence, updatedAt: FieldValue5.serverTimestamp() });
     tx.set(db.collection("creditNotes").doc(creditNoteId), {
       ownerId: uid,
       number: creditNoteNumber,
@@ -1977,14 +1985,14 @@ async function cancelInvoice(db, uid, input) {
       refundMethod: collectedPoisha > 0 ? input.refundMethod : null,
       reason: (input.reason || "").trim().slice(0, 300),
       lines,
-      createdAt: FieldValue4.serverTimestamp()
+      createdAt: FieldValue5.serverTimestamp()
     });
     tx.update(invoiceRef, {
       cancelled: true,
-      cancelledAt: FieldValue4.serverTimestamp(),
+      cancelledAt: FieldValue5.serverTimestamp(),
       creditNoteNumber,
       amountPaid: collected,
-      updatedAt: FieldValue4.serverTimestamp()
+      updatedAt: FieldValue5.serverTimestamp()
     });
     tx.set(keyRef, {
       invoiceId: input.invoiceId,
@@ -2008,7 +2016,7 @@ async function cancelInvoice(db, uid, input) {
 }
 
 // server/ledger/stock.ts
-import { FieldValue as FieldValue5 } from "firebase-admin/firestore";
+import { FieldValue as FieldValue6 } from "firebase-admin/firestore";
 async function adjustStock(db, uid, input) {
   const retryKey = invoiceRequestKey(input.requestId);
   const keyRef = db.doc(`users/${uid}/stockKeys/${retryKey}`);
@@ -2122,7 +2130,7 @@ async function adjustStock(db, uid, input) {
     });
     tx.update(itemRef, {
       quantity: to,
-      updatedAt: FieldValue5.serverTimestamp()
+      updatedAt: FieldValue6.serverTimestamp()
     });
     writeMovement(tx, db, {
       ownerId: uid,
@@ -2220,8 +2228,8 @@ function createAdminLedgerStore(db) {
           price,
           lowStockThreshold,
           archived: false,
-          createdAt: FieldValue6.serverTimestamp(),
-          updatedAt: FieldValue6.serverTimestamp()
+          createdAt: FieldValue7.serverTimestamp(),
+          updatedAt: FieldValue7.serverTimestamp()
         });
         writeMovement(tx, db, {
           ownerId: uid,
@@ -2341,8 +2349,8 @@ async function archiveEntity(db, input) {
     }
     tx.update(ref, {
       archived: true,
-      archivedAt: FieldValue6.serverTimestamp(),
-      updatedAt: FieldValue6.serverTimestamp()
+      archivedAt: FieldValue7.serverTimestamp(),
+      updatedAt: FieldValue7.serverTimestamp()
     });
     tx.set(keyRef, { id: input.id, payloadHash });
     writeAudit(tx, db, {

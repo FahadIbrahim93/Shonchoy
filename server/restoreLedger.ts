@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { Timestamp, type Firestore } from 'firebase-admin/firestore';
+import { createHash, randomUUID } from 'node:crypto';
+import { FieldValue, Timestamp, type Firestore } from 'firebase-admin/firestore';
 import { computeInvoiceTotals } from '../domain/invoiceMath.ts';
 import { fromPoisha, toPoisha } from '../domain/money.ts';
 import { z } from 'zod';
@@ -287,9 +287,12 @@ export async function restoreLedger(db: Firestore, uid: string, raw: unknown) {
   // backup before touching Firestore so the shop sees a clear 409 instead of
   // an opaque transaction failure after the read phase.
   const MAX_TRANSACTION_WRITES = 500;
-  if (writes.length + 1 > MAX_TRANSACTION_WRITES) {
+  // The restore receipt and the restore audit event are written in the same
+  // transaction, so both count toward the limit.
+  const TRANSACTION_OVERHEAD_WRITES = 2;
+  if (writes.length + TRANSACTION_OVERHEAD_WRITES > MAX_TRANSACTION_WRITES) {
     throw new RestoreConflict(
-      `This backup needs ${writes.length + 1} writes, above Firestore's ${MAX_TRANSACTION_WRITES}-write transaction limit. Split the export or contact support before restoring.`
+      `This backup needs ${writes.length + TRANSACTION_OVERHEAD_WRITES} writes, above Firestore's ${MAX_TRANSACTION_WRITES}-write transaction limit. Split the export or contact support before restoring.`
     );
   }
   // Only the verified owner's empty ledger may be populated. Retrying after a
@@ -331,6 +334,17 @@ export async function restoreLedger(db: Firestore, uid: string, raw: unknown) {
       tx.set(counterRef, counter);
     }
     tx.create(receipt, {restoredAt: Timestamp.now()});
+    // Same transaction as the restored records and the receipt: a failed or
+    // rejected restore commits no audit event, and a retried identical backup
+    // returns above from the receipt without adding a second one.
+    // Same document shape as writeAudit in server/ledger/txHelpers.ts.
+    tx.set(db.collection('auditEvents').doc(`aud-${randomUUID()}`), {
+      ownerId: uid,
+      action: 'restore',
+      ref: fingerprint,
+      summary: `Restore v${data.version}: ${data.items.length} items, ${data.customers.length} customers, ${data.invoices.length} invoices, ${data.payments.length} payments, ${data.creditNotes.length} credit notes`,
+      createdAt: FieldValue.serverTimestamp(),
+    });
     return { restored: true };
   });
 }
