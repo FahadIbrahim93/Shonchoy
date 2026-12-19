@@ -72,6 +72,7 @@ test('known server rejections are shown in English and Bangla', async () => {
     [403, 'A verified owner account is required.', 'A verified owner account is required.', 'যাচাই করা মালিক অ্যাকাউন্ট লাগবে।'],
     [409, 'Invoice 1001 totals do not match its line items.', 'This backup failed the server checks. No records were restored.', 'এই ব্যাকআপ সার্ভারের যাচাইয়ে উত্তীর্ণ হয়নি। কোনো রেকর্ড ফেরানো হয়নি।'],
     [429, 'Too many requests. Please wait and try again.', 'Too many restore attempts. Please wait and try again.', 'ফেরানোর চেষ্টা অনেকবার হয়েছে। কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।'],
+    [503, 'Rate limit service unavailable. Please try again.', 'Restore is temporarily unavailable. Please try again later.', 'ফেরানো সাময়িকভাবে করা যাচ্ছে না। কিছুক্ষণ পরে আবার চেষ্টা করুন।'],
   ];
   for (const [status, error, en, bn] of cases) {
     const english = await postRestore(backup, user, 'en', fakeFetch(status, { error }).impl);
@@ -80,6 +81,14 @@ test('known server rejections are shown in English and Bangla', async () => {
     assert.deepEqual(bangla, { ok: false, status, message: bn });
     assert.notEqual(bangla.message, error);
   }
+});
+
+test('a 503 with no JSON body is shown in English and Bangla', async () => {
+  const impl = async () => new Response('', { status: 503 });
+  const english = await postRestore(backup, user, 'en', impl);
+  assert.deepEqual(english, { ok: false, status: 503, message: 'Restore is temporarily unavailable. Please try again later.' });
+  const bangla = await postRestore(backup, user, 'bn', impl);
+  assert.deepEqual(bangla, { ok: false, status: 503, message: 'ফেরানো সাময়িকভাবে করা যাচ্ছে না। কিছুক্ষণ পরে আবার চেষ্টা করুন।' });
 });
 
 test('an unknown server rejection keeps the server text as a fallback', async () => {

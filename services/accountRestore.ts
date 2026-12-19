@@ -84,6 +84,10 @@ const COPY = {
     en: 'Too many restore attempts. Please wait and try again.',
     bn: 'ফেরানোর চেষ্টা অনেকবার হয়েছে। কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।',
   },
+  unavailable: {
+    en: 'Restore is temporarily unavailable. Please try again later.',
+    bn: 'ফেরানো সাময়িকভাবে করা যাচ্ছে না। কিছুক্ষণ পরে আবার চেষ্টা করুন।',
+  },
 } as const;
 
 export function restoreMessage(key: keyof typeof COPY, locale: RestoreLocale): string {
@@ -135,6 +139,7 @@ export function restoreConfirmText(payload: Record<string, unknown>, locale: Res
 
 /** Known server rejections, matched on the English text the restore route returns. */
 function rejectionKey(error: string, status: number): keyof typeof COPY | null {
+  if (status === 503 || error.startsWith('Rate limit service unavailable')) return 'unavailable';
   if (status === 429 || error.startsWith('Too many requests')) return 'rateLimited';
   if (error === 'Choose a backup belonging to this shop.') return 'wrongShop';
   if (error === 'Full restore requires an empty shop ledger.') return 'notEmpty';
@@ -168,6 +173,7 @@ function rejectionMessage(error: unknown, status: number, locale: RestoreLocale)
     if (key) return restoreMessage(key, locale);
     return error;
   }
+  if (status === 503) return restoreMessage('unavailable', locale);
   if (status === 429) return restoreMessage('rateLimited', locale);
   return restoreMessage('failed', locale);
 }
