@@ -71,6 +71,53 @@ export function createFirestoreRateLimitStore(db: Firestore): RateLimitStore {
 
 export type RateLimitStoreErrorPolicy = 'fail-open' | 'fail-closed';
 
+// A Firestore call that hangs (never resolves or rejects) would otherwise stall
+// the request indefinitely. After this deadline the shared-store consume is
+// treated exactly like a rejected consume, so the existing onStoreError policy
+// from #76 applies unchanged: fail-closed answers 503, fail-open continues
+// (still bounded by the per-instance local counter).
+export const RATE_LIMIT_STORE_TIMEOUT_MS = 1500;
+
+export class RateLimitStoreTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`Rate limit store did not answer within ${timeoutMs} ms`);
+    this.name = 'RateLimitStoreTimeoutError';
+  }
+}
+
+function consumeWithTimeout(
+  store: RateLimitStore,
+  input: Parameters<RateLimitStore['consume']>[0],
+  timeoutMs: number
+): Promise<RateLimitDecision> {
+  return new Promise<RateLimitDecision>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new RateLimitStoreTimeoutError(timeoutMs));
+    }, timeoutMs);
+    // A late answer after the timeout is ignored; a late rejection is swallowed
+    // so it cannot become an unhandled rejection.
+    Promise.resolve()
+      .then(() => store.consume(input))
+      .then(
+        (decision) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(decision);
+        },
+        (error: unknown) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          reject(error);
+        }
+      );
+  });
+}
+
 // Per-owner fixed-window limiter. Pass a shared store (Firestore or an in-memory
 // store that outlives one middleware instance) so counts survive process
 // restarts and multiple instances. Without a store, a private in-memory map is
@@ -90,11 +137,14 @@ export function createRateLimiter(options: {
   onStoreFailure?: (error: unknown, meta: { uid: string; scope: string }) => void;
   /** Per-instance fallback counter, especially important for fail-open money routes. */
   localStore?: RateLimitStore;
+  /** How long to wait for the shared store before treating it as failed. */
+  storeTimeoutMs?: number;
 }) {
   const store = options.store ?? createMemoryRateLimitStore();
   const now = options.now ?? Date.now;
   const localStore = options.localStore;
   const onStoreError = options.onStoreError ?? 'fail-closed';
+  const storeTimeoutMs = options.storeTimeoutMs ?? RATE_LIMIT_STORE_TIMEOUT_MS;
   return async (req: Request, res: Response, next: NextFunction) => {
     const uid = options.key(req);
     if (!uid) return next();
@@ -131,8 +181,7 @@ export function createRateLimiter(options: {
         });
       }
     }
-    store
-      .consume(input)
+    consumeWithTimeout(store, input, storeTimeoutMs)
       .then((decision) => {
         if (decision.ok === false) {
           res.setHeader('Retry-After', String(decision.retryAfterSec));
