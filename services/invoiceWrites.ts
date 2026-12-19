@@ -23,6 +23,7 @@ import { db, handleFirestoreError, OperationType } from './firebase';
 import { ledgerApi } from './ledgerApi.ts';
 import { invoiceFromRecord } from './ledgerRecords.ts';
 import { serverLedgerEnabled } from './ledgerMode.ts';
+import { buildCancelRequestBody } from './cancelInvoiceDialog.ts';
 import {
   customerFromRecord,
   normalizeCustomerEmail,
@@ -422,24 +423,19 @@ export async function cancelInvoiceAtomic(
   }
 ): Promise<void> {
   if (serverLedgerEnabled()) {
-    const collectedPoisha =
-      Math.round((invoice.amountPaid ?? 0) * 100) ||
-      (invoice.paid ? Math.round(invoice.total * 100) : 0) ||
-      (payments
-        .filter((p) => p.invoiceId === invoice.id)
-        .reduce((sum, p) => sum + Math.round(Number(p.amount || 0) * 100), 0));
-    const refundMethod =
-      options?.refundMethod ||
-      (collectedPoisha > 0
-        ? invoice.paymentMethod ||
-          payments.find((p) => p.invoiceId === invoice.id)?.method ||
-          'cash'
-        : undefined);
-    await ledgerApi.cancelInvoice(invoice.id, {
-      requestId: (options?.requestId || '').trim() || crypto.randomUUID(),
-      reason: options?.reason,
-      refundMethod,
-    });
+    // Only what the owner chose in the cancel dialog is sent. No auto-picked
+    // refund method: the server rejects a collected invoice without one
+    // (shonchoy/refund-method-required) instead of guessing. The request id comes
+    // from the dialog (one per dialog, reused on Retry) so a retry replays the
+    // same cancel instead of issuing a second credit note.
+    await ledgerApi.cancelInvoice(
+      invoice.id,
+      buildCancelRequestBody({
+        requestId: (options?.requestId || '').trim() || crypto.randomUUID(),
+        reason: options?.reason,
+        refundMethod: options?.refundMethod,
+      })
+    );
     return;
   }
   await deleteInvoiceWithoutPayments(invoice, payments);
