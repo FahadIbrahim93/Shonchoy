@@ -92,3 +92,4 @@ if [[ "$auth_ready" -ne 1 ]]; then
 fi
 
 node --test tests/auth-token.integration.mjs 2>&1 | tee "$out/auth-token-tests.log"
+node --test tests/account-restore-http.integration.mjs 2>&1 | tee "$out/account-restore-http-tests.log"

@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Building2,
   Check,
   CheckCircle2,
   Download,
+  Upload,
   FileSpreadsheet,
   Layers,
   LogOut,
@@ -30,6 +31,12 @@ import {
   subscriptionPayInstructions,
 } from '../services/subscriptionBilling';
 import { isWorkspaceScreensEnabled } from '../services/workspaceLaunch';
+import { auth } from '../services/firebase';
+import {
+  postRestore,
+  readRestoreFile,
+  restoreConfirmText,
+} from '../services/accountRestore';
 
 const BUSINESS_TYPES: BusinessType[] = [
   'Retail',
@@ -152,6 +159,8 @@ export const AccountView: React.FC<AccountViewProps> = ({
   >(null);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
+  const [restoringBackup, setRestoringBackup] = useState(false);
+  const restoreFileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!profile) return;
@@ -351,6 +360,34 @@ export const AccountView: React.FC<AccountViewProps> = ({
     link.download = `shonchoy-backup-${dateStamp}.json`;
     link.click();
     URL.revokeObjectURL(url);
+  };
+
+
+  // Full JSON ledger restore, reachable from Account while Workspace screens
+  // are off. The server decides ownership, validity, emptiness and retries.
+  const handleRestoreBackup = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || restoringBackup) return;
+
+    setError('');
+    setFeedback('');
+    const restoreLocale = locale === 'bn' ? 'bn' : 'en';
+    const checked = await readRestoreFile(file, restoreLocale);
+    if (!checked.ok) {
+      setError(checked.message);
+      return;
+    }
+    if (!window.confirm(restoreConfirmText(checked.payload, restoreLocale))) return;
+
+    setRestoringBackup(true);
+    try {
+      const outcome = await postRestore(checked.payload, auth.currentUser, restoreLocale);
+      if (outcome.ok) setFeedback(outcome.message);
+      else setError(outcome.message);
+    } finally {
+      setRestoringBackup(false);
+    }
   };
 
   return (
@@ -935,6 +972,32 @@ export const AccountView: React.FC<AccountViewProps> = ({
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50"
           >
             <Download size={14} /> {t.exportBackup}
+          </button>
+
+          <input
+            ref={restoreFileInput}
+            type="file"
+            accept="application/json,.json"
+            onChange={handleRestoreBackup}
+            disabled={restoringBackup}
+            className="hidden"
+            data-testid="account-restore-file"
+            aria-label={locale === 'bn' ? 'JSON ব্যাকআপ ফাইল নির্বাচন করুন' : 'Choose JSON backup file'}
+          />
+          <button
+            type="button"
+            onClick={() => restoreFileInput.current?.click()}
+            disabled={restoringBackup}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50"
+          >
+            <Upload size={14} />{' '}
+            {restoringBackup
+              ? locale === 'bn'
+                ? 'ফেরানো হচ্ছে…'
+                : 'Restoring…'
+              : locale === 'bn'
+                ? 'JSON ব্যাকআপ ফেরান'
+                : 'Restore JSON backup'}
           </button>
 
           <button
