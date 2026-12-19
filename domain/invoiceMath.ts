@@ -15,6 +15,22 @@ export type InvoiceTotals = {
   total: number;
 };
 
+/**
+ * VAT percent for a new shop, and the rate the server charges on every sale at
+ * launch (server/ledger/sale.ts stores vatRate 0 and ignores the body rate).
+ * Fahad decided (8 Dec 2026) that new shops start at 0% VAT, with VAT off by
+ * default. Used by the profile defaults, Settings, onboarding and both sale
+ * screens so the total shown is the total the server stores.
+ */
+export const DEFAULT_VAT_RATE = 0;
+
+/**
+ * VAT percent the server charges for a sale. Launch policy: always 0, whatever
+ * the shop saved as its Settings Default VAT Rate (that setting is kept, not
+ * charged).
+ */
+export const SERVER_SALE_VAT_RATE = 0;
+
 /** Clamp a VAT percent to two decimals in [0, 100], matching the client store. */
 export function normalizeVatRate(vatRate: number): number {
   const num = Number(vatRate);

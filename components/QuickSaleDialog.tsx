@@ -4,6 +4,7 @@ import type { Customer, InventoryItem, Invoice, InvoiceLineItem, Locale } from '
 import { formatBDT, TRANSLATIONS } from '../i18n';
 import { errorCode, errorMessage } from '../services/ledgerErrors';
 import { openInvoiceForm } from '../services/invoiceRequestId';
+import { computeInvoiceTotals, SERVER_SALE_VAT_RATE } from '../domain/invoiceMath.ts';
 
 const walkInName = 'Walk-in cash sale (Quick Sale)';
 const lineLimit = 50;
@@ -73,7 +74,6 @@ type Props = {
   onSaved: (invoice: Invoice) => void;
 };
 
-const moneyRound = (value: number) => Math.round(value * 100) / 100;
 const normalizeSearch = (value: string) => value
   .normalize('NFC')
   .trim()
@@ -81,7 +81,7 @@ const normalizeSearch = (value: string) => value
   .replace(/[০-৯]/g, digit => String(digit.charCodeAt(0) - 0x09e6));
 
 export function QuickSaleDialog({
-  locale, items, customers, vatRate = 5, taxLabel, onClose, onDetailed, onSubmit, onSaved,
+  locale, items, customers, vatRate = SERVER_SALE_VAT_RATE, taxLabel, onClose, onDetailed, onSubmit, onSaved,
 }: Props) {
   const copy = t[locale];
   const dialog = useRef<HTMLDialogElement>(null);
@@ -139,9 +139,12 @@ export function QuickSaleDialog({
   const candidates = customers.filter(customer => customer.name.trim().toLowerCase() === walkInName.toLowerCase());
   const blocked = candidates.length > 1 || candidates.some(customer =>
     Boolean(customer.phone || customer.email || customer.currentAddress || customer.addressHistory.length));
-  const subtotal = moneyRound(cart.reduce((sum, line) => sum + line.quantity * line.price, 0));
-  const tax = moneyRound(subtotal * moneyRound(vatRate) / 100);
-  const total = moneyRound(subtotal + tax);
+  // Same shared math and same launch VAT (0%) the server charges, so the cash
+  // total shown here is the total the server stores.
+  const quote = computeInvoiceTotals(cart, vatRate);
+  const subtotal = quote.subtotal;
+  const tax = quote.vat;
+  const total = quote.total;
   const cashConfirmed = confirmedTotal === total;
   const locked = pending !== null || busy;
 
