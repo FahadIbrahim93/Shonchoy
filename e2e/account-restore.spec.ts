@@ -166,7 +166,7 @@ test('a backup that fails server validation writes nothing', async ({ page }) =>
   const response = page.waitForResponse((r) => r.url().includes('/api/v1/restore'));
   await chooseBackup(page, jsonFile('invalid.json', JSON.stringify(backup)));
   expect((await response).status()).toBe(409);
-  await expect(page.getByText(/totals do not match its line items/)).toBeVisible();
+  await expect(page.getByText('This backup failed the server checks. No records were restored.')).toBeVisible();
   expect(await ownerCount(uid, 'items')).toBe(0);
   expect(await ownerCount(uid, 'invoices')).toBe(0);
 });
