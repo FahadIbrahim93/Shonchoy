@@ -281,9 +281,12 @@ service cloud.firestore {
     match /customers/{customerId} {
       allow get: if isSignedIn() && isValidId(customerId) && isOwner(existing().ownerId);
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      // A new customer is always live; archiving is an Admin-only ledger action.
       allow create: if isEmailVerified()
         && isValidId(customerId)
         && isValidCustomer(incoming())
+        && !('archived' in incoming())
+        && !('archivedAt' in incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isEmailVerified()
