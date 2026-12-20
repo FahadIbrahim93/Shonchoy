@@ -140,3 +140,24 @@ Product baseline then: [`d4503d1`](https://github.com/FahadIbrahim93/Shonchoy/co
 - The older [invoice browser PR #11](https://github.com/FahadIbrahim93/Shonchoy/pull/11) is historical evidence on `f45601f`: two form submissions got consecutive invoice numbers; a duplicate submission produced one invoice. Current repeatable coverage is `tests/invoice-form-sequence.integration.mjs` and the exact current CI above. No historical browser result is used as hosted sign-off.
 
 [Historical evidence through 5 Dec](archive/PILOT_EVIDENCE_2026-12-05.md) preserves old revisions and observations, including the pre-day-end failures. For the next run, use the [hosted release runbook](HOSTED_RELEASE.md). Record local, CI, and hosted results separately, each with an exact SHA and links.
+
+
+---
+
+## Current engineering and staging checkpoint — 12 December 2026
+
+**Current repository main:** `82c0ac3b3a85610d932755c1ed4b8cf676900a02` (PR #98). This is the current code candidate, not proof of a matching hosted deployment.
+
+**Verified GitHub evidence:**
+- PR #88 post-merge workflow [48882264057](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/48882264057) completed successfully on merge commit `1dc185a119d0a41b1cb16d791da6846346e0c2a1`: secret scan, Ubuntu and Windows verification, E2E, emulator and aggregate CI all passed. Issue #87 closed with evidence.
+- Dependency PR #98 updated `@google/genai` to 3.8.0 and `firebase-admin` to 14.6.0. Its CI [48882878922](https://github.com/FahadIbrahim93/Shonchoy/actions/runs/48882878922) passed across Ubuntu, Windows, secret scan, E2E and emulator jobs; merged as `82c0ac3b3a85610d932755c1ed4b8cf676900a02`.
+- Neither merge constitutes a production deployment or a hosted staging sign-off.
+
+**Read-only Vercel staging inspection:**
+- Project: `shonchoy-staging`; `live=false`; SSO protection enabled for preview and production-target URLs.
+- Project Node.js runtime is now **24.x**, aligned with repository `package.json` engine **24.x**. The previously recorded Node 26.x mismatch is no longer present.
+- Latest observed deployment associated with `main` is READY at deployment `dpl_6A24t6jKSvhDZJqLsysKEUSCVz38`, but it runs commit `12e735245d05ccd89a97196ebc6d1f22887b93d4`, which is behind current main `82c0ac3...`. It is therefore not evidence for the current candidate.
+- Protected deployment smoke performed with a temporary Vercel share session: `GET /api/health` returned HTTP 200 and `{"ok":true}`; `GET /` and `GET /invoices` both returned HTTP 200 with the SPA shell. Health response included `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, HSTS, and CSP report-only with `frame-ancestors 'none'`.
+- This was a partial GET-only smoke against the older deployed SHA. The full `scripts/smoke-staging-preview.mjs` was **not** run against current main; unauthenticated POST checks for restore and ledger (expected 401) were not independently exercised in this pass. No authenticated workflows, Firestore operations, rules/indexes/TTL deployments, secrets, environment variables, or production resources were changed.
+
+**Current Gate 5: BLOCKED / incomplete.** Required next steps: obtain a fresh staging preview from exact current main SHA `82c0ac3...`; retain SSO and arrange authorized access without exposing tokens; run the complete staging smoke against that exact SHA; deploy rules/indexes/TTL only to the isolated staging Firebase project after reviewing the deployment diff; complete synthetic two-owner, Quick Sale, installment, cancellation, restore and server-down rehearsal; then record owner sign-off. Issue #30 still requires a real shop-owner pilot for repeat-customer selection and Bangla copy. Production remains untouched.
